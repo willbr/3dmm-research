@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_VMM_WORK_H
 #define MM_VMM_WORK_H
-#include "mm/vmm_wire.h"
+#include "mm/vmm_dependencies.h"
 #include "mm/vxp_package.h"
 
 #ifdef __cplusplus
@@ -34,6 +34,34 @@ MMVmmResult mm_vmm_work_prepare_movie(MMVmmWork **, const char *parent, const ch
  * which removes the new files and directory and leaves other slots intact. */
 typedef int (*MMVmmWorkMember)(void *, const MMVxpMember *, const char *path);
 MMVxpResult mm_vmm_work_stage_package(MMVmmWork *, MMU32 slot, struct MMVmmPackage *, MMVmmWorkMember, void *context);
+
+typedef struct MMVmmMovieAdmission
+{
+    MMVmmWork *work;
+    MMVmmDependencyList *dependencies;
+    const char *movie;
+} MMVmmMovieAdmission;
+
+typedef struct MMVmmAdmissionServices
+{
+    void *context;
+    const char *prefix;
+    MMVmmCatalogMode catalog_mode;
+    const char *(*workspace_parent)(void *);
+    /* A writable catalogue resolves before staging and receives no workspace.
+     * A private catalogue receives the workspace after the movie is ready. */
+    MMVmmResult (*packages)(void *, const MMVmmDependencyList *, MMVmmWork *);
+} MMVmmAdmissionServices;
+
+/* Open a retained bundle, resolve packages through the supplied policy, and
+ * stage its working movie. An edited movie reuses the original bundle's
+ * declarations and borrows edited_movie as the result path. Other paths live
+ * in the returned workspace. Plain probes return MM_VMM_NOT_BUNDLE. Failure
+ * releases native staging and leaves the output untouched. A successful
+ * admission transfers the workspace and dependencies to the caller. */
+MMVmmResult mm_vmm_admit_movie(const char *source, int required, const char *edited_movie,
+                               const MMVmmAdmissionServices *, MMVmmMovieAdmission *);
+void mm_vmm_admission_close(MMVmmMovieAdmission *);
 
 #ifdef __cplusplus
 }

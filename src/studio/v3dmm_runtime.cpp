@@ -148,46 +148,85 @@ MMMoviePackageDocument *PackageDocument(PMovie movie)
                  : nullptr;
 }
 
+struct StudioMovieAdmission
+{
+    void *working;
+    MovieSelection selection{nullptr, mm_movie_package_selection_close};
+    V::DependencyList libraries{nullptr, mm_vmm_dependency_list_close};
+    std::string directory;
+    std::exception_ptr error;
+
+    static const char *WorkspaceParent(void *context) noexcept
+    {
+        auto &host = *static_cast<StudioMovieAdmission *>(context);
+        try
+        {
+            const auto work = store->Root() / "work";
+            fs::create_directories(work);
+            host.directory = work.u8string();
+            return host.directory.c_str();
+        }
+        catch (...) { host.error = std::current_exception(); return nullptr; }
+    }
+
+    static MMVmmResult Packages(void *context, const MMVmmDependencyList *authored, MMVmmWork *) noexcept
+    {
+        auto &host = *static_cast<StudioMovieAdmission *>(context);
+        try
+        {
+            // Include installed stock libraries even when this movie uses none of their assets.
+            host.libraries = StockLibraries();
+            if (!host.working)
+                throw std::runtime_error("VMM working path is unavailable");
+            host.selection = ResolveMoviePackages(*authored,
+                [](const char *name) { return LibraryAvailable(mm_vmm_library_id(name)); },
+                [] { return store.get(); }, host.libraries.get());
+            return MM_VMM_OK;
+        }
+        catch (...) { host.error = std::current_exception(); return MM_VMM_READ_FAILED; }
+    }
+};
+
 int Prepare(void *, void *original, void *working, int *bundled, MMMovieContainer *result)
 {
     try
     {
-        std::optional<V::Bundle> bundle;
-        if (original)
-            bundle = V::OpenBundle(Path(static_cast<const MMFilenameValue *>(original)), *bundled != 0);
-        V::WorkingFiles workingFiles(nullptr, mm_vmm_work_close);
-        MovieSelection selection(nullptr, mm_movie_package_selection_close);
-        if (!bundle)
-            selection = DefaultMoviePackages(store.get());
-        // Preserve legacy library dependencies, even when a movie does not use
-        // every enabled pack. Portable exports must never embed these packs.
-        auto libraries = StockLibraries();
-        if (bundle)
+        const auto source = original ? fs::absolute(Path(static_cast<const MMFilenameValue *>(original))).u8string()
+                                     : std::string{};
+        StudioMovieAdmission host{working, {nullptr, mm_movie_package_selection_close},
+            {nullptr, mm_vmm_dependency_list_close}, {}, {}};
+        const MMVmmAdmissionServices services{&host, "", MM_VMM_WRITABLE_CATALOG,
+            StudioMovieAdmission::WorkspaceParent, StudioMovieAdmission::Packages};
+        MMVmmMovieAdmission admitted{};
+        const auto admission = mm_vmm_admit_movie(source.c_str(), original && *bundled, nullptr, &services, &admitted);
+        V::WorkingFiles workingFiles(admitted.work, mm_vmm_work_close);
+        const V::DependencyList authored(admitted.dependencies, mm_vmm_dependency_list_close);
+        if (host.error) std::rethrow_exception(host.error);
+        if (admission == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+        if (admission != MM_VMM_OK && admission != MM_VMM_NOT_BUNDLE)
+            throw std::runtime_error(mm_vmm_error(admission));
+        const bool isBundled = admission == MM_VMM_OK;
+        if (isBundled)
         {
-            if (!working)
-                throw std::runtime_error("VMM working path is unavailable");
-            // A VMM records its own applied set. Installed/default packages
-            // from another movie must not silently reappear in this document.
-            selection = ResolveMoviePackages(*bundle->dependencies,
-                [](const char *name) { return LibraryAvailable(mm_vmm_library_id(name)); },
-                [] { return store.get(); }, libraries.get());
-            const auto work = store->Root() / "work";
-            fs::create_directories(work);
-            const auto staged = V::PrepareWorkingMovie(workingFiles, work, "", bundle->movie);
             String path;
-            if (!StudioPacks::SetText(&path, staged.u8string()) ||
+            if (!StudioPacks::SetText(&path, admitted.movie) ||
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
+        else
+        {
+            host.selection = DefaultMoviePackages(store.get());
+            host.libraries = StockLibraries();
+        }
         PackageFileAccess files{ValidatePackagePath, {}};
         int mountError = MM_VFS_OK;
-        const auto status = mm_movie_package_open(packageState.get(), workingFiles.get(), bundle.has_value(),
-            selection.get(), libraries.get(), &files, result, &mountError);
+        const auto status = mm_movie_package_open(packageState.get(), workingFiles.get(), isBundled,
+            host.selection.get(), host.libraries.get(), &files, result, &mountError);
         CheckActivation(status, files, mountError);
         workingFiles.release();
-        libraries.release();
-        selection.release();
-        *bundled = bundle.has_value();
+        host.libraries.release();
+        host.selection.release();
+        *bundled = isBundled;
         return true;
     }
     catch (const std::exception &error)

@@ -3542,6 +3542,12 @@ their pathnames are renamed or replaced. The Windows binding reads file IDs
 and the POSIX binding compares device and inode. The C++ publication binding
 supplies diagnostics for embedded package inspection.
 
+Studio and Marcus share the native VMM admission transaction. It retains
+the bundle while resolving its declarations and stages the working movie
+from that same open file. Studio imports before staging. Marcus stages
+before mounting private packages and can keep an edited inner archive.
+The returned workspace and dependency list transfer together on success.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

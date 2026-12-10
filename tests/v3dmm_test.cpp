@@ -221,6 +221,76 @@ void PrivateWorkspaceTest(const fs::path &root, MMVmmPackage &package, const std
     Check(fs::is_empty(parent));
 }
 
+void MovieAdmissionTest(const fs::path &root, const std::string &bundleBytes, const std::string &movieBytes)
+{
+    const auto parent = root / fs::u8path(u8"admission-\u03a9");
+    fs::create_directory(parent);
+    struct Host
+    {
+        std::string parent;
+        fs::path origin, renamed;
+        char order[3]{};
+        std::size_t calls = 0;
+        bool reject = false, replace = false, staged = false;
+    } host{parent.u8string(), root / "admission.vmm", root / "renamed-admission.vmm"};
+    const auto origin = host.origin.u8string(), renamed = host.renamed.u8string();
+    const auto editedPath = root / "edited-admission.3mm";
+    const auto edited = editedPath.u8string();
+    Write(host.origin, bundleBytes);
+    Write(editedPath, movieBytes);
+    MMVmmAdmissionServices services{&host, "test-", MM_VMM_PRIVATE_CONTENT,
+        [](void *context) -> const char * {
+            auto &state = *static_cast<Host *>(context);
+            state.order[state.calls++] = 'W';
+            return state.parent.c_str();
+        },
+        [](void *context, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> MMVmmResult {
+            auto &state = *static_cast<Host *>(context);
+            state.order[state.calls++] = 'P';
+            try
+            {
+                Check(mm_vmm_dependency_list_count(dependencies) == 3);
+                state.staged = work && fs::exists(fs::u8path(mm_vmm_work_directory(work)) / "movie.3mm");
+                if (state.replace)
+                {
+                    Check(!work);
+                    fs::rename(state.origin, state.renamed);
+                    Write(state.origin, "replaced input");
+                }
+                return state.reject ? MM_VMM_READ_FAILED : MM_VMM_OK;
+            }
+            catch (...) { return MM_VMM_INVALID_RANGE; }
+        }};
+    const char untouched[] = "unchanged";
+    MMVmmMovieAdmission input{nullptr, nullptr, untouched};
+    Check(mm_vmm_admit_movie(edited.c_str(), 0, nullptr, &services, &input) == MM_VMM_NOT_BUNDLE);
+    Check(!host.calls && !input.work && !input.dependencies && input.movie == untouched);
+    host.reject = true;
+    Check(mm_vmm_admit_movie(origin.c_str(), 1, nullptr, &services, &input) == MM_VMM_READ_FAILED);
+    Check(host.calls == 2 && std::string(host.order) == "WP" && host.staged && fs::is_empty(parent));
+    Check(!input.work && !input.dependencies && input.movie == untouched);
+
+    host.calls = 0;
+    host.reject = false;
+    host.replace = true;
+    services.catalog_mode = MM_VMM_WRITABLE_CATALOG;
+    Check(mm_vmm_admit_movie(origin.c_str(), 1, nullptr, &services, &input) == MM_VMM_OK);
+    Check(host.calls == 2 && std::string(host.order) == "PW" && !host.staged);
+    Check(Read(fs::u8path(input.movie)) == movieBytes && Read(host.origin) == "replaced input");
+    const auto &embedded = *mm_vmm_dependency_list_at(input.dependencies, 1);
+    Check(V::ReadPackage(V::DependencyArchive(embedded)).name == "Synthetic VXP");
+    mm_vmm_admission_close(&input);
+    Check(fs::is_empty(parent));
+
+    host.calls = 0;
+    host.replace = false;
+    services.catalog_mode = MM_VMM_PRIVATE_CONTENT;
+    Check(mm_vmm_admit_movie(renamed.c_str(), 0, edited.c_str(), &services, &input) == MM_VMM_OK);
+    Check(host.calls == 2 && std::string(host.order) == "WP" && !host.staged && input.movie == edited.c_str());
+    mm_vmm_admission_close(&input);
+    Check(Read(editedPath) == movieBytes && fs::is_empty(parent));
+}
+
 void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
 {
     StudioV3dmm::Installation installed, duplicate;
@@ -623,6 +693,7 @@ void Tests(const fs::path &root)
     Reject([&] { V::Materialize(embedded.archive, collision); });
     Check(Read(occupied) == "existing thumbnails" && std::distance(fs::directory_iterator(collision), fs::directory_iterator()) == 1);
     auto original = Read(root / "fixture.vmm");
+    MovieAdmissionTest(root, original, Read(root / "fixture.3mm"));
     Check(!V::ProbeBundle(root / "missing.vmm"));
     Reject([&] { V::ReadBundle(root / "missing.vmm"); });
     Check(!V::ProbeBundle(root / "fixture.3mm"));

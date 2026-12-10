@@ -32,7 +32,6 @@ typedef enum MarcusMovieOpenMode
     MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE
 } MarcusMovieOpenMode;
 
-struct MMVmmDependencyList;
 typedef struct MarcusMovieOpenInput
 {
     MarcusFileLease *selected, *archive;
@@ -44,7 +43,7 @@ typedef struct MarcusMovieInputServices
 {
     void *context;
     const char *(*temporary_directory)(void *);
-    int (*mount_packages)(void *, const struct MMVmmDependencyList *, MMVmmWork *);
+    MMVmmResult (*mount_packages)(void *, const MMVmmDependencyList *, MMVmmWork *);
 } MarcusMovieInputServices;
 
 /* Resolve a plain input or a retained VMM and mount its authored packages

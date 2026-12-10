@@ -153,27 +153,33 @@ void RejectBundleMount(const fs::path &movie)
     struct Host
     {
         std::string parent, workspace;
-    } host{movie.parent_path().u8string(), {}};
+        bool movieStaged = false;
+    } host{movie.parent_path().u8string(), {}, false};
     const MarcusMovieInputServices services{&host,
         [](void *p) -> const char * { return static_cast<Host *>(p)->parent.c_str(); },
-        [](void *p, const MMVmmDependencyList *, MMVmmWork *work) noexcept -> int {
-            try { static_cast<Host *>(p)->workspace = mm_vmm_work_directory(work); }
+        [](void *p, const MMVmmDependencyList *, MMVmmWork *work) noexcept -> MMVmmResult {
+            auto &state = *static_cast<Host *>(p);
+            try
+            {
+                state.workspace = mm_vmm_work_directory(work);
+                state.movieStaged = fs::is_regular_file(fs::u8path(state.workspace) / "movie.3mm");
+            }
             catch (...) {}
-            return 0;
+            return MM_VMM_READ_FAILED;
         }};
     struct Input : MarcusMovieOpenInput
     {
         Input() : MarcusMovieOpenInput{} {}
         ~Input() { marcus_movie_open_input_close(this); }
     } previous;
-    Check(marcus_movie_open_input(&previous, nullptr, &services) == MM_VMM_OK);
+    Check(marcus_movie_open_input(&previous, nullptr, nullptr) == MM_VMM_OK);
     const auto *dependencies = previous.dependencies;
     const auto path = movie.u8string();
     MarcusFileRef selected(marcus_file_lease_create_path(nullptr, nullptr, path.c_str()), marcus_file_lease_release);
     Check(bool(selected));
     Check(marcus_movie_open_input(&previous, selected.get(), &services) == MM_VMM_READ_FAILED);
     Check(!previous.selected && !previous.archive && previous.dependencies == dependencies);
-    Check(!host.workspace.empty() && !fs::exists(fs::u8path(host.workspace)));
+    Check(host.movieStaged && !host.workspace.empty() && !fs::exists(fs::u8path(host.workspace)));
 }
 
 void DeferredDependencies()

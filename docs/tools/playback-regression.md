@@ -47353,3 +47353,29 @@ results matched suite `20261210T110210Z-3c73e724`. The existing sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-vmm-native-identity`.
+
+## Shared C89 VMM admission (10 December 2026)
+
+Studio and Marcus now use the same retained bundle admission and working
+movie transaction. The native tests covered plain probes, package failure
+and workspace cleanup, replacement of the original pathname between package
+matching and movie staging, and reusing an edited inner movie. Marcus now
+stages the movie before mounting private packages.
+
+All 46 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 engine, strict C89, Marcus content and VMM checks passed. The
+workspace owner also cross-compiled in strict C89 for Linux. Studio's nine
+workflow checks reproduced six VMM outputs byte for byte and left both
+working directories empty. The Marcus non-ASCII workspace check reproduced
+six sound saves, 48 storyboard payloads and child links, seven seek images,
+four scene ranges and dependency order. Marcus relaunched after rebuilding.
+
+Retail suite `20261210T112010Z-5073487a` completed all 18 runs. The first
+attempt stopped at its disk-space guard after 15 runs. The retry reused
+the six retail references and nine completed Studio and Marcus captures,
+then captured the remaining three runs with a 140 MiB free-space guard.
+All 136 seek results and 54 comparison results matched suite
+`20261210T111045Z-0cbc1863`. The existing sampled-audio and timing
+differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-shared-vmm-admission`.

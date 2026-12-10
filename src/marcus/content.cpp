@@ -142,7 +142,7 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
             }
             catch (...) { state.error = std::current_exception(); return nullptr; }
         },
-        [](void *p, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> int {
+        [](void *p, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> MMVmmResult {
             auto &state = *static_cast<InputHost *>(p);
             try
             {
@@ -150,9 +150,9 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
                     [&](const char *name) { return state.files.Mounted(C::SourceKey(name)); },
                     [&] { state.content.Catalog(); return state.content.packages.get(); }, nullptr, work);
                 StudioV3dmm::MountMoviePackages(state.files, *selection);
-                return 1;
+                return MM_VMM_OK;
             }
-            catch (...) { state.error = std::current_exception(); return 0; }
+            catch (...) { state.error = std::current_exception(); return MM_VMM_READ_FAILED; }
         }};
     const auto result = marcus_movie_open_input(&impl->input, input, &services);
     if (host.error) std::rethrow_exception(host.error);

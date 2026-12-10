@@ -34,56 +34,29 @@ void marcus_movie_open_input_close(MarcusMovieOpenInput *input)
     memset(input, 0, sizeof(*input));
 }
 
-static MMVmmResult prepare_bundle(MarcusMovieOpenInput *input, const MarcusMoviePaths *paths,
-                                  const MMVmmFileBundle *bundle, const MarcusMovieInputServices *services)
-{
-    const char *parent = services->temporary_directory(services->context);
-    const char *archive = paths->path;
-    MMVmmWork *work;
-    MMVmmResult result;
-    if (!parent)
-        return MM_VMM_WORK_DIRECTORY;
-    work = mm_vmm_work_create(parent, "marcus-content-", &result);
-    if (!work)
-        return result;
-    if (!services->mount_packages(services->context, input->dependencies, work))
-        result = MM_VMM_READ_FAILED;
-    if (result == MM_VMM_OK && !*paths->content_origin)
-    {
-        MMVmmSourceRange range;
-        result = mm_vmm_source_open_range(bundle->source, bundle->ranges.movie_offset, bundle->ranges.movie_length, &range);
-        if (result == MM_VMM_OK)
-        {
-            const MMVmmReader reader = mm_vmm_source_range_reader(&range);
-            result = mm_vmm_work_stage_movie(work, &reader, &archive);
-            mm_vmm_source_range_close(&range);
-        }
-    }
-    if (result == MM_VMM_OK)
-    {
-        input->archive = marcus_file_lease_take_movie_work(work, archive, input->selected);
-        return input->archive ? MM_VMM_OK : MM_VMM_NO_MEMORY;
-    }
-    mm_vmm_work_close(work);
-    return result;
-}
-
 MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *out, const MarcusFileLease *selected,
                                    const MarcusMovieInputServices *services)
 {
     const MarcusMoviePaths *paths = marcus_file_lease_movie_paths(selected);
-    const char *source = *paths->content_origin ? paths->content_origin : paths->path;
+    const char *origin = *paths->content_origin ? paths->content_origin : NULL;
     MarcusMovieOpenInput input = {0};
-    MMVmmFileBundle bundle = {0};
-    MMVmmResult result = *source ? mm_vmm_open_retained_file(source, MM_VMM_OUTPUT_ENTRY_LIMIT, 0, &bundle)
-                                : MM_VMM_NOT_BUNDLE;
+    MMVmmMovieAdmission admitted;
+    MMVmmAdmissionServices admission;
+    MMVmmResult result;
+    admission.context = services ? services->context : NULL;
+    admission.prefix = "marcus-content-";
+    admission.catalog_mode = MM_VMM_PRIVATE_CONTENT;
+    admission.workspace_parent = services ? services->temporary_directory : NULL;
+    admission.packages = services ? services->mount_packages : NULL;
+    result = mm_vmm_admit_movie(origin ? origin : paths->path, 0, origin ? paths->path : NULL, &admission, &admitted);
     input.selected = marcus_file_lease_pin(selected);
     if (result == MM_VMM_OK)
     {
         input.bundled = 1;
-        input.dependencies = bundle.ranges.dependencies;
-        result = prepare_bundle(&input, paths, &bundle, services);
-        mm_vmm_source_close(bundle.source);
+        input.dependencies = admitted.dependencies;
+        input.archive = marcus_file_lease_take_movie_work(admitted.work, admitted.movie, input.selected);
+        if (!input.archive)
+            result = MM_VMM_NO_MEMORY;
     }
     else if (result == MM_VMM_NOT_BUNDLE)
     {

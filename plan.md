@@ -5749,8 +5749,14 @@ identities as well as input pathnames, including a retained file that has
 been renamed while its old pathname was reused. The writer rejects an alias
 before publication.
 
-Next, share the retained VMM admission and working movie setup between
-Studio and Marcus, with each host supplying its package catalogue policy.
+Studio and Marcus now share retained VMM admission and working movie setup.
+Studio resolves its writable catalogue before staging the working movie.
+Marcus prepares the movie before mounting private packages and can reuse an
+edited archive with its original VMM's declarations. Admission publishes the
+workspace and dependency list together and releases both on failure.
+
+Next, bind the installed VXP catalogue to native identity records so the
+dependency resolver and default selection can read the same catalogue snapshot.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
