@@ -46,6 +46,17 @@ extern "C"
         MMPreviewWaveMeasure *measure_wave;
         const MMMovieSceneDefinitions *added;
     } MMPreviewSeekAnalysis;
+    struct MMPreviewObjectRows;
+    typedef struct MMPreviewDocumentSelection
+    {
+        void *context;
+        struct MMPreviewObjectRows *objects;
+        void (*clear_view)(void *);
+        int (*admit)(void *, MMU32 scene, int keep_framing);
+        void (*reset_framing)(void *);
+        void (*capture_failed)(void *, int storage_status);
+        int (*read_sounds)(void *, MMI32 index);
+    } MMPreviewDocumentSelection;
     typedef int MMPreviewPlaybackSelect(void *, MMI32 index, MMU32 scene, int continuing);
     typedef struct MMPreviewPlaybackHost
     {
@@ -62,6 +73,7 @@ extern "C"
         int (*prepare_audio)(void *, MMI32 scene);
         int *caption_layout_status;
         MMU32 (*ticks)(void);
+        const MMPreviewDocumentSelection *document_selection;
     } MMPreviewPlaybackHost;
     typedef struct MMPreviewSceneHost
     {
@@ -225,7 +237,6 @@ extern "C"
                                                   const MMMovieActorTrackJournal *, MMI32 *selection,
                                                   const MMPreviewSceneHost *);
     int mm_preview_session_seek_frame(MMPreviewSession *, MMI32 frame, const MMPreviewLiveServices *);
-    struct MMPreviewObjectRows;
     typedef struct MMPreviewCursorSeek
     {
         void *context;
@@ -336,6 +347,13 @@ extern "C"
     /* Select by playback index through a scene loader that returns an
      * MM_PREVIEW_ADMIT status. The session owns audio and cursor reset. */
     int mm_preview_session_playback_select(MMPreviewSession *, MMI32 index, void *, MMPreviewPlaybackSelect *);
+    /* Select from the document's effective order with MM_MOVIE_SCENE flags.
+     * Admission enters the scene at its authored opening frame. The session
+     * publishes the selection after object capture and sound preparation.
+     * Callbacks are synchronous. Admission and sound callbacks return 1/0
+     * or a negative exception status without unwinding through C. */
+    int mm_preview_session_select_document_scene(MMPreviewSession *, const MMMovieSceneOrder *, MMI32 index,
+                                                 unsigned flags, const MMPreviewDocumentSelection *);
     /* Poll one committed frame. Host callbacks return success as 1 except
      * select_scene, which returns an MM_PREVIEW_ADMIT status. The ordered
      * scene list may already be loaded. present_outgoing publishes the

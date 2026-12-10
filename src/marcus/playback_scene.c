@@ -1,5 +1,4 @@
 #include "playback_scene.h"
-#include "mm/movie_scene.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
@@ -132,14 +131,6 @@ static int poll_seek_frame(void *context, MMI32 frame)
     return host->frame_result(host->context, status, objects);
 }
 
-static int poll_select_scene(void *context, MMI32 scene, MMU32 chunk, int continuing)
-{
-    const MarcusPlaybackPollHost *host = ((const MarcusPlaybackPoll *)context)->host;
-    const unsigned flags = MM_MOVIE_SCENE_KEEP_FRAMING | (continuing ? MM_MOVIE_SCENE_KEEP_AUDIO : 0);
-    (void)chunk;
-    return host->select_scene(host->context, scene, flags) ? MM_PREVIEW_ADMIT_OK : MM_PREVIEW_ADMIT_EXTERNAL;
-}
-
 static int poll_cancel_previews(void *context)
 {
     const MarcusPlaybackPollHost *host = ((const MarcusPlaybackPoll *)context)->host;
@@ -174,7 +165,7 @@ int marcus_playback_poll(const MarcusPlaybackSceneView *view, int playing, int l
     poll.host = host;
     services.context = &poll;
     services.seek_frame = poll_seek_frame;
-    services.select_scene = poll_select_scene;
+    services.document_selection = host->document_selection;
     services.palette = mm_preview_frame_movie_palette(view->session);
     services.order = view->order;
     services.fonts = host->fonts;

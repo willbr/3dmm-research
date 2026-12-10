@@ -1966,21 +1966,78 @@ int mm_preview_session_restore_audio(MMPreviewSession *p)
                                              p, play_session_cue) == 1;
 }
 
+static void publish_scene_selection(MMPreviewSession *p, MMI32 index, int keep_audio, int reset_playback)
+{
+    MMPreviewSessionPlayback *playback = &p->playback;
+    playback->selected = index;
+    if (reset_playback)
+        mm_preview_playback_reset(&playback->presentation, &p->captions, keep_audio);
+    mm_polled_movie_reset(&playback->presentation.cursor, keep_audio);
+}
+
+static int select_document_scene(MMPreviewSession *p, const MMMovieSceneOrder *order, MMI32 index,
+                                  unsigned flags, int automatic, const MMPreviewDocumentSelection *selection)
+{
+    const int initial = (flags & MM_MOVIE_SCENE_INITIAL) != 0;
+    const int keep_framing = (flags & MM_MOVIE_SCENE_KEEP_FRAMING) != 0;
+    const int keep_audio = !initial && (flags & MM_MOVIE_SCENE_KEEP_AUDIO);
+    MMU32 scene;
+    int status;
+    if (index < 0 || (MMU32)index >= order->count)
+        return 0;
+    scene = mm_movie_scene_order_data(order)[index].scene.number;
+    if (automatic)
+        select_audio(p, keep_audio);
+    if (!initial)
+    {
+        p->playback.selected = -1;
+        selection->objects->count = 0;
+        selection->clear_view(selection->context);
+        if (!keep_audio)
+            mm_preview_session_stop_playback(p);
+    }
+    status = selection->admit(selection->context, scene, keep_framing);
+    if (status <= 0)
+        goto failed_load;
+    if (!initial && !keep_framing)
+        selection->reset_framing(selection->context);
+    if (!automatic)
+        mm_preview_session_select_playback_view(p, keep_audio);
+    status = mm_preview_object_rows_capture(selection->objects, &p->live);
+    if (status != MM_STORAGE_OK)
+    {
+        if (selection->capture_failed)
+            selection->capture_failed(selection->context, status);
+        return -1;
+    }
+    status = selection->read_sounds(selection->context, index);
+    if (status <= 0)
+        goto failed_load;
+    publish_scene_selection(p, index, keep_audio, automatic);
+    return 1;
+
+failed_load:
+    if (!initial && !status)
+        mm_preview_session_stop_playback(p);
+    return status;
+}
+
+int mm_preview_session_select_document_scene(MMPreviewSession *p, const MMMovieSceneOrder *order, MMI32 index,
+                                             unsigned flags, const MMPreviewDocumentSelection *selection)
+{
+    return select_document_scene(p, order, index, flags, 0, selection);
+}
+
 static int select_playback_scene(MMPreviewSession *p, MMI32 index, int continuing,
                                  const MMMovieSceneOrder *order, void *context, MMPreviewPlaybackSelect *select)
 {
-    MMPreviewSessionPlayback *playback = &p->playback;
     int status;
     if (index < 0 || (MMU32)index >= order->count || !select)
         return MM_PREVIEW_ADMIT_SCENE_HEADER;
     select_audio(p, continuing);
     status = select(context, index, mm_movie_scene_order_data(order)[index].scene.number, continuing);
     if (status == MM_PREVIEW_ADMIT_OK)
-    {
-        playback->selected = index;
-        mm_preview_playback_reset(&playback->presentation, &p->captions, continuing);
-        mm_polled_movie_reset(&playback->presentation.cursor, continuing);
-    }
+        publish_scene_selection(p, index, continuing, 1);
     return status;
 }
 
@@ -2105,6 +2162,9 @@ static int playback_effect(void *context, MMPolledMovieEffect effect, MMI32 valu
         reset_playback_after_seek(p);
         break;
     case MM_POLLED_MOVIE_SELECT_SCENE:
+        if (host->document_selection)
+            return select_document_scene(p, update->order, value, MM_MOVIE_SCENE_KEEP_FRAMING | MM_MOVIE_SCENE_KEEP_AUDIO,
+                                          1, host->document_selection) > 0;
         return select_playback_scene(p, value, 1, update->order, host->context, host->select_scene) == MM_PREVIEW_ADMIT_OK;
     case MM_POLLED_MOVIE_STOP:
         mm_preview_session_stop_playback(p);

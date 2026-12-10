@@ -5956,9 +5956,17 @@ selected frame, evaluates the live scene, resets playback, and captures
 the object rows. A failed capture leaves the committed frame and reset
 playback available to the caller.
 
-Next, bring the scene-selection effects into the document session.
-Preserve the opening frame, inspection framing, and continuing audio
-when a playback transition selects another scene.
+The C89 session now selects Marcus scenes from the effective document
+order during open, navigation, undo, and automatic playback. It
+publishes the index after admitting the opening frame, capturing object
+rows, and preparing sounds. Automatic transitions retain inspection
+framing and cut one-shot audio before clearing the outgoing view.
+Preview and Marcus publish the selection and playback cursor through
+the same session routine.
+
+Next, share scene-admission failure handling and prior-scene recovery
+between Studio and Preview. Preserve Studio's previous-scene reopen
+and the playback state each host publishes after a failed switch.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

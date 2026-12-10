@@ -744,22 +744,14 @@ void marcus_live_document_install_preview(MMPreviewSession *session, const Marcu
         status->captions = mm_preview_session_scene_captions(session, doc->captions);
 }
 
-int marcus_live_document_select_scene(const MarcusLiveSceneSelection *selection, MMI32 index, int keep_framing,
-                                       MMPreviewAdmission *diagnostic, int *name_status)
+int marcus_live_document_admit_scene(const MarcusLiveSceneSelection *selection, MMU32 scene, int keep_framing,
+                                     MMPreviewAdmission *diagnostic, int *name_status)
 {
     const MMMovieSceneJournal *journal = selection->journal;
     const MarcusStoredBoard *board;
     MMTag background = {0};
-    MMU32 scene;
     int status;
     *name_status = MARCUS_LIVE_DOCUMENT_FAILED;
-    if (index < 0 || (MMU32)index >= journal->order.count)
-    {
-        if (diagnostic)
-            memset(diagnostic, 0, sizeof(*diagnostic));
-        return MM_PREVIEW_ADMIT_SCENE_HEADER;
-    }
-    scene = mm_movie_scene_order_data(&journal->order)[index].scene.number;
     board = marcus_board_store_find(selection->boards, scene);
     if (board)
     {

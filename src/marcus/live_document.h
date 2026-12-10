@@ -393,10 +393,10 @@ typedef struct MarcusLiveSceneSelection
     const struct MMPreviewSessionPresentationHost *presentation;
 } MarcusLiveSceneSelection;
 
-/* Admit the indexed scene, then publish its edited text actor names. The
+/* Admit the specified scene, then publish its edited text actor names. The
  * result describes admission and name_status describes name publication. */
-int marcus_live_document_select_scene(const MarcusLiveSceneSelection *, MMI32 index, int keep_framing,
-                                       struct MMPreviewAdmission *, int *name_status);
+int marcus_live_document_admit_scene(const MarcusLiveSceneSelection *, MMU32 scene, int keep_framing,
+                                     struct MMPreviewAdmission *, int *name_status);
 
 enum { MARCUS_LIVE_DOCUMENT_FAILED, MARCUS_LIVE_DOCUMENT_OK, MARCUS_LIVE_DOCUMENT_MEMORY };
 /* Effects run synchronously without reentry or exceptions. Publish scene rows

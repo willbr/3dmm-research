@@ -10830,6 +10830,14 @@ target, resets playback and captions, and then captures the object rows.
 Separate evaluation and capture results preserve the timing and view
 already published when capture fails.
 
+The C89 preview session selects the next scene from Marcus's effective
+document order. The host supplies scene admission, inspection framing,
+and sound sheet preparation. C owns the order of audio changes, view
+clearing, object capture, and selection publication. During automatic
+playback the session cuts one-shot audio before switching scenes and
+publishes the new cursor with continuing audio. Preview archive playback
+uses the same selection publication routine.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

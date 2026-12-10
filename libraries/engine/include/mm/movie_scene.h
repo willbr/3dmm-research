@@ -179,37 +179,6 @@ extern "C"
         MM_MOVIE_SCENE_KEEP_FRAMING = 2,
         MM_MOVIE_SCENE_KEEP_AUDIO = 4
     };
-    typedef enum MMMovieSceneCursorEffect
-    {
-        MM_MOVIE_SCENE_CLEAR_VIEW,
-        MM_MOVIE_SCENE_STOP_PLAYBACK,
-        MM_MOVIE_SCENE_LOAD,
-        MM_MOVIE_SCENE_RESET_FRAMING,
-        MM_MOVIE_SCENE_SET_PLAYBACK,
-        MM_MOVIE_SCENE_SYNC_OBJECTS,
-        MM_MOVIE_SCENE_READ_SOUNDS
-    } MMMovieSceneCursorEffect;
-    typedef struct MMMovieSceneCursorRequest
-    {
-        MMI32 scene;
-        int keep_framing, keep_audio;
-    } MMMovieSceneCursorRequest;
-    typedef struct MMMovieSceneCursorServices
-    {
-        void *context;
-        MMI32 *selected;
-        MMPolledMovie *playback;
-        /* LOAD admits the scene at its opening frame with the authored view. */
-        int (*effect)(void *, MMMovieSceneCursorEffect, MMMovieSceneCursorRequest *);
-    } MMMovieSceneCursorServices;
-    /* The preview session supplies typed view and playback effects. Effects
-     * return 1/0 or a negative exception status without unwinding through C.
-     * Admission supplies the scene's range, camera, background and actor edits.
-     * A switch clears the old selection first and publishes the new index
-     * only after playback, objects and sounds are ready. A failed switch
-     * retains the effects already applied. */
-    int mm_movie_scene_cursor_select(MMI32 scene, size_t count, unsigned flags, const MMMovieSceneCursorServices *);
-
     typedef struct MMMovieRangeEdit
     {
         MMI32 first, last, frame;

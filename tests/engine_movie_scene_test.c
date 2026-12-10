@@ -1075,76 +1075,6 @@ static int undo_insertion_ownership(void)
     }
     return 0;
 }
-typedef struct Cursor
-{
-    MMPolledMovie playback;
-    MMI32 selected;
-    int keep_audio, keep_framing, count, fail, failure;
-    char trace[24];
-} Cursor;
-
-static int cursor_effect(void *p, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
-{
-    static const char steps[] = "CSLIVOW";
-    Cursor *c = (Cursor *)p;
-    if (c->count >= (int)sizeof(c->trace) - 1)
-        return -99;
-    c->trace[c->count++] = steps[effect];
-    c->trace[c->count] = 0;
-    if ((int)effect == c->fail)
-        return c->failure;
-    switch (effect)
-    {
-    case MM_MOVIE_SCENE_LOAD:
-        c->keep_framing = request->keep_framing;
-        c->keep_audio = request->keep_audio;
-        break;
-    default:
-        break;
-    }
-    return 1;
-}
-
-static void cursor_clear_trace(Cursor *c)
-{
-    c->count = 0;
-    c->trace[0] = 0;
-}
-
-static int cursor_operations(void)
-{
-    Cursor c;
-    MMMovieSceneCursorServices services = {NULL, NULL, NULL, cursor_effect};
-    const unsigned keep = MM_MOVIE_SCENE_KEEP_AUDIO | MM_MOVIE_SCENE_KEEP_FRAMING;
-    memset(&c, 0, sizeof(c));
-    services.context = &c;
-    services.selected = &c.selected;
-    services.playback = &c.playback;
-    c.selected = -1;
-    c.fail = -1;
-    CHECK(!mm_movie_scene_cursor_select(2, 2, 0, &services) && !c.count && c.selected == -1);
-    CHECK(mm_movie_scene_cursor_select(0, 2, MM_MOVIE_SCENE_INITIAL | keep, &services) == 1);
-    CHECK(!strcmp(c.trace, "LVOW") && c.selected == 0 && c.keep_framing && !c.keep_audio);
-    CHECK(c.playback.restore_audio && !c.playback.finished);
-    cursor_clear_trace(&c);
-    CHECK(mm_movie_scene_cursor_select(1, 2, keep, &services) == 1);
-    CHECK(!strcmp(c.trace, "CLVOW") && c.selected == 1 && c.keep_framing && c.keep_audio);
-    CHECK(!c.playback.restore_audio);
-    cursor_clear_trace(&c);
-    CHECK(mm_movie_scene_cursor_select(0, 2, 0, &services) == 1);
-    CHECK(!strcmp(c.trace, "CSLIVOW") && c.selected == 0 && !c.keep_framing && !c.keep_audio);
-    cursor_clear_trace(&c);
-    c.fail = MM_MOVIE_SCENE_READ_SOUNDS;
-    c.playback.finished = 1;
-    CHECK(!mm_movie_scene_cursor_select(1, 2, keep, &services));
-    CHECK(!strcmp(c.trace, "CLVOWS") && c.selected == -1 && c.playback.finished);
-    cursor_clear_trace(&c);
-    c.fail = MM_MOVIE_SCENE_LOAD;
-    c.failure = -7;
-    CHECK(mm_movie_scene_cursor_select(0, 2, keep, &services) == -7 && !strcmp(c.trace, "CL"));
-    return 0;
-}
-
 typedef struct RangeTest
 {
     MMI32 camera;
@@ -2057,7 +1987,6 @@ int main(void)
         typed_scene_creation() || insertion() || removal() ||
         remove_materials() || undoing() ||
         undo_insertion_ownership() ||
-        cursor_operations() ||
         storing_range() || journal() || scene_edit_history() || range_journal() || membership_journal() || track_journal() || pose_journal() ||
         placement_drafts() || worker_placements() || replay_actor_edits() || text_journal())
         return 1;

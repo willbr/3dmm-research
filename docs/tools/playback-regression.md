@@ -48352,3 +48352,45 @@ retail and Marcus. All four fresh runs completed and matched all 62
 seek images, frame sequences, and seek fidelity.
 
 Evidence is in `tmp/c89-playhead-seek`.
+
+## C89 document scene selection (10 December 2026)
+
+The preview session selects Marcus scenes from the effective order and
+publishes the index after admission, object capture, and sound sheet
+preparation. The C fixture verifies initial and direct selection, failure
+at admission, object capture and sound preparation, and an automatic
+transition that retains inspection framing and continuing audio. The
+Marcus playback fixture also checks that four successive scene changes
+preserve MIDI playback and the expected transition images after rendering
+with the work camera.
+
+The changed C sources and headless fixtures compiled under strict C89
+for Linux. All 36 selected x86 checks and 78 of 79 selected x64 checks
+passed. The legacy x64 `scene-content` fixture reproduced fingerprint
+`BB3465F6` against `471C3FEA`. Its 31,048-byte trace and the successful
+9,900-byte Studio camera and scene edit trace matched the previous build.
+
+The Studio round-trip movie, edit and template traces, and all 18
+fingerprints matched. Preview media preserved the working template
+archive. Marcus rebuilt and relaunched. Source-6 and storyboard VMM
+checks matched all five sampled and repeated seeks and released their
+private workspaces.
+
+All nine Studio VMM workflow checks passed on both builds. Six VMM
+saves, the stock movie, and three captures matched byte for byte. Both
+builds removed their private workspaces.
+
+Retail suite `20261210T173638Z-434cbaf5` completed 24 runs, with eight
+retained retail observations and 16 fresh Studio and Marcus captures.
+It matched all 256 seek results and 72 comparison statuses from suite
+`20261210T172533Z-5553ccaf`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Focused dissolve suites `20261210T173834Z-06baeecd` and
+`20261210T173907Z-164a743d` completed four runs per build. Marcus
+matched all 60 before-and-after seek images and all 60 playback scene
+and frame records. Both scenes entered at authored frame 1. All nine
+retail comparison statuses were identical across builds, including the
+two existing seek differences and four inconclusive playback measures.
+
+Evidence is in `tmp/c89-scene-select`.

@@ -1097,6 +1097,142 @@ static int commit_test_frame(void *context, MMI32 frame)
     return 1;
 }
 
+typedef struct DocumentSelectionFixture
+{
+    MMPreviewSession *session;
+    MMPreviewObjectRows *objects;
+    MMPreviewActor *actor;
+    int admit_status, read_status, keep_framing, used;
+    char trace[16];
+} DocumentSelectionFixture;
+
+static void selection_step(DocumentSelectionFixture *fixture, char step)
+{
+    assert(fixture->used < (int)sizeof(fixture->trace) - 1);
+    fixture->trace[fixture->used++] = step;
+    fixture->trace[fixture->used] = 0;
+}
+
+static void clear_selection(void *context)
+{
+    DocumentSelectionFixture *fixture = context;
+    assert(fixture->session->playback.selected == -1 && !fixture->objects->count);
+    selection_step(fixture, 'C');
+}
+
+static int admit_selection(void *context, MMU32 scene, int keep_framing)
+{
+    DocumentSelectionFixture *fixture = context;
+    MMPreviewSession *p = fixture->session;
+    selection_step(fixture, 'L');
+    fixture->keep_framing = keep_framing;
+    if (fixture->admit_status <= 0)
+        return fixture->admit_status;
+    p->live.status.ready = p->live.status.scene = p->live.status.timeline = 1;
+    p->live.status.asset_number = fixture->actor->number = scene;
+    p->live.status.first = p->live.status.last = scene == 10 ? 1 : -5;
+    commit_test_frame(p, p->live.status.first);
+    p->live.publication.phase = MM_MOVIE_FRAME_COMMITTED;
+    return 1;
+}
+
+static void reset_selection_framing(void *context) { selection_step(context, 'I'); }
+static void cut_selection_audio(void *context) { selection_step(context, 'T'); }
+static void stop_selection_audio(void *context) { selection_step(context, 'S'); }
+
+static void selection_capture_failed(void *context, int status)
+{
+    assert(status == MM_STORAGE_MEMORY);
+    selection_step(context, 'A');
+}
+
+static int read_selection_sounds(void *context, MMI32 index)
+{
+    DocumentSelectionFixture *fixture = context;
+    const MMU32 scene = index == 0 ? 10 : 12;
+    assert(fixture->session->playback.selected == -1 && fixture->objects->count == 1);
+    assert(mm_preview_object_rows_data(fixture->objects)->number == scene);
+    selection_step(fixture, 'W');
+    return fixture->read_status;
+}
+
+static void document_selection_tests(void)
+{
+    MMPreviewSession p;
+    MMPreviewSessionServices dispose = {0};
+    const MMPreviewLiveScene first = {10, 0, 0}, second = {12, 0, 0};
+    const unsigned keep = MM_MOVIE_SCENE_KEEP_AUDIO | MM_MOVIE_SCENE_KEEP_FRAMING;
+    MMPreviewObjectRows objects;
+    MMPreviewActor actor = {0};
+    DocumentSelectionFixture fixture = {0};
+    MMPreviewDocumentSelection selection = {NULL, NULL, clear_selection, admit_selection, reset_selection_framing,
+                                            selection_capture_failed, read_selection_sounds};
+    MMPreviewPlaybackHost host = {0};
+    MMPolledMovieResult update;
+    MMMovieSceneOrder *order;
+    Host storage = {0};
+    MMStorageAllocator allocation = {NULL, resize, release_storage};
+    assert(mm_preview_session_init(&p, NULL) && mm_preview_object_rows_init(&objects, NULL));
+    order = &p.scene_edits.journal.order;
+    order->ready = 1;
+    assert(mm_movie_scene_order_insert(order, &p.scene_edits.journal.added_scenes, 0, &first));
+    assert(mm_movie_scene_order_insert(order, &p.scene_edits.journal.added_scenes, 1, &second));
+    p.live.actor_view = cursor_actor_view;
+    assert(mm_preview_live_adopt(&p.live, &actor) == MM_PREVIEW_LIVE_OK);
+    dispose.actor_release = dispose_cursor_actor;
+    fixture.session = &p;
+    fixture.objects = selection.objects = &objects;
+    fixture.actor = &actor;
+    fixture.admit_status = fixture.read_status = 1;
+    selection.context = p.playback.audio.context = &fixture;
+    p.playback.audio.stop = stop_selection_audio;
+    p.playback.audio.cut = cut_selection_audio;
+    host.context = &p;
+    host.seek_frame = commit_test_frame;
+    host.order = order;
+    host.document_selection = &selection;
+
+    assert(!mm_preview_session_select_document_scene(&p, order, 2, 0, &selection) && !fixture.used);
+    assert(mm_preview_session_select_document_scene(&p, order, 0, MM_MOVIE_SCENE_INITIAL | keep, &selection) == 1);
+    assert(!strcmp(fixture.trace, "LSW") && fixture.keep_framing && p.playback.selected == 0);
+    assert(p.playback.presentation.cursor.restore_audio && p.live.status.frame == 1);
+    fixture.used = 0;
+    assert(mm_preview_session_select_document_scene(&p, order, 1, keep, &selection) == 1);
+    assert(!strcmp(fixture.trace, "CLTW") && fixture.keep_framing && p.playback.selected == 1);
+    assert(!p.playback.presentation.cursor.restore_audio && p.live.status.frame == -5);
+    fixture.used = 0;
+    assert(mm_preview_session_select_document_scene(&p, order, 0, 0, &selection) == 1);
+    assert(!strcmp(fixture.trace, "CSLISW") && !fixture.keep_framing && p.playback.selected == 0);
+
+    fixture.used = 0;
+    assert(mm_preview_session_playback_update(&p, 1, 0, 0, 0, &host, &update) == 1);
+    assert(!fixture.used);
+    assert(mm_preview_session_playback_update(&p, 1, 0, 167, 0, &host, &update) == 1);
+    assert(!strcmp(fixture.trace, "TCLW") && fixture.keep_framing && p.playback.selected == 1);
+    assert(update.scene_changed && p.live.status.frame == -5 && !p.playback.presentation.cursor.restore_audio);
+
+    fixture.used = 0;
+    fixture.read_status = 0;
+    p.playback.presentation.cursor.finished = 1;
+    assert(!mm_preview_session_select_document_scene(&p, order, 0, keep, &selection));
+    assert(!strcmp(fixture.trace, "CLTWS") && p.playback.selected == -1 && p.playback.presentation.cursor.finished);
+    fixture.used = 0;
+    fixture.admit_status = -7;
+    assert(mm_preview_session_select_document_scene(&p, order, 0, keep, &selection) == -7);
+    assert(!strcmp(fixture.trace, "CL"));
+
+    fixture.used = 0;
+    fixture.admit_status = fixture.read_status = 1;
+    mm_preview_object_rows_dispose(&objects);
+    allocation.context = &storage;
+    assert(mm_preview_object_rows_init(&objects, &allocation));
+    storage.fail_alloc = 1;
+    assert(mm_preview_session_select_document_scene(&p, order, 0, keep, &selection) == -1);
+    assert(!strcmp(fixture.trace, "CLTA") && p.playback.selected == -1 && !objects.count);
+    mm_preview_object_rows_dispose(&objects);
+    mm_preview_session_dispose(&p, &dispose);
+}
+
 static void playback_poll_tests(void)
 {
     MMPreviewSession p;
@@ -1438,6 +1574,7 @@ int main(int argc, char **argv)
     restore_scene_view_tests();
     range_extension_tests();
     seek_schedule_tests();
+    document_selection_tests();
     playback_poll_tests();
     playback_directory_tests(argv[1], argv[3]);
     staged_actor_edit_test();

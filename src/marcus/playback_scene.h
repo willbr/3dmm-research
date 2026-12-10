@@ -15,6 +15,7 @@ extern "C" {
 int marcus_playback_scene_timing_range(const MarcusScene *, MMMovieTimingRange *);
 
 struct MMPreviewFrameActorDiagnostics;
+struct MMPreviewDocumentSelection;
 struct MMPreviewObjectRows;
 
 typedef struct MarcusPlaybackSceneView
@@ -68,7 +69,7 @@ typedef struct MarcusPlaybackPollHost
     struct MMPreviewObjectRows *objects;
     const struct MMPreviewFrameActorDiagnostics *diagnostics;
     int (*frame_result)(void *, int evaluate_status, int object_status);
-    int (*select_scene)(void *, MMI32 scene, unsigned flags);
+    const struct MMPreviewDocumentSelection *document_selection;
     int (*cancel_previews)(void *);
     MarcusExtendSoundSchedule *extend;
     void (*suspend_audio)(void *);

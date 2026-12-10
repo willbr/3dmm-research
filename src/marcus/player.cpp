@@ -1097,14 +1097,13 @@ struct RangeEditHost
             }};
     }
 };
-struct SceneCursorHost
+struct SceneSelectionHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    std::exception_ptr failure;
-    bool polling = false;
+    std::exception_ptr &failure;
 
-    bool Load(MMI32 index, int keepFraming)
+    bool Admit(MMU32 scene, int keepFraming)
     {
         auto &session = movie.Session();
         const auto journal = SceneJournal(movie);
@@ -1113,7 +1112,7 @@ struct SceneCursorHost
         MMPreviewAdmission diagnostic;
         int names;
         error = {};
-        const int status = marcus_live_document_select_scene(&request, index, keepFraming, &diagnostic, &names);
+        const int status = marcus_live_document_admit_scene(&request, scene, keepFraming, &diagnostic, &names);
         try
         {
             if (!MM::PreviewDiagnostics::CheckAssetAdmission(session, diagnostic, status, error))
@@ -1129,66 +1128,52 @@ struct SceneCursorHost
         return names == MARCUS_LIVE_DOCUMENT_OK;
     }
 
-    static int Effect(void *context, MMMovieSceneCursorEffect effect, MMMovieSceneCursorRequest *request)
+    template <class Effect> static int Run(void *context, Effect effect) noexcept
     {
-        auto &host = *static_cast<SceneCursorHost *>(context);
-        auto &movie = host.movie;
-        try
-        {
-            switch (effect)
-            {
-            case MM_MOVIE_SCENE_CLEAR_VIEW:
-                movie.objects.clear();
+        auto &host = *static_cast<SceneSelectionHost *>(context);
+        try { return effect(host); }
+        catch (...) { host.failure = std::current_exception(); return -1; }
+    }
+
+    MMPreviewDocumentSelection Services()
+    {
+        return {this, &movie.objects,
+            [](void *p) noexcept {
+                auto &movie = static_cast<SceneSelectionHost *>(p)->movie;
                 mm_movie_placement_clear(&movie.placementDrafts);
                 if (!movie.preserveEditFraming) movie.orbit_object = -1;
                 movie.animations.clear();
                 movie.soundSheet.Clear();
-                break;
-            case MM_MOVIE_SCENE_STOP_PLAYBACK:
-                mm_preview_session_stop_playback(&movie.Session());
-                break;
-            case MM_MOVIE_SCENE_LOAD:
-                return host.Load(request->scene, request->keep_framing);
-            case MM_MOVIE_SCENE_RESET_FRAMING:
+            },
+            [](void *p, MMU32 scene, int keepFraming) {
+                return Run(p, [=](auto &h) { return h.Admit(scene, keepFraming); });
+            },
+            [](void *p) noexcept {
+                auto &movie = static_cast<SceneSelectionHost *>(p)->movie;
                 movie.inspection_lens.matched = 0;
                 movie.asmResetOrbit = true;
-                break;
-            case MM_MOVIE_SCENE_SET_PLAYBACK:
-                if (!host.polling)
-                    mm_preview_session_select_playback_view(&movie.Session(), request->keep_audio != 0);
-                break;
-            case MM_MOVIE_SCENE_SYNC_OBJECTS:
-                movie.objects.Capture(movie.Session());
-                break;
-            case MM_MOVIE_SCENE_READ_SOUNDS:
-                return ReadSoundSheet(&movie, request->scene, host.error);
-            }
-            return 1;
-        }
-        catch (...) { host.failure = std::current_exception(); return -1; }
-    }
-
-    MMMovieSceneCursorServices Services()
-    {
-        auto &playback = movie.Session().playback;
-        return {this, &playback.selected, &playback.presentation.cursor, Effect};
-    }
-
-    bool Select(MMI32 scene, unsigned flags)
-    {
-        const auto services = Services();
-        return Result(mm_movie_scene_cursor_select(scene, movie.SceneOrder()->count, flags, &services));
-    }
-
-    bool Result(int status)
-    {
-        if (failure)
-            std::rethrow_exception(failure);
-        return status > 0;
+            },
+            [](void *p, int status) noexcept {
+                Run(p, [=](auto &) { MarcusObjects::CheckCapture(status); return true; });
+            },
+            [](void *p, MMI32 index) {
+                return Run(p, [=](auto &h) { return ReadSoundSheet(&h.movie, index, h.error); });
+            }};
     }
 };
 
-MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
+bool SelectDocumentScene(MarcusPlayer &movie, MMI32 index, unsigned flags, MM::Error &error)
+{
+    std::exception_ptr failure;
+    SceneSelectionHost host{movie, error, failure};
+    const auto services = host.Services();
+    const int status = mm_preview_session_select_document_scene(&movie.Session(), movie.SceneOrder(), index, flags, &services);
+    if (failure)
+        std::rethrow_exception(failure);
+    return status > 0;
+}
+
+MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host, const MMPreviewDocumentSelection &selection)
 {
     return {&host, &host.movie.objects, mm_preview_actor_diagnostics(),
         [](void *p, int evaluation, int objects) {
@@ -1200,11 +1185,7 @@ MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
                 return true;
             });
         },
-        [](void *p, MMI32 scene, unsigned flags) {
-            return SoundSheetHost::Run(p, [=](auto &h) {
-                return SceneCursorHost{h.movie, h.error, {}, true}.Select(scene, flags);
-            });
-        },
+        &selection,
         [](void *p) {
             return SoundSheetHost::Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
         },
@@ -1218,13 +1199,10 @@ MarcusPlaybackPollHost PlaybackPollServices(SoundSheetHost &host)
         }, nullptr, nullptr};
 }
 
-int SelectScene(MarcusPlayer *player, int index, bool preserveFraming, bool preserveAudio = false)
+int SelectScene(MarcusPlayer *player, int index, bool preserveFraming)
 {
     return Guard(player, [&](MM::Error &error) {
-        unsigned flags = 0;
-        if (preserveFraming) flags |= MM_MOVIE_SCENE_KEEP_FRAMING;
-        if (preserveAudio) flags |= MM_MOVIE_SCENE_KEEP_AUDIO;
-        return SceneCursorHost{*player, error, {}}.Select(index, flags);
+        return SelectDocumentScene(*player, index, preserveFraming ? MM_MOVIE_SCENE_KEEP_FRAMING : 0, error);
     });
 }
 
@@ -1233,10 +1211,7 @@ MarcusPlaybackTimeHost PlaybackTimeServices(SoundSheetHost &host)
     return {&host, SoundSheetHost::Extend,
         [](void *p, MMI32 scene) {
             return SoundSheetHost::Run(p, [=](auto &h) {
-                if (SelectScene(&h.movie, scene, true))
-                    return true;
-                h.error.message = h.movie.error;
-                return false;
+                return SelectDocumentScene(h.movie, scene, MM_MOVIE_SCENE_KEEP_FRAMING, h.error);
             });
         },
         [](void *p, MMI32 frame) {
@@ -1344,7 +1319,7 @@ struct MovieOpening
             [](void *p) { return LiveDocumentHost::Run(p, [](auto &h) { return ApplyDefinitions(h.movie, h.error); }); },
             [](void *p, MMI32 scene, unsigned flags) {
                 return LiveDocumentHost::Run(p, [&](auto &h) {
-                    return SceneCursorHost{h.movie, h.error, {}}.Select(scene, flags);
+                    return SelectDocumentScene(h.movie, scene, flags, h.error);
                 });
             }};
         const int admitted = marcus_movie_open_admit(&metadata, &staged, mode, live.Selected(), staged.BaseFile() != nullptr, &services);
@@ -1529,10 +1504,7 @@ struct SnapshotEffectHost
             },
             [](void *p, MMI32 scene, int keepFraming) {
                 return Run(p, [=](auto &h) {
-                    if (SelectScene(&h.movie, scene, keepFraming))
-                        return true;
-                    h.error.message = h.movie.error;
-                    return false;
+                    return SelectDocumentScene(h.movie, scene, keepFraming ? MM_MOVIE_SCENE_KEEP_FRAMING : 0, h.error);
                 });
             },
             [](void *p, MMI32 scene) {
@@ -3471,8 +3443,10 @@ extern "C"
             return marcus_playback_poll(nullptr, playing, loop, elapsed, click, nullptr, state) == 1;
         return Guard(player, [&](MM::Error &error) {
             SoundSheetHost host{*player, error, {}};
+            SceneSelectionHost selectionHost{*player, error, host.failure};
+            const auto selection = selectionHost.Services();
             const int status = player->playback.PollMovie(host.SceneView(), playing, loop, elapsed, click,
-                                                           PlaybackPollServices(host), state);
+                                                           PlaybackPollServices(host, selection), state);
             if (host.failure)
                 std::rethrow_exception(host.failure);
             if (status == MM_POLLED_MOVIE_INVALID)
