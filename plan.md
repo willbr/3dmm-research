@@ -5991,10 +5991,15 @@ scene after a failed admission and retains the original error. Marcus
 publishes the selection after preparing the objects and sounds. Preview's
 archive playback also uses the shared sequence.
 
-Next, share the incoming scene's opening-frame playback work. Studio
-replays its opening effects after admission, and Marcus enters the frame
-through its polling loop. Verify the first-frame sounds and pause events
-at cut and dissolve boundaries.
+Studio and Marcus now share the C89 ordering for an incoming frame's
+playback effects. Scene events run before actor sounds. Completion runs
+only after both succeed. Studio replays its authored pause notifications
+with the scene events and starts background sound at completion. Preview
+applies the authored wait after queuing the scene and actor sounds.
+
+Next, align sound and wait handling as playback advances within a scene.
+Preserve the current frame's effects and the suppression of skipped-frame
+sounds during seeks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

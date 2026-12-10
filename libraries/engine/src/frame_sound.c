@@ -65,20 +65,49 @@ static int motion_overridden(const MMFrameSoundCue *cue, size_t count, const MMF
     return 0;
 }
 
-int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
-                         const MMFrameSoundServices *s, MMPolledFrameWait *wait)
+int mm_frame_sound_replay(const MMFrameSoundReplay *s)
 {
+    if (!s->scene_events(s->context) || (s->actor_sounds && !s->actor_sounds(s->context)))
+        return 0;
+    if (s->finish)
+        s->finish(s->context);
+    return 1;
+}
+
+typedef struct FrameSoundEntry
+{
+    const MMFrameSoundServices *services;
+    MMPolledFrameWait *wait;
+    MMI32 frame;
+    int restore_music;
+    double fps;
+} FrameSoundEntry;
+
+static int play_scene_cues(void *context)
+{
+    const FrameSoundEntry *entry = context;
+    const MMFrameSoundServices *s = entry->services;
     MMFrameSoundCue cue;
     MMAudioCounter zero = {0, 0};
-    size_t i, actor_count;
-    if (restore_music && !restore(frame, fps, s))
+    size_t i;
+    if (entry->restore_music && !restore(entry->frame, entry->fps, s))
         return 0;
     for (i = 0; i < s->scene_count; ++i)
     {
         s->cue(s->context, 0, i, &cue);
-        if (cue.frame == frame && !s->play(s->context, 0, i, zero))
+        if (cue.frame == entry->frame && !s->play(s->context, 0, i, zero))
             return 0;
     }
+    return 1;
+}
+
+static int play_actor_cues(void *context)
+{
+    const FrameSoundEntry *entry = context;
+    const MMFrameSoundServices *s = entry->services;
+    MMFrameSoundCue cue;
+    MMAudioCounter zero = {0, 0};
+    size_t i, actor_count;
     if (!s->actor_cues(s->context, &actor_count))
         return 0;
     for (i = 0; i < actor_count; ++i)
@@ -87,8 +116,27 @@ int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
         if ((!cue.motion || !motion_overridden(&cue, actor_count, s)) && !s->play(s->context, 1, i, zero))
             return 0;
     }
-    mm_frame_sound_wait(frame, s, wait);
     return 1;
+}
+
+static void apply_frame_wait(void *context)
+{
+    const FrameSoundEntry *entry = context;
+    mm_frame_sound_wait(entry->frame, entry->services, entry->wait);
+}
+
+int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
+                         const MMFrameSoundServices *s, MMPolledFrameWait *wait)
+{
+    FrameSoundEntry entry;
+    MMFrameSoundReplay replay = {NULL, play_scene_cues, play_actor_cues, apply_frame_wait};
+    entry.services = s;
+    entry.wait = wait;
+    entry.frame = frame;
+    entry.restore_music = restore_music;
+    entry.fps = fps;
+    replay.context = &entry;
+    return mm_frame_sound_replay(&replay);
 }
 
 void mm_frame_sound_wait(MMI32 frame, const MMFrameSoundServices *s, MMPolledFrameWait *wait)

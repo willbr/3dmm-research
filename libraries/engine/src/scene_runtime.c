@@ -4,6 +4,7 @@
 #include "mm/actor_owner.h"
 #include "mm/actor_sound_edit.h"
 #include "mm/body_runtime.h"
+#include "mm/frame_sound.h"
 
 static int seek_live_actor(void *actor, MMI32 frame, int *sound, const MMSceneRuntimeServices *s)
 {
@@ -341,8 +342,16 @@ int mm_scene_playback_scroll(const MMSceneOwner *owner, int *scrolling, const MM
     return stepped;
 }
 
-int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
+typedef struct SceneFrameReplay
 {
+    const MMSceneRuntimeServices *services;
+    MMU32 disabled;
+} SceneFrameReplay;
+
+static int replay_scene_events(void *context)
+{
+    const SceneFrameReplay *replay = context;
+    const MMSceneRuntimeServices *s = replay->services;
     const MMSceneOwner *owner = s->events.owner;
     const MMSceneRuntime *r = &owner->runtime;
     const MMSceneTrack *track = &owner->tracks[MM_SCENE_FRAMES];
@@ -353,18 +362,50 @@ int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
     {
         if (mm_scene_track_get(track, i, &event) && event.frame < owner->data.currentFrame)
             break;
-        if (!mm_scene_play_frame_event(i, (~enabled) | MM_SCENE_EFFECT_CAMERAS, &s->events))
+        if (!mm_scene_play_frame_event(i, replay->disabled, &s->events))
         {
             s->notice(c, MM_SCENE_GOTO_FAILURE, 0);
             return 0;
         }
     }
-    if ((enabled & (MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS)) ==
-        (MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS))
-        for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
-            if (!replay_live_actor(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), s))
-                return 0;
     return 1;
+}
+
+static int replay_actor_sounds(void *context)
+{
+    const SceneFrameReplay *replay = context;
+    const MMSceneRuntimeServices *s = replay->services;
+    const MMSceneOwner *owner = s->events.owner;
+    MMI32 i;
+    for (i = 0; i < mm_scene_member_count(owner, MM_SCENE_ACTORS); ++i)
+        if (!replay_live_actor(mm_scene_member_at(owner, MM_SCENE_ACTORS, i), s))
+            return 0;
+    return 1;
+}
+
+static void replay_background_sound(void *context)
+{
+    const SceneFrameReplay *replay = context;
+    mm_scene_sound_background_play(&replay->services->events);
+}
+
+static int replay_scene_frame(MMU32 enabled, const MMSceneRuntimeServices *s, void (*finish)(void *))
+{
+    SceneFrameReplay entry;
+    MMFrameSoundReplay replay = {NULL, replay_scene_events, NULL, NULL};
+    const MMU32 actor_sounds = MM_SCENE_EFFECT_ACTORS | MM_SCENE_EFFECT_SOUNDS;
+    entry.services = s;
+    entry.disabled = (~enabled) | MM_SCENE_EFFECT_CAMERAS;
+    replay.context = &entry;
+    if ((enabled & actor_sounds) == actor_sounds)
+        replay.actor_sounds = replay_actor_sounds;
+    replay.finish = finish;
+    return mm_frame_sound_replay(&replay);
+}
+
+int mm_scene_replay(MMU32 enabled, const MMSceneRuntimeServices *s)
+{
+    return replay_scene_frame(enabled, s, NULL);
 }
 
 int mm_scene_replay_playback(const MMSceneRuntimeServices *s)
@@ -372,10 +413,8 @@ int mm_scene_replay_playback(const MMSceneRuntimeServices *s)
     MMSceneRuntime *runtime = &s->events.owner->runtime;
     runtime->disabled |= MM_SCENE_EFFECT_TEXTS;
     runtime->disabled &= ~(MMU32)MM_SCENE_EFFECT_PAUSES;
-    if (!mm_scene_replay(MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS, s))
-        return 0;
-    mm_scene_sound_background_play(&s->events);
-    return 1;
+    return replay_scene_frame(MM_SCENE_EFFECT_PAUSES | MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_ACTORS, s,
+                              replay_background_sound);
 }
 
 static void bind_prerender_actor(MMActorPlaybackServices *actor, MMI32 index, const MMSceneRuntimeServices *s)

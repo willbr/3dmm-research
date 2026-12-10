@@ -23,6 +23,19 @@ typedef struct MMFrameSoundServices
     void (*pause)(void *, size_t index, MMI32 *frame, MMPolledFrameWait *);
 } MMFrameSoundServices;
 
+typedef struct MMFrameSoundReplay
+{
+    void *context;
+    int (*scene_events)(void *);
+    int (*actor_sounds)(void *);
+    void (*finish)(void *);
+} MMFrameSoundReplay;
+
+/* Replay scene events before actor sounds. Finish only after both succeed.
+ * Actor replay and completion are optional. Effects completed before a
+ * failure remain in place. */
+int mm_frame_sound_replay(const MMFrameSoundReplay *);
+
 /* Synchronous callbacks borrow authored rows and do not unwind through C.
  * A failed play leaves the completed prefix and skips later callbacks. Actor
  * cues are requested only after playing the scene cues. The last authored

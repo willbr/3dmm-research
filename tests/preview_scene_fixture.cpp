@@ -294,8 +294,10 @@ static bool InspectionFailures(PChunkyFile file, const MMSceneState &scene, TAGO
 int main(int argc, char **argv)
 {
     const bool inspectionErrors = argc == 5 && std::strcmp(argv[4], "--admission-errors") == 0;
+    const bool openingWait = argc == 6 && std::strcmp(argv[5], "--opening-wait") == 0;
     if (argc != 4 && argc != 5 &&
-        !(argc == 6 && (std::strcmp(argv[5], "--batch") == 0 || std::strcmp(argv[5], "--batch-font-orders") == 0 ||
+        !(argc == 6 && (openingWait || std::strcmp(argv[5], "--batch") == 0 ||
+                        std::strcmp(argv[5], "--batch-font-orders") == 0 ||
                         std::strcmp(argv[5], "--dissolve") == 0 ||
                         std::strcmp(argv[5], "--dissolve-camera-change") == 0 ||
                         std::strcmp(argv[5], "--events") == 0 || std::strcmp(argv[5], "--audio") == 0 ||
@@ -305,7 +307,7 @@ int main(int argc, char **argv)
     {
         std::fprintf(stderr, "Usage: preview-scene-fixture OUT BACKGROUNDS MAIN_CHK [--admission-errors | TEMPLATES "
                              "[--batch|--batch-font-orders|--dissolve|--dissolve-camera-change|--events|--audio|--preview-audio|--seek-audio|"
-                             "--actor-audio|--route-audio|"
+                             "--actor-audio|--route-audio|--opening-wait|"
                              "--static-text|--scrolling-text|--text-acid]]\n");
         return 2;
     }
@@ -313,11 +315,11 @@ int main(int argc, char **argv)
     const bool fontOrders = argc == 6 && std::strcmp(argv[5], "--batch-font-orders") == 0;
     const bool batch = fontOrders || (argc == 6 && std::strcmp(argv[5], "--batch") == 0);
     const bool dissolveCameraChange = argc == 6 && std::strcmp(argv[5], "--dissolve-camera-change") == 0;
-    const bool dissolve = dissolveCameraChange || (argc == 6 && std::strcmp(argv[5], "--dissolve") == 0);
+    const bool dissolve = openingWait || dissolveCameraChange || (argc == 6 && std::strcmp(argv[5], "--dissolve") == 0);
     const bool events = argc == 6 && std::strcmp(argv[5], "--events") == 0;
     const bool previewAudio = argc == 6 && std::strcmp(argv[5], "--preview-audio") == 0;
     const bool seekAudio = argc == 6 && std::strcmp(argv[5], "--seek-audio") == 0;
-    const bool audio = previewAudio || seekAudio || (argc == 6 && std::strcmp(argv[5], "--audio") == 0);
+    const bool audio = openingWait || previewAudio || seekAudio || (argc == 6 && std::strcmp(argv[5], "--audio") == 0);
     const bool routeAudio = argc == 6 && std::strcmp(argv[5], "--route-audio") == 0;
     const bool actorAudio = routeAudio || (argc == 6 && std::strcmp(argv[5], "--actor-audio") == 0);
     const bool staticText = argc == 6 && std::strcmp(argv[5], "--static-text") == 0;
@@ -575,6 +577,12 @@ int main(int argc, char **argv)
              secondFrames->FInsert(1, sizeof(laterCamera), &laterCamera, &later);
         if (batch)
             ok = ok && BatchPauses(secondFrames, 1);
+        if (openingWait)
+        {
+            SceneEvent event = {1, sevtPause};
+            SceneEventPause pause = {witForTime, 36};
+            ok = ok && secondFrames->FInsert(0, sizeof(pause), &pause, &event);
+        }
         if (audio)
             ok = ok && AudioCues(file, emptyScene, secondFrames);
     }

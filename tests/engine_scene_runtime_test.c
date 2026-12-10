@@ -646,6 +646,7 @@ static void replays_playback_scene(void)
         events(&f);
         add_replay_actors(&f, 1);
         add_members(&f, MM_SCENE_TEXTS, 1);
+        f.owner.data.firstFrame = 3;
         f.owner.data.currentFrame = 3;
         f.owner.runtime.background_frame = 1;
         f.owner.owned[MM_SCENE_BACKGROUND_SOUND] = &background;

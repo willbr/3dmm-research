@@ -10864,6 +10864,13 @@ reopen the prior scene. Studio supplies its provisional scene binding for
 opening-frame effects and refreshes the view after admission. Preview
 prepares its object and sound state before publishing the selected index.
 
+The C89 frame sound sequencer runs scene effects, actor sounds and
+completion in order. Studio uses it after scene admission and for frame
+replay. Preview uses it when the polling loop enters a frame. Studio
+dispatches authored pause notifications with its scene events and plays
+background sound after success. Preview publishes the wait after the
+scene and actor cues play. A rejected effect leaves the completed prefix.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

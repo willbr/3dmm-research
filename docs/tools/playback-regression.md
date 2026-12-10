@@ -48533,3 +48533,34 @@ run. All 24 comparison statuses matched the retained port baselines,
 including the prior timing and mixed-audio differences. The suite reused
 two retail observations and used a 2,240 MiB free-space minimum. Evidence
 is in `tmp/c89-playback-admission`.
+
+### Share opening-frame scene and actor effects (10 December 2026)
+
+Studio and Preview use the same C89 sequence for scene events, actor
+sounds, and completion. Native tests cover a failed actor effect, Studio's
+opening pause and background sound, and a Preview scene switch to a
+negative first frame with a cue and a click wait. The Preview test checks
+that repeated polls during the wait do not replay the cue.
+
+`preview-scene-fixture --opening-wait` generates a two-scene movie with
+an outgoing dissolve, sampled sound, and a 36-tick timed pause on the
+incoming opening frame. Suite `20261210T182736Z-0aac5a53` completed all
+six runs on that movie and the sampled-audio cut. Both ports matched all
+60 retail frame identities per movie. The settled opening and outgoing
+images matched, and Studio matched all four retail sound requests in
+each movie. The sampled-audio cut matched the prior settled images and
+12 comparison statuses.
+
+From the settled opening frame to the next frame, the dissolve fixture
+took 770.8 ms in retail, 774.4 ms in Studio, and 776.9 ms in Marcus. The
+Marcus measurement starts at its first settled presentation. The 48 kHz
+recordings all contained the opening 600 Hz cue during that hold. Exact
+PCM and aggregate timeline comparisons still differed from retail. The
+capture suite used a 1,664 MiB free-space minimum and kept prior captures.
+
+The x86 selection passed all 37 tests. The x64 selection passed 79 of 80,
+with the existing `scene-content` fingerprint mismatch of `BB3465F6`
+against `471C3FEA`. Scene snapshots, Preview's two scene-order saves, and
+the Studio save snapshots and 18 trace fingerprints matched the prior
+build. Marcus rebuilt and relaunched. Both VMM probes matched their five
+seeks and released their workspaces. Evidence is in `tmp/c89-opening-playback`.

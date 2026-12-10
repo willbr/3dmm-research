@@ -1240,6 +1240,16 @@ static void reset_selection_framing(void *context) { selection_step(context, 'I'
 static void cut_selection_audio(void *context) { selection_step(context, 'T'); }
 static void stop_selection_audio(void *context) { selection_step(context, 'S'); }
 
+static int play_selection_audio(void *context, MMPreviewSession *session, const MMPreviewCue *cue, MMAudioCounter offset)
+{
+    DocumentSelectionFixture *fixture = context;
+    assert(fixture->session == session && session->playback.selected == 1);
+    assert(cue->number == 20 && cue->frame == -5 && session->live.publication.frame == -5);
+    assert(!offset.low && !offset.high);
+    selection_step(fixture, 'P');
+    return 1;
+}
+
 static void selection_capture_failed(void *context, int status)
 {
     assert(status == MM_STORAGE_MEMORY);
@@ -1269,6 +1279,7 @@ static void document_selection_tests(void)
                                             selection_capture_failed, read_selection_sounds};
     MMPreviewPlaybackHost host = {0};
     MMPolledMovieResult update;
+    MMPreviewCue opening_cue = {0};
     MMMovieSceneOrder *order;
     Host storage = {0};
     MMStorageAllocator allocation = {NULL, resize, release_storage};
@@ -1304,12 +1315,22 @@ static void document_selection_tests(void)
     assert(mm_preview_session_select_document_scene(&p, order, 0, 0, &selection) == 1);
     assert(!strcmp(fixture.trace, "CSLISW") && !fixture.keep_framing && p.playback.selected == 0);
 
+    opening_cue.frame = -5;
+    opening_cue.number = 20;
+    assert(mm_preview_scene_sound_cue(&p.playback.sound, &opening_cue));
+    assert(mm_preview_scene_sound_pause(&p.playback.sound, -5, MM_PLAYBACK_WAIT_CLICK, 0));
+    p.playback.audio.play = play_selection_audio;
     fixture.used = 0;
     assert(mm_preview_session_playback_update(&p, 1, 0, 0, 0, &host, &update) == 1);
     assert(!fixture.used);
     assert(mm_preview_session_playback_update(&p, 1, 0, 167, 0, &host, &update) == 1);
     assert(!strcmp(fixture.trace, "TCLW") && fixture.keep_framing && p.playback.selected == 1);
     assert(update.scene_changed && p.live.status.frame == -5 && !p.playback.presentation.cursor.restore_audio);
+    assert(mm_preview_session_playback_update(&p, 1, 0, 0, 0, &host, &update) == 1);
+    assert(!strcmp(fixture.trace, "TCLWP") && update.wait == MM_PLAYBACK_WAIT_CLICK);
+    assert(mm_preview_session_playback_update(&p, 1, 0, 10000, 0, &host, &update) == 1);
+    assert(!strcmp(fixture.trace, "TCLWP") && p.live.status.frame == -5 && update.wait == MM_PLAYBACK_WAIT_CLICK);
+    p.playback.audio.play = NULL;
 
     fixture.used = 0;
     assert(mm_preview_session_select_document_scene(&p, order, 0, 0, &selection) == 1);
