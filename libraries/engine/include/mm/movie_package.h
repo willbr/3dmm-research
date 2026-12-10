@@ -49,6 +49,20 @@ typedef enum MMMoviePackageResult
     MM_MOVIE_PACKAGE_INVALID_ID, MM_MOVIE_PACKAGE_RESOLVE_FAILED
 } MMMoviePackageResult;
 
+typedef struct MMMoviePackageCatalog
+{
+    void *context;
+    size_t count;
+    int (*enabled)(void *, size_t slot);
+    /* On success transfer an installation, including its borrowed ID and name. */
+    int (*resolve)(void *, size_t slot, MMMoviePackageEntry *);
+    void (*release_installation)(void *);
+} MMMoviePackageCatalog;
+
+/* Build an owning selection of enabled packages in catalogue order.
+ * A failed resolution releases all staged installations and leaves out intact. */
+MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalog *, MMMoviePackageSelection **out);
+
 /* The VFS is borrowed. The state owns the active selection and is retained by
  * its documents. Defaults consumes a selection on CHANGED. Open consumes
  * a selection on CHANGED or UNCHANGED. Only a successful
@@ -69,6 +83,14 @@ const MMMovieContainerServices *mm_movie_package_container_services(void);
  * appends each selected archive to the supplied list. A failed write plan
  * rolls back its appended entries. */
 typedef int MMMoviePackageRetainArchive(void *, const MMMoviePackageEntry *, MMVmmDependencyList *);
+typedef int MMMoviePackageMountDefaults(void *, const MMMoviePackageSelection *);
+
+/* Append every default archive in selection order, then publish the VFS.
+ * The mount callback publishes atomically. A failed retain or mount
+ * removes this operation's appended declarations. */
+MMVmmDependencyResult mm_movie_package_mount_defaults(const MMMoviePackageSelection *, MMVmmDependencyList *,
+    MMMoviePackageRetainArchive *, MMMoviePackageMountDefaults *, void *);
+
 MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSelection *,
     const char *const *libraries, size_t library_count, MMMoviePackageRetainArchive *, void *, MMVmmDependencyList *);
 

@@ -201,7 +201,13 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     duplicate.name = V::Fold(name);
     duplicate.hash = "duplicate-package";
     duplicate.archive = root / "missing.vxp";
-    const auto selection = StudioV3dmm::RetainMoviePackages({installed, duplicate});
+    const StudioV3dmm::MovieSelection selection(mm_movie_package_selection_create([](void *) {}),
+                                               mm_movie_package_selection_close);
+    const MMMoviePackageEntry rows[] = {{installed.hash.c_str(), installed.name.c_str(), &installed},
+                                       {duplicate.hash.c_str(), duplicate.name.c_str(), &duplicate}};
+    Check(bool(selection));
+    for (const auto &row : rows)
+        Check(mm_movie_package_selection_append(selection.get(), &row));
     auto dependencies = StudioV3dmm::ActiveMovieDependencies({"Doraemon", "doraemon", "3DMM"}, *selection);
     const auto movie = V::WholeFile(root / "fixture.3mm");
     const auto output = root / "studio-publication.vmm";

@@ -8,15 +8,14 @@
 
 namespace StudioV3dmm
 {
+using MovieSelection = std::unique_ptr<MMMoviePackageSelection, decltype(&mm_movie_package_selection_close)>;
 struct MoviePackages
 {
-    std::vector<Installation> portable;
+    MovieSelection portable{nullptr, mm_movie_package_selection_close};
     std::vector<std::string> libraries;
 };
 
-using MovieSelection = std::unique_ptr<MMMoviePackageSelection, decltype(&mm_movie_package_selection_close)>;
 void ReleaseMovieInstallation(void *);
-MovieSelection RetainMoviePackages(std::vector<Installation>);
 
 // Build the active-catalog VMM declarations and open only selected archives.
 MM::V3dmm::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
@@ -31,13 +30,12 @@ MoviePackages ResolveMoviePackages(const MMVmmDependencyList &,
                                   const std::function<Store *()> &openCatalog,
                                   const PrivatePackage &materialize = {});
 
-std::vector<Installation> DefaultMoviePackages(Store &);
+MovieSelection DefaultMoviePackages(Store *);
+void MountMovieDefaults(MM::Content::Vfs &, const MMMoviePackageSelection &, MMVmmDependencyList &);
 
 // Studio supplies its native filename check. Marcus uses filesystem paths.
-void MountMoviePackages(MM::Content::Vfs &, const std::vector<Installation> &,
-                        const std::function<void(const std::filesystem::path &)> &validatePath = {});
 void MountMoviePackages(MM::Content::Vfs &, const MMMoviePackageSelection &,
-                        const std::function<void(const std::filesystem::path &)> &validatePath,
-                        MMVfsPortableMounts **previous);
+                        const std::function<void(const std::filesystem::path &)> &validatePath = {},
+                        MMVfsPortableMounts **previous = nullptr);
 } // namespace StudioV3dmm
 #endif

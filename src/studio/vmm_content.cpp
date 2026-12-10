@@ -10,6 +10,12 @@ namespace
 {
 namespace V = MM::V3dmm;
 
+void RetainPackageArchive(const MMMoviePackageEntry &entry, MMVmmDependencyList &dependencies)
+{
+    const auto &package = *static_cast<const Installation *>(entry.installation);
+    V::AppendDependency(dependencies, entry.name, V::WholeFile(package.archive));
+}
+
 struct MoviePackageProvider
 {
     const MMVmmDependencyList &dependencies;
@@ -18,7 +24,7 @@ struct MoviePackageProvider
     const PrivatePackage &materialize;
     Store *catalog = nullptr;
     V::Package metadata;
-    Installation pending;
+    std::unique_ptr<Installation> pending;
     MoviePackages result;
     std::exception_ptr error;
 
@@ -78,26 +84,30 @@ struct MoviePackageProvider
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
             if (slot != MM_VMM_NO_CATALOG_ENTRY)
-                self.pending = self.catalog->Resolve(self.catalog->Entries()[slot].hash);
+                self.pending = std::make_unique<Installation>(self.catalog->Resolve(self.catalog->Entries()[slot].hash));
             else
             {
                 const auto archive = V::DependencyArchive(self.Row(i));
-                self.pending = self.materialize ? self.materialize(archive, i, self.metadata)
-                                                : self.catalog->Install(archive);
+                self.pending = std::make_unique<Installation>(self.materialize ? self.materialize(archive, i, self.metadata)
+                                                                                : self.catalog->Install(archive));
             }
-            *name = self.pending.name.c_str();
+            *name = self.pending->name.c_str();
             return 1;
         });
     }
     static const char *KeptName(void *context, std::size_t index)
     {
-        return static_cast<MoviePackageProvider *>(context)->result.portable[index].name.c_str();
+        const auto &selection = static_cast<MoviePackageProvider *>(context)->result.portable;
+        return mm_movie_package_selection_at(selection.get(), index)->name;
     }
     static int Keep(void *context)
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            self.result.portable.push_back(std::move(self.pending));
+            const MMMoviePackageEntry row{self.pending->hash.c_str(), self.pending->name.c_str(), self.pending.get()};
+            if (!mm_movie_package_selection_append(self.result.portable.get(), &row))
+                throw std::bad_alloc();
+            self.pending.release();
             return 1;
         });
     }
@@ -156,23 +166,6 @@ void ReleaseMovieInstallation(void *installation)
     delete static_cast<Installation *>(installation);
 }
 
-MovieSelection RetainMoviePackages(std::vector<Installation> portable)
-{
-    MovieSelection selection(mm_movie_package_selection_create(ReleaseMovieInstallation),
-                             mm_movie_package_selection_close);
-    if (!selection)
-        throw std::bad_alloc();
-    for (auto &package : portable)
-    {
-        auto native = std::make_unique<Installation>(std::move(package));
-        const MMMoviePackageEntry row{native->hash.c_str(), native->name.c_str(), native.get()};
-        if (!mm_movie_package_selection_append(selection.get(), &row))
-            throw std::bad_alloc();
-        native.release();
-    }
-    return selection;
-}
-
 V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
                                            const MMMoviePackageSelection &portable)
 {
@@ -184,8 +177,7 @@ V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &librar
     const auto retain = [](void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies) noexcept -> int {
         try
         {
-            const auto &package = *static_cast<const Installation *>(entry->installation);
-            V::AppendDependency(*dependencies, entry->name, V::WholeFile(package.archive));
+            RetainPackageArchive(*entry, *dependencies);
             return 1;
         }
         catch (...)
@@ -206,6 +198,8 @@ MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
                                   const std::function<Store *()> &openCatalog, const PrivatePackage &materialize)
 {
     MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, materialize, nullptr, {}, {}, {}, {}};
+    provider.result.portable.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
+    if (!provider.result.portable) throw std::bad_alloc();
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library, MoviePackageProvider::External,
         MoviePackageProvider::Open, MoviePackageProvider::Installed, MoviePackageProvider::Embedded,
         MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
@@ -227,38 +221,56 @@ MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
     return std::move(provider.result);
 }
 
-std::vector<Installation> DefaultMoviePackages(Store &catalog)
+MovieSelection DefaultMoviePackages(Store *catalog)
 {
     struct Selection
     {
-        Store &catalog;
-        std::vector<Installation> packages;
+        Store *catalog;
         std::exception_ptr error;
-    } selection{catalog, {}, {}};
-    if (!mm_vmm_select_defaults(catalog.Entries().size(), &selection,
+    } selection{catalog, {}};
+    const MMMoviePackageCatalog host{&selection, catalog ? catalog->Entries().size() : 0,
         [](void *p, std::size_t slot) -> int {
-            return static_cast<Selection *>(p)->catalog.Entries()[slot].enabled;
+            return static_cast<Selection *>(p)->catalog->Entries()[slot].enabled;
         },
-        [](void *p, std::size_t slot) -> int {
+        [](void *p, std::size_t slot, MMMoviePackageEntry *entry) noexcept -> int {
             auto &state = *static_cast<Selection *>(p);
             try
             {
-                state.packages.push_back(state.catalog.Resolve(state.catalog.Entries()[slot].hash));
+                auto package = std::make_unique<Installation>(state.catalog->Resolve(state.catalog->Entries()[slot].hash));
+                *entry = {package->hash.c_str(), package->name.c_str(), package.get()};
+                package.release();
                 return 1;
             }
             catch (...) { state.error = std::current_exception(); return 0; }
-        }))
-        std::rethrow_exception(selection.error);
-    return std::move(selection.packages);
+        }, ReleaseMovieInstallation};
+    MMMoviePackageSelection *prepared = nullptr;
+    const auto result = mm_movie_package_select_defaults(&host, &prepared);
+    if (selection.error) std::rethrow_exception(selection.error);
+    if (result == MM_MOVIE_PACKAGE_MEMORY) throw std::bad_alloc();
+    if (result != MM_MOVIE_PACKAGE_CHANGED) throw std::runtime_error("Cannot resolve the default VXP packages");
+    return {prepared, mm_movie_package_selection_close};
 }
 
-void MountMoviePackages(MM::Content::Vfs &filesystem, const std::vector<Installation> &selection,
-                        const std::function<void(const std::filesystem::path &)> &validatePath)
+void MountMovieDefaults(MM::Content::Vfs &filesystem, const MMMoviePackageSelection &selection,
+                         MMVmmDependencyList &dependencies)
 {
-    std::vector<MM::Content::File> files;
-    for (const auto &package : selection)
-        AppendPackageMounts(files, package);
-    MountPackageFiles(filesystem, files, validatePath, nullptr);
+    struct Defaults
+    {
+        MM::Content::Vfs &files;
+        std::exception_ptr error;
+    } host{filesystem, {}};
+    const auto retain = [](void *p, const MMMoviePackageEntry *entry, MMVmmDependencyList *output) noexcept -> int {
+        try { RetainPackageArchive(*entry, *output); return 1; }
+        catch (...) { static_cast<Defaults *>(p)->error = std::current_exception(); return 0; }
+    };
+    const auto mount = [](void *p, const MMMoviePackageSelection *packages) noexcept -> int {
+        auto &state = *static_cast<Defaults *>(p);
+        try { MountMoviePackages(state.files, *packages); return 1; }
+        catch (...) { state.error = std::current_exception(); return 0; }
+    };
+    const auto result = mm_movie_package_mount_defaults(&selection, &dependencies, retain, mount, &host);
+    if (host.error) std::rethrow_exception(host.error);
+    if (result != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot mount the default VXP packages");
 }
 
 void MountMoviePackages(MM::Content::Vfs &filesystem, const MMMoviePackageSelection &selection,

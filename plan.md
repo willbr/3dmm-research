@@ -5706,9 +5706,14 @@ Marcus share the C89 directory transaction for `.3cn` and `.3th` files.
 The filesystem and managed manifest readers supply directory entries and
 installation status to the transaction.
 
-Next, bind portable package defaults and the package catalogue through
-the shared C89 movie content resolver. Keep catalogue order and roll back
-dependency declarations when package mounting fails.
+The shared C89 movie package resolver now owns default and authored
+selections for Studio and Marcus. It builds default selections in catalogue
+order. If an archive cannot be retained or the VFS mount fails, it releases
+the new archives and restores the movie's existing dependency list. The
+installed catalogue and archive extraction still use host callbacks.
+
+Next, move the extraction of private packages embedded in a VMM into the
+shared C89 movie workspace, using the retained package ranges from admission.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -169,7 +169,7 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
                     [&](const V::Range &archive, std::size_t index, const V::Package &metadata) {
                         return Impl::Materialize(work, archive, index, metadata);
                     });
-                StudioV3dmm::MountMoviePackages(state.files, resolved.portable);
+                StudioV3dmm::MountMoviePackages(state.files, *resolved.portable);
                 return 1;
             }
             catch (...) { state.error = std::current_exception(); return 0; }
@@ -199,11 +199,8 @@ void MarcusContent::PrepareSource(std::string_view name)
         {
             auto &impl = state.impl;
             impl.Catalog();
-            const auto selection = impl.packages ? StudioV3dmm::DefaultMoviePackages(*impl.packages)
-                                                : std::vector<StudioV3dmm::Installation>{};
-            for (const auto &package : selection)
-                V::AppendDependency(*dependencies, package.name, V::WholeFile(package.archive));
-            StudioV3dmm::MountMoviePackages(state.files, selection);
+            const auto selection = StudioV3dmm::DefaultMoviePackages(impl.packages.get());
+            StudioV3dmm::MountMovieDefaults(state.files, *selection, *dependencies);
             return 1;
         }
         catch (...) { state.error = std::current_exception(); return 0; }

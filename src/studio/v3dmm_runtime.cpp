@@ -160,9 +160,9 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         if (original)
             bundle = V::OpenBundle(Path(static_cast<const MMFilenameValue *>(original)), *bundled != 0);
         auto document = std::make_unique<NativeDocument>();
-        std::vector<Installation> portable;
+        MovieSelection selection(nullptr, mm_movie_package_selection_close);
         if (!bundle)
-            portable = DefaultMoviePackages(*store);
+            selection = DefaultMoviePackages(store.get());
         // Preserve legacy library dependencies, even when a movie does not use
         // every enabled pack. Portable exports must never embed these packs.
         for (int id = MM_VMM_NICKELODEON; id < MM_VMM_LIBRARY_COUNT; ++id)
@@ -178,7 +178,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             // A VMM records its own applied set. Installed/default packages
             // from another movie must not silently reappear in this document.
             auto resolved = ResolveMoviePackages(*bundle->dependencies, LibraryAvailable, [] { return store.get(); });
-            portable = std::move(resolved.portable);
+            selection = std::move(resolved.portable);
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
             const auto work = store->Root() / "work";
             fs::create_directories(work);
@@ -188,7 +188,6 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
-        auto selection = RetainMoviePackages(std::move(portable));
         std::exception_ptr error;
         const auto status = mm_movie_package_open(packageState.get(), document.get(), bundle.has_value(),
                                                   selection.get(), &error, result);
@@ -214,7 +213,7 @@ void Initialize()
     packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
     if (!packageState)
         throw std::bad_alloc();
-    auto selection = RetainMoviePackages(DefaultMoviePackages(*store));
+    auto selection = DefaultMoviePackages(store.get());
     std::exception_ptr error;
     const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), &error);
     CheckActivation(status, error);

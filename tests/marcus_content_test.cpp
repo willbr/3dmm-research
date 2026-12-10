@@ -74,7 +74,7 @@ void Fixture(const fs::path &path, byte value)
     ReleasePpo(&file);
 }
 void Package(const fs::path &path, const std::string &shortName, const fs::path &content,
-             const std::string &displayName = "Stage")
+             const std::string &displayName = "Stage", const char *sharedName = "shared.3cn")
 {
     mz_zip_archive zip{};
     Check(mz_zip_writer_init_heap(&zip, 0, 0) != 0);
@@ -83,7 +83,7 @@ void Package(const fs::path &path, const std::string &shortName, const fs::path 
     const auto data = Read(content);
     for (auto ext : {".3cn", ".3th"})
         Check(mz_zip_writer_add_mem(&zip, (shortName + ext).c_str(), data.data(), data.size(), 0) != 0);
-    Check(mz_zip_writer_add_mem(&zip, "shared.3cn", data.data(), data.size(), 0) != 0);
+    Check(mz_zip_writer_add_mem(&zip, sharedName, data.data(), data.size(), 0) != 0);
     void *bytes = nullptr;
     std::size_t length = 0;
     Check(mz_zip_writer_finalize_heap_archive(&zip, &bytes, &length) != 0);
@@ -202,6 +202,32 @@ void DeferredDependencies()
           mm_vmm_dependency_list_has_embedded(list.get()));
     list.reset();
     Check(defaults.released == 2);
+}
+
+void RejectDefaultMount(const fs::path &root)
+{
+    const auto packs = root / "collision-packs";
+    const auto first = root / "first.vxp", second = root / "collision.vxp";
+    Package(second, "Collision", root / "second.3cn", "Case collision", "Shared.3cn");
+    Environment("THREEDMM_PACK_DIR", packs.u8string());
+    StudioV3dmm::Store store(packs / "v3dmm");
+    store.Install(V::WholeFile(first));
+    store.Install(V::WholeFile(second));
+    const auto prior = root / "first.3cn";
+    MarcusContent content((root / "movie.3mm").u8string(), {});
+    content.PrepareSource("Nickelodeon");
+    content.files.Mount("v3dmm", {{"prior.3cn", prior}});
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        std::string error;
+        try { content.PrepareSource("Virtual3DMM"); }
+        catch (const std::exception &failure) { error = failure.what(); }
+        Check(error == "Content mounts have ambiguous filename casing in v3dmm");
+        Check(content.files.Entries("v3dmm").size() == 1 && content.files.Resolve("v3dmm", "prior.3cn") == prior);
+        const auto &dependencies = content.Dependencies();
+        Check(mm_vmm_dependency_list_count(&dependencies) == 2 && DependencyAt(dependencies, 0).name == "3dmm" &&
+              DependencyAt(dependencies, 1).name == "Nickelodeon");
+    }
 }
 void StockMounts(const fs::path &root, const fs::path &privateSettings)
 {
@@ -430,6 +456,7 @@ void Tests(const fs::path &root)
     }
     Check(rejected && Read(root / "packs/v3dmm/catalog.sqlite3") == catalog);
     Check(Read(first.file) == firstBytes && Read(second.file) == secondBytes);
+    RejectDefaultMount(root);
     Check(fs::exists(settings) == settingsExisted && Read(settings) == settingsBefore);
 }
 int main(int argc, char **argv)

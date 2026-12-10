@@ -823,6 +823,82 @@ static void package_publication(void)
            choices[2].released == 1 && choices[3].released == 1);
 }
 
+typedef struct DefaultPackages
+{
+    PackageChoice *choices;
+    PackagePlan plan;
+    int fail_resolve, fail_mount, mounts;
+} DefaultPackages;
+
+static int default_enabled(void *context, size_t slot)
+{
+    (void)context;
+    return slot != 1;
+}
+
+static int default_resolve(void *context, size_t slot, MMMoviePackageEntry *entry)
+{
+    DefaultPackages *defaults = context;
+    assert(slot == 0 || slot == 2);
+    if (slot == 2 && defaults->fail_resolve)
+        return 0;
+    *entry = package_row(defaults->choices + slot);
+    return 1;
+}
+
+static int default_archive(void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies)
+{
+    DefaultPackages *defaults = context;
+    return retain_package_archive(&defaults->plan, entry, dependencies);
+}
+
+static int default_mount(void *context, const MMMoviePackageSelection *selection)
+{
+    DefaultPackages *defaults = context;
+    assert(defaults->plan.calls == 2 && mm_movie_package_selection_count(selection) == 2);
+    ++defaults->mounts;
+    return !defaults->fail_mount;
+}
+
+static void package_defaults(void)
+{
+    PackageChoice available[] = {{"a", "First", "first", 0}, {"b", "Disabled", "off", 0}, {"d", "Last", "last", 0}};
+    DefaultPackages defaults = {0};
+    MMMoviePackageCatalog catalog = {NULL, 3, default_enabled, default_resolve, package_release_choice};
+    MMMoviePackageSelection *selection = NULL;
+    MMVmmDependencyList *dependencies = mm_vmm_dependency_list_create(release_package_archive);
+    defaults.choices = available;
+    catalog.context = &defaults;
+    defaults.fail_resolve = 1;
+    assert(mm_movie_package_select_defaults(&catalog, &selection) == MM_MOVIE_PACKAGE_RESOLVE_FAILED);
+    assert(!selection && available[0].released == 1 && !available[1].released && !available[2].released);
+    defaults.fail_resolve = 0;
+    assert(mm_movie_package_select_defaults(&catalog, &selection) == MM_MOVIE_PACKAGE_CHANGED);
+    assert(mm_movie_package_selection_count(selection) == 2 && dependencies);
+    assert(mm_vmm_dependency_list_add_library(dependencies, "3dmm"));
+
+    defaults.plan.fail_last = 1;
+    assert(mm_movie_package_mount_defaults(selection, dependencies, default_archive, default_mount, &defaults) ==
+           MM_VMM_DEPENDENCY_IO);
+    assert(!defaults.mounts && defaults.plan.released == 1 && mm_vmm_dependency_list_count(dependencies) == 1);
+    defaults.plan.calls = defaults.plan.fail_last = 0;
+    defaults.fail_mount = 1;
+    assert(mm_movie_package_mount_defaults(selection, dependencies, default_archive, default_mount, &defaults) ==
+           MM_VMM_DEPENDENCY_IO);
+    assert(defaults.mounts == 1 && defaults.plan.released == 3 && mm_vmm_dependency_list_count(dependencies) == 1);
+
+    defaults.plan.calls = defaults.fail_mount = 0;
+    assert(mm_movie_package_mount_defaults(selection, dependencies, default_archive, default_mount, &defaults) ==
+           MM_VMM_DEPENDENCIES_OK);
+    assert(defaults.mounts == 2 && mm_vmm_dependency_list_count(dependencies) == 3);
+    assert(!strcmp(mm_vmm_dependency_list_at(dependencies, 0)->name, "3dmm") &&
+           !strcmp(mm_vmm_dependency_list_at(dependencies, 1)->name, "First") &&
+           !strcmp(mm_vmm_dependency_list_at(dependencies, 2)->name, "Last"));
+    mm_vmm_dependency_list_close(dependencies);
+    mm_movie_package_selection_close(selection);
+    assert(defaults.plan.released == 5 && available[0].released == 2 && !available[1].released && available[2].released == 1);
+}
+
 int main(void)
 {
     start_events(0);
@@ -836,6 +912,7 @@ int main(void)
     generated_sources();
     package_activation();
     package_publication();
+    package_defaults();
     puts("Portable movie source and background wire edits and link replacement passed.");
     return 0;
 }

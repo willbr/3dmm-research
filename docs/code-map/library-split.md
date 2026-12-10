@@ -3498,6 +3498,13 @@ through the C89 VFS. A scan or filename collision aborts the directory
 mount before publishing any entries. Host callbacks supply filesystem
 metadata, decoded preferences and managed manifest validation.
 
+`mm-movie-content` owns portable package selections for Studio and Marcus.
+It resolves enabled defaults in catalogue order and keeps authored rows in
+the order declared by the VMM. The default mount transaction retains archive
+handles, stages the dependency list and rolls back its additions if retention
+or mounting fails. The Studio pack store provides the catalogue snapshot and
+the host callbacks for reading and extracting archives.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

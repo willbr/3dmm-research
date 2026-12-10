@@ -47179,3 +47179,31 @@ results matched suite `20261210T100329Z-b3b81c90`. The prior sampled-audio
 and timing differences and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-marcus-stock-content`.
+
+## C89 portable package selection (10 December 2026)
+
+Studio and Marcus now retain default and authored package selections in the
+shared C89 movie package owner. The native checks covered a disabled package,
+catalogue order, a failed resolver and archive-retention and mount failures.
+The Marcus content check rejected two installed packages with conflicting
+filename casing on repeated attempts. It preserved the existing VFS mounts
+and dependency declarations each time.
+
+All 43 selected SDL x64 checks and eight headless Marcus checks passed,
+including strict C89 checks and playback with the rebuilt x86 ASM helper.
+The x86 package, dependency and strict C89 checks passed, as did the x86
+Marcus content and VMM tests. Studio's nine VMM workflow checks passed,
+including source-6 authoring, save and reopen, and changes to the applied
+package set. Its six VMM outputs matched the earlier native VMM workflow
+byte for byte. Storyboard and sound authoring ran from a non-ASCII temporary
+directory. Six sound saves, 48 storyboard payloads and child links, seven
+seek images, four scene ranges and dependency order matched the preceding
+build. Marcus relaunched after rebuilding.
+
+Retail regression suite `20261210T102714Z-e4621cfa` completed 18 runs, with
+12 fresh Studio and Marcus runs and six reused retail captures. All 136
+seek results and 54 comparison results matched suite
+`20261210T101743Z-fa477c31`. The prior sampled-audio and timing differences
+and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-portable-package-defaults`.

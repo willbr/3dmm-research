@@ -104,6 +104,37 @@ void mm_movie_package_selection_close(MMMoviePackageSelection *selection)
     }
 }
 
+MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalog *catalog, MMMoviePackageSelection **out)
+{
+    MMMoviePackageSelection *selection = mm_movie_package_selection_create(catalog->release_installation);
+    MMMoviePackageResult result = MM_MOVIE_PACKAGE_CHANGED;
+    size_t slot;
+    if (!selection)
+        return MM_MOVIE_PACKAGE_MEMORY;
+    for (slot = 0; slot < catalog->count; ++slot)
+    {
+        MMMoviePackageEntry row = {0};
+        if (!catalog->enabled(catalog->context, slot))
+            continue;
+        if (catalog->resolve(catalog->context, slot, &row) <= 0)
+        {
+            result = MM_MOVIE_PACKAGE_RESOLVE_FAILED;
+            break;
+        }
+        if (!mm_movie_package_selection_append(selection, &row))
+        {
+            catalog->release_installation(row.installation);
+            result = MM_MOVIE_PACKAGE_MEMORY;
+            break;
+        }
+    }
+    if (result == MM_MOVIE_PACKAGE_CHANGED)
+        *out = selection;
+    else
+        mm_movie_package_selection_close(selection);
+    return result;
+}
+
 static int same_selection(const MMMoviePackageSelection *a, const MMMoviePackageSelection *b)
 {
     size_t i;
@@ -304,6 +335,20 @@ MMMoviePackageResult mm_movie_package_apply(MMMoviePackageDocument *document, co
 const MMMoviePackageSelection *mm_movie_package_selection(const MMMoviePackageDocument *document)
 {
     return document->selection;
+}
+
+MMVmmDependencyResult mm_movie_package_mount_defaults(const MMMoviePackageSelection *selection,
+    MMVmmDependencyList *dependencies, MMMoviePackageRetainArchive *retain, MMMoviePackageMountDefaults *mount, void *context)
+{
+    const size_t before = mm_vmm_dependency_list_count(dependencies);
+    size_t slot;
+    for (slot = 0; slot < selection->count; ++slot)
+        if (!retain(context, mm_movie_package_selection_at(selection, slot), dependencies))
+            break;
+    if (slot == selection->count && mount(context, selection))
+        return MM_VMM_DEPENDENCIES_OK;
+    mm_vmm_dependency_list_truncate(dependencies, before);
+    return MM_VMM_DEPENDENCY_IO;
 }
 
 MMVmmDependencyResult mm_movie_package_save_dependencies(const MMMoviePackageSelection *selection,
