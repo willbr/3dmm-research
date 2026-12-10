@@ -472,7 +472,7 @@ static void snapshot_describe(void *p, const void *record, MMMovieSnapshotView *
         out->scene = live.session->playback.selected;
         out->actor_edit = 0;
     }
-    out->file = marcus_file_lease_payload(source->file);
+    out->file = marcus_file_lease_path(source->file);
     out->scenes = source->scenes ? &marcus_scene_owner_read(source->scenes)->definitions : NULL;
     out->members = marcus_membership_owner_read(source->members);
     out->boards = marcus_storyboard_owner_read(source->boards);

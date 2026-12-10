@@ -13,7 +13,7 @@ typedef struct MarcusTimingWorker MarcusTimingWorker;
 
 typedef struct MarcusTimingInput
 {
-    const char *movie, *resources, *fonts, *temporary_parent;
+    const char *resources, *temporary_parent;
     int rate, modifier;
     const MarcusFileLease *movie_file, *content_files;
 } MarcusTimingInput;

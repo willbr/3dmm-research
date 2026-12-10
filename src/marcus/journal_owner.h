@@ -20,6 +20,12 @@ typedef struct MarcusFileLease MarcusFileLease;
 struct MarcusBoardStore;
 struct MMVmmWork;
 struct MMMovieGeneratedSources;
+struct MarcusBundledFonts;
+
+typedef struct MarcusMoviePaths
+{
+    const char *path, *content_origin, *font_directory;
+} MarcusMoviePaths;
 
 typedef struct MarcusSceneJournal
 {
@@ -62,10 +68,16 @@ MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *);
 MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *));
 /* Copy a UTF-8 path into a lease that also owns a host payload. */
 MarcusFileLease *marcus_file_lease_create_path(void *payload, void (*release)(void *), const char *path);
+/* Copy the input paths. The payload keeps the supplied font catalogue
+ * and all owned inputs alive. Omitted paths are exposed as empty strings. */
+MarcusFileLease *marcus_file_lease_create_movie(void *payload, void (*release)(void *),
+    const MarcusMoviePaths *, const struct MarcusBundledFonts *);
 /* Take the workspace even on failure. Its reserved path is borrowed. */
 MarcusFileLease *marcus_file_lease_take_work(struct MMVmmWork *, const char *path);
 const char *marcus_file_lease_path(const void *lease);
 const void *marcus_file_lease_payload(const void *lease);
+const MarcusMoviePaths *marcus_file_lease_movie_paths(const MarcusFileLease *);
+const struct MarcusBundledFonts *marcus_file_lease_fonts(const MarcusFileLease *);
 /* Populate generated source bindings before publishing the lease. */
 struct MMMovieGeneratedSources *marcus_file_lease_generated(MarcusFileLease *);
 void *marcus_file_lease_pin(const void *lease);

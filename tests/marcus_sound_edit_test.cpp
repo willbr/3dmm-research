@@ -247,9 +247,10 @@ int main(int argc, char **argv)
             do { SDL_Delay(2); status = sound_recording_poll(recording.get()); } while (status == 1 && SDL_GetTicks() < deadline);
             check(status == 0 && marcus_document(p.get()) == revision, "Automatic recording cap leaves movie unchanged");
             const std::string firstTake = sound_recording_path(recording.get());
-            check(!firstTake.empty() && std::filesystem::exists(firstTake), "Completed recording has a private WAV");
+            const auto firstPath = std::filesystem::u8path(firstTake);
+            check(!firstTake.empty() && std::filesystem::exists(firstPath), "Completed recording has a private WAV");
             check(!sound_recording_start(recording.get(), 0) && firstTake == sound_recording_path(recording.get()), "Failed restart retains completed take");
-            check(sound_recording_start(recording.get(), 2000) && !std::filesystem::exists(firstTake), "New take discards previous temporary audio");
+            check(sound_recording_start(recording.get(), 2000) && !std::filesystem::exists(firstPath), "New take discards previous temporary audio");
             SDL_Delay(100);
             check(sound_recording_stop(recording.get()) && sound_recording_poll(recording.get()) == 0, "Stop microphone manually");
             MarcusWaveformColumn peaks[16] = {}; double seconds = 0;
@@ -259,7 +260,7 @@ int main(int argc, char **argv)
             MarcusSoundOptions recorded = {1, 65536, MARCUS_SOUND_SPEECH, 0, 1};
             const int index = marcus_add_sound(p.get(), take.c_str(), &recorded);
             check(index >= 0, "Add recorded take as speech");
-            recording.reset(); check(!std::filesystem::exists(take), "Discard private capture after embedding");
+            recording.reset(); check(!std::filesystem::exists(std::filesystem::u8path(take)), "Discard private capture after embedding");
             check(marcus_audition_sound(p.get(), index, 65536), "Embedded recording plays without temporary WAV");
             marcus_stop_sound_preview(p.get());
             const auto copy = (dir / "recorded.3mm").u8string();

@@ -5,6 +5,7 @@
 #include <memory>
 #include <string_view>
 struct MarcusMovieFile;
+struct MarcusFileLease;
 
 class MarcusContent
 {
@@ -17,6 +18,7 @@ class MarcusContent
     bool bundled = false;
     MarcusContent(const std::string &input, const std::string &baseDirectory);
     MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory);
+    MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory);
     ~MarcusContent();
     void PrepareSource(std::string_view name);
     bool HasEmbeddedDependencies() const;

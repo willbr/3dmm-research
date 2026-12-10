@@ -4,7 +4,6 @@
 #include "mm/movie_sound_schedule.h"
 #include <iosfwd>
 
-class MarcusContent;
 struct MarcusFileLease;
 struct MarcusTimingJournals;
 struct MMMovieSourceIds;
@@ -19,7 +18,7 @@ class MarcusTimingJob
     std::unique_ptr<Impl> impl;
 
   public:
-    MarcusTimingJob(const MarcusFileLease *, const std::shared_ptr<const MarcusContent> &, std::string resources,
+    MarcusTimingJob(const MarcusFileLease *movie, const MarcusFileLease *content, std::string resources,
                     const MMPreviewSession &, const MMMovieSourceIds &, const MMMovieSceneOrder &,
                     const MarcusTimingJournals &, int rate, int modifier);
     ~MarcusTimingJob();

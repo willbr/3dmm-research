@@ -35,7 +35,8 @@ struct MarcusFileLease
     SDL_AtomicInt references;
     void *payload;
     void (*release)(void *);
-    const char *path;
+    MarcusMoviePaths paths;
+    const struct MarcusBundledFonts *fonts;
     MMVmmWork *work;
     MMMovieGeneratedSources generated;
 };
@@ -265,6 +266,8 @@ MarcusSceneJournal *marcus_scene_owner_draft(MarcusSceneJournalOwner *owner)
     return owner && SDL_GetAtomicInt(&owner->references) == 1 ? &owner->journal : NULL;
 }
 
+static const MarcusMoviePaths empty_movie_paths = {"", "", ""};
+
 static MarcusFileLease *allocate_file_lease(size_t extra)
 {
     MarcusFileLease *lease;
@@ -279,13 +282,35 @@ static MarcusFileLease *allocate_file_lease(size_t extra)
         return NULL;
     }
     SDL_SetAtomicInt(&lease->references, 1);
+    lease->paths = empty_movie_paths;
     return lease;
 }
 
-MarcusFileLease *marcus_file_lease_create_path(void *payload, void (*release)(void *), const char *path)
+static size_t path_bytes(const char *path)
 {
-    const size_t bytes = path ? strlen(path) + 1 : 0;
-    MarcusFileLease *lease = allocate_file_lease(bytes);
+    return path && *path ? strlen(path) + 1 : 0;
+}
+
+static const char *store_path(char **next, const char *path, size_t bytes)
+{
+    char *storage = *next;
+    if (!bytes)
+        return "";
+    memcpy(storage, path, bytes);
+    *next += bytes;
+    return storage;
+}
+
+MarcusFileLease *marcus_file_lease_create_movie(void *payload, void (*release)(void *),
+    const MarcusMoviePaths *paths, const struct MarcusBundledFonts *fonts)
+{
+    const size_t movie_bytes = path_bytes(paths->path);
+    const size_t origin_bytes = path_bytes(paths->content_origin);
+    const size_t font_bytes = path_bytes(paths->font_directory);
+    MarcusFileLease *lease = NULL;
+    char *storage;
+    if (origin_bytes <= (size_t)-1 - movie_bytes && font_bytes <= (size_t)-1 - movie_bytes - origin_bytes)
+        lease = allocate_file_lease(movie_bytes + origin_bytes + font_bytes);
     if (!lease)
     {
         if (release)
@@ -294,9 +319,19 @@ MarcusFileLease *marcus_file_lease_create_path(void *payload, void (*release)(vo
     }
     lease->payload = payload;
     lease->release = release;
-    if (bytes)
-        lease->path = memcpy(lease + 1, path, bytes);
+    lease->fonts = fonts;
+    storage = (char *)(lease + 1);
+    lease->paths.path = store_path(&storage, paths->path, movie_bytes);
+    lease->paths.content_origin = store_path(&storage, paths->content_origin, origin_bytes);
+    lease->paths.font_directory = store_path(&storage, paths->font_directory, font_bytes);
     return lease;
+}
+
+MarcusFileLease *marcus_file_lease_create_path(void *payload, void (*release)(void *), const char *path)
+{
+    MarcusMoviePaths paths = {0};
+    paths.path = path;
+    return marcus_file_lease_create_movie(payload, release, &paths, NULL);
 }
 
 MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *))
@@ -313,20 +348,30 @@ MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
         return NULL;
     }
     lease->work = work;
-    lease->path = path;
+    lease->paths.path = path;
     return lease;
 }
 
 const char *marcus_file_lease_path(const void *value)
 {
-    const MarcusFileLease *lease = value;
-    return lease ? lease->path : NULL;
+    const char *path = marcus_file_lease_movie_paths(value)->path;
+    return *path ? path : NULL;
+}
+
+const MarcusMoviePaths *marcus_file_lease_movie_paths(const MarcusFileLease *lease)
+{
+    return lease ? &lease->paths : &empty_movie_paths;
 }
 
 const void *marcus_file_lease_payload(const void *value)
 {
     const MarcusFileLease *lease = value;
     return lease ? lease->payload : NULL;
+}
+
+const struct MarcusBundledFonts *marcus_file_lease_fonts(const MarcusFileLease *lease)
+{
+    return lease ? lease->fonts : NULL;
 }
 
 MMMovieGeneratedSources *marcus_file_lease_generated(MarcusFileLease *lease)

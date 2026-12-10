@@ -14,12 +14,12 @@ struct MMMovieSourceIds;
 
 typedef struct MarcusSceneRenderFiles
 {
-    const char *base, *fonts, *request;
-    const MarcusFileLease *movie, *content, *request_file;
+    const MarcusFileLease *movie, *content;
+    const char *temporary_parent;
 } MarcusSceneRenderFiles;
 
 enum { MARCUS_RENDER_SNAPSHOT_OK, MARCUS_RENDER_SNAPSHOT_MEMORY, MARCUS_RENDER_SNAPSHOT_WRITE };
-/* Copy paths, retain file leases and serialize the scene before returning.
+/* Retain both movie inputs, reserve a private request and serialize the scene.
  * The caller keeps the source files and journals live during this call. */
 MarcusSceneRenderSnapshot *marcus_scene_render_snapshot_create(const MarcusSceneRenderFiles *, const MarcusWorkerScene *,
     const struct MMPreviewSession *, const struct MMMovieSourceIds *, int geometry_only, int *status);

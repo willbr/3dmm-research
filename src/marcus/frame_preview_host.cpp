@@ -1,5 +1,4 @@
 #include "frame_previews.h"
-#include "live_edits.h"
 #include <new>
 #include <utility>
 
@@ -8,7 +7,7 @@ namespace
 struct FramePreviewFiles
 {
     MarcusPreviewCache cache;
-    std::string path, resources, content, fonts, argument;
+    std::string resources, content;
 
     static int Load(void *p, MMU32 chunk, MarcusPreviewReply *reply) noexcept
     {
@@ -29,18 +28,11 @@ MarcusFramePreviews *MarcusStartFramePreviews(const MarcusFileLease *movie_file,
     MarcusSceneRenderSnapshot *snapshot)
 {
     auto files = std::make_unique<FramePreviewFiles>();
-    if (!snapshot)
-    {
-        const auto &movie = MarcusEditFile::File(movie_file);
-        files->path = movie->path.u8string();
-        files->fonts = movie->fontDirectory.u8string();
-        files->argument = movie->contentOrigin.u8string();
-    }
     files->resources = std::move(resources);
     files->content = std::move(content);
     files->cache = std::move(cache);
-    const MarcusFramePreviewSource source{files->path.c_str(), files->resources.c_str(), files->content.c_str(),
-        files->fonts.c_str(), files->argument.c_str(), scene, cameras, models, movie_file, snapshot};
+    const MarcusFramePreviewSource source{files->resources.c_str(), files->content.c_str(),
+        scene, cameras, models, movie_file, snapshot};
     const MarcusFramePreviewHost host{files.get(), FramePreviewFiles::Load, FramePreviewFiles::Store,
         [](void *p) { delete static_cast<FramePreviewFiles *>(p); }};
     auto *worker = marcus_frame_preview_worker_start(&source, &host);

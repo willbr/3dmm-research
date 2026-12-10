@@ -10,7 +10,7 @@ extern "C" {
 
 typedef struct MarcusFramePreviewSource
 {
-    const char *movie, *resources, *content, *fonts, *argument;
+    const char *resources, *content;
     int scene, cameras, models;
     const MarcusFileLease *movie_file;
     MarcusSceneRenderSnapshot *snapshot;

@@ -47030,3 +47030,32 @@ timing differences persisted. Marcus timing and sound requests and
 continuous image alignment for both ports remained inconclusive.
 
 Evidence is in `tmp/c89-marcus-draft-leases`.
+
+## C89 Marcus base movie leases (10 December 2026)
+
+The selected movie and its resolved archive now have separate retained
+paths for snapshots, frame previews and timing. The checks covered
+bundled fonts, ZIP extraction, and worker use after releasing the
+original host references. Frame previews, storyboard authoring and
+sound authoring passed with a non-ASCII temporary directory. The actor
+draft writer now uses the native UTF-8 archive opener.
+
+The 37 selected SDL x64 checks, 32 standalone x86 checks, two Classic
+x86 format checks, and seven Marcus headless checks passed. The x64
+checks included strict Marcus C89. The changed C sources compiled for
+x86. Native save and scene traces matched on SDL x64 and Classic x86.
+Six Marcus sound-edit saves matched the previous build byte for byte.
+Three storyboard bundles reproduced 48 background payloads and child
+links, seven seek images, four scene ranges, and dependency order.
+The 32-bit ASM worker was unavailable. The separate `preview-frame-c`
+authored-wait check failed at the same assertion with both versions of
+the draft writer.
+
+Suite `20261210T092024Z-42620756` completed all 18 runs after retrying
+the Studio Save Copy seek capture. All 136 seek hashes and 54 playback
+comparison results matched suite `20261210T090019Z-e7426921`. Both
+ports matched all eight ordinary-save retail seek images and 59 of 60
+sampled-audio seek images. The prior playback differences and
+inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-base-movie-leases`.

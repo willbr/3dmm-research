@@ -11,37 +11,45 @@
 #include <new>
 #include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 #include <vector>
 struct MarcusEditFile
 {
-    using Payload = std::shared_ptr<MarcusMovieFile>;
     using Lease = MarcusFileRef;
 
     static const MMMovieEditFileServices *Services()
     {
         return marcus_file_lease_services();
     }
-    template <class T> static Lease Hold(const std::shared_ptr<T> &file)
+    static Lease Hold(const std::shared_ptr<MarcusMovieFile> &movie)
     {
-        if (!file)
+        if (!movie)
             return {nullptr, marcus_file_lease_release};
-        std::string path;
-        if constexpr (std::is_same_v<T, MarcusMovieFile>)
-            path = file->path.u8string();
-        using Reference = std::shared_ptr<T>;
-        auto *lease = marcus_file_lease_create_path(new Reference(file),
-            [](void *p) noexcept { delete static_cast<Reference *>(p); }, path.empty() ? nullptr : path.c_str());
+        const auto path = movie->path.u8string();
+        const auto origin = movie->contentOrigin.u8string();
+        const auto directory = movie->fontDirectory.u8string();
+        const MarcusMoviePaths paths{path.c_str(), origin.c_str(), directory.c_str()};
+        struct Owner
+        {
+            std::shared_ptr<MarcusMovieFile> movie;
+            std::shared_ptr<MarcusBundledFonts> fonts;
+        };
+        auto *owner = new Owner{movie, movie->fonts};
+        auto *lease = marcus_file_lease_create_movie(owner,
+            [](void *p) noexcept { delete static_cast<Owner *>(p); }, &paths, owner->fonts.get());
         if (!lease)
             throw std::bad_alloc();
         return {lease, marcus_file_lease_release};
     }
-    static const Payload &File(const void *p)
+    template <class T> static Lease HoldPath(const std::shared_ptr<T> &owner, const std::filesystem::path &path)
     {
-        static const Payload empty;
-        const auto *payload = static_cast<const Payload *>(marcus_file_lease_payload(p));
-        return payload ? *payload : empty;
+        const auto name = path.u8string();
+        using Reference = std::shared_ptr<T>;
+        auto *lease = marcus_file_lease_create_path(new Reference(owner),
+            [](void *p) noexcept { delete static_cast<Reference *>(p); }, name.c_str());
+        if (!lease)
+            throw std::bad_alloc();
+        return {lease, marcus_file_lease_release};
     }
     static Lease Retain(const MarcusFileLease *lease)
     {

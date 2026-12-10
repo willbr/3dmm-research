@@ -3460,6 +3460,14 @@ for Save Copy, and releases temporary ownership when the edit returns.
 The source registry retains the same leases for mounted drafts and the
 preview workers, including the source bindings for pasted actors.
 
+The selected movie lease now supplies the movie path, content origin
+and bundled-font directory and catalogue. A separate content lease
+retains the resolved inner archive and its extracted packages. Live
+undo describes the selected path, while timing and rendered snapshots
+open the resolved archive and borrow the fonts from the selected lease.
+C89 owns each frame snapshot request through the helper's exit and
+opens actor, sound, and text draft archives directly by UTF-8 path.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

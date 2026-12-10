@@ -531,7 +531,7 @@ void FailedTiming()
     auto captions = MarcusSceneArchiveRef::Copy();
     const MarcusTimingJournals journals{scenes.OwnerHandle(), members.OwnerHandle(), tracks.OwnerHandle(),
         ranges.OwnerHandle(), sounds.OwnerHandle(), captions.OwnerHandle()};
-    MarcusTimingJob job(nullptr, {}, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
+    MarcusTimingJob job(nullptr, nullptr, "missing-timing-resources.chk", preview.NativeSession(), sources, order,
                         journals, 0, 0);
     mm_movie_scene_order_dispose(&order);
     TimingFailure(job);
@@ -558,6 +558,7 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     auto base = MarcusEditFile::Hold(input);
     auto contentFiles = std::make_shared<MarcusContent>(std::make_shared<MarcusMovieFile>(path), content);
     std::weak_ptr<MarcusContent> originalContent(contentFiles);
+    auto resolved = MarcusEditFile::HoldPath(contentFiles, contentFiles->movie);
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
@@ -568,8 +569,9 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     CHECK(mm_movie_range_journal_set(ranges.Edit(), &edit));
     const MarcusTimingJournals journals{scenes.OwnerHandle(), members.OwnerHandle(), tracks.OwnerHandle(),
         ranges.OwnerHandle(), sounds.OwnerHandle(), captions.OwnerHandle()};
-    auto job = std::make_unique<MarcusTimingJob>(base.get(), contentFiles, resources, preview.NativeSession(), sources, order,
+    auto job = std::make_unique<MarcusTimingJob>(base.get(), resolved.get(), resources, preview.NativeSession(), sources, order,
                                                  journals, 0, 0);
+    resolved.reset();
     contentFiles.reset();
     input.reset();
     base.reset();

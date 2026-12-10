@@ -1324,8 +1324,8 @@ static int check_snapshot_lifetime(MarcusPlayer *player)
     session.playback.selected = -1;
     probe.reject_verify = 1;
     probe.expected_recovery = &saved;
-    source.file = marcus_file_lease_create(&saved, count_edit_file_release);
-    staged.file = marcus_file_lease_create(&replacement, count_edit_file_release);
+    source.file = marcus_file_lease_create_path(&saved, count_edit_file_release, "saved.3mm");
+    staged.file = marcus_file_lease_create_path(&replacement, count_edit_file_release, "replacement.3mm");
     source.ranges = marcus_range_owner_create(NULL);
     source.poses = marcus_pose_owner_create(NULL);
     staged.ranges = marcus_range_owner_create(NULL);
@@ -1401,6 +1401,8 @@ static void keep_snapshot_file(void *file)
 static int check_snapshot_identity(MarcusPlayer *player)
 {
     char first_file[] = "movie.3mm", same_file[] = "movie.3mm", other_file[] = "other.3mm";
+    char origin[] = "bundle.vmm", fonts[] = "movie-fonts";
+    MarcusMoviePaths paths;
     MarcusMovieState movie = {0};
     MMPreviewSession session = {0};
     MarcusSceneRows scenes = {0};
@@ -1422,12 +1424,19 @@ static int check_snapshot_identity(MarcusPlayer *player)
     session.live.status.scene = 1;
     session.live.status.asset_number = 17;
 
-    saved.file = marcus_file_lease_create(first_file, keep_snapshot_file);
+    paths.path = first_file;
+    paths.content_origin = origin;
+    paths.font_directory = fonts;
+    saved.file = marcus_file_lease_create_movie(first_file, keep_snapshot_file, &paths, NULL);
     CHECK(saved.file);
+    first_file[0] = origin[0] = fonts[0] = '?';
+    CHECK(!strcmp(marcus_file_lease_path(saved.file), "movie.3mm") &&
+          !strcmp(marcus_file_lease_movie_paths(saved.file)->content_origin, "bundle.vmm") &&
+          !strcmp(marcus_file_lease_movie_paths(saved.file)->font_directory, "movie-fonts"));
     record = marcus_snapshot_capture(&movie, &session, NULL, &saved);
     CHECK(record);
     marcus_snapshot_commit(&history, &movie, record);
-    probe.live.source.file = marcus_file_lease_create(same_file, keep_snapshot_file);
+    probe.live.source.file = marcus_file_lease_create_path(same_file, keep_snapshot_file, same_file);
     probe.live.source.ranges = marcus_range_owner_create(NULL);
     CHECK(probe.live.source.file && probe.live.source.ranges);
     CHECK(marcus_snapshot_undo(&history, &services));
@@ -1451,7 +1460,7 @@ static int check_snapshot_identity(MarcusPlayer *player)
     CHECK(record);
     marcus_snapshot_commit(&history, &movie, record);
     marcus_file_lease_release(probe.live.source.file);
-    probe.live.source.file = marcus_file_lease_create(other_file, keep_snapshot_file);
+    probe.live.source.file = marcus_file_lease_create_path(other_file, keep_snapshot_file, other_file);
     CHECK(probe.live.source.file);
     CHECK(marcus_snapshot_undo(&history, &services));
     CHECK(probe.effects[MM_MOVIE_SNAPSHOT_OPEN] == 1 && probe.effects[MM_MOVIE_SNAPSHOT_SELECT] == 1 &&

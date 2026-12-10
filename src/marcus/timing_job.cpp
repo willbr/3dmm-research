@@ -1,6 +1,5 @@
 #include "timing_job.h"
 #include "timing_worker.h"
-#include "content.h"
 #include "live_edits.h"
 #include "preview_mounts.h"
 #include <stdexcept>
@@ -9,25 +8,18 @@
 struct MarcusTimingJob::Impl
 {
     MarcusPreviewMounts mounts;
-    std::string resources, input, fonts;
+    std::string resources;
     const std::string temporary = std::filesystem::temp_directory_path().u8string();
     // Join before destroying the paths and mount rows borrowed by the worker.
     std::unique_ptr<MarcusTimingWorker, decltype(&marcus_timing_worker_close)> worker{nullptr, marcus_timing_worker_close};
 
-    Impl(const MarcusFileLease *file, const std::shared_ptr<const MarcusContent> &content, std::string resources,
+    Impl(const MarcusFileLease *file, const MarcusFileLease *content, std::string resources,
          const MMPreviewSession &session, const MMMovieSourceIds &ids, const MMMovieSceneOrder &baseOrder,
          const MarcusTimingJournals &journals, int rate, int modifier)
         : resources(std::move(resources))
     {
-        if (file)
-        {
-            input = content->movie.u8string();
-            fonts = MarcusEditFile::File(file)->fontDirectory.u8string();
-        }
         mounts.Capture(session, ids);
-        const auto contentFiles = MarcusEditFile::Hold(content);
-        const MarcusTimingInput job{input.c_str(), this->resources.c_str(), fonts.c_str(), temporary.c_str(), rate, modifier,
-            file, contentFiles.get()};
+        const MarcusTimingInput job{this->resources.c_str(), temporary.c_str(), rate, modifier, file, content};
         const char *failure;
         worker.reset(marcus_timing_worker_start(&job, &baseOrder, &journals, &mounts.View(), &failure));
         if (!worker)
@@ -38,7 +30,7 @@ struct MarcusTimingJob::Impl
     }
 };
 
-MarcusTimingJob::MarcusTimingJob(const MarcusFileLease *movie, const std::shared_ptr<const MarcusContent> &content,
+MarcusTimingJob::MarcusTimingJob(const MarcusFileLease *movie, const MarcusFileLease *content,
                                  std::string resources, const MMPreviewSession &session, const MMMovieSourceIds &ids,
                                  const MMMovieSceneOrder &baseOrder, const MarcusTimingJournals &journals,
                                  int rate, int modifier)

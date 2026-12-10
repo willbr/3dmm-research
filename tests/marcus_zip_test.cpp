@@ -413,10 +413,19 @@ void Tests(const fs::path &root, const fs::path &font)
         const auto editedDirectory = edited->directory;
         CHECK(Read(edited->path) == Read(held->path) && edited->contentOrigin == held->path &&
               edited->fontDirectory == held->fontDirectory && edited->fonts == held->fonts);
+        auto lease = MarcusEditFile::Hold(edited);
+        const auto &paths = *marcus_file_lease_movie_paths(lease.get());
+        CHECK(fs::u8path(paths.path) == edited->path && fs::u8path(paths.content_origin) == held->path &&
+              fs::u8path(paths.font_directory) == held->fontDirectory &&
+              marcus_file_lease_fonts(lease.get()) == held->fonts.get());
         first.reset();
         held.reset();
         CHECK(!fs::exists(firstDirectory) && fs::exists(edited->fontDirectory / "font-1.ttf"));
         edited.reset();
+        CHECK(Read(fs::u8path(paths.path)) == "CHN2" && Read(fs::u8path(paths.content_origin)) == "CHN2" &&
+              Read(fs::u8path(paths.font_directory) / "font-1.ttf") == fontBytes &&
+              marcus_bundled_fonts_sources(marcus_file_lease_fonts(lease.get()))->count);
+        lease.reset();
         CHECK(!fs::exists(directory) && !fs::exists(editedDirectory) && Read(root / "fonts.zip") == before);
     }
     // Background preparation can be cancelled partway through decompression.

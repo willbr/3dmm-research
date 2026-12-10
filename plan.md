@@ -5674,9 +5674,14 @@ The journal, live source registry, preview and timing workers, and
 movie save use the same retained files. Generated dependency bindings
 for pasted actors live in the lease that owns the generated archive.
 
-Next, give the base movie lease native access to the selected movie,
-content origin and bundled-font paths. Move those bindings into C89
-for live snapshot publication, frame preview and timing requests.
+The native base movie lease now supplies the selected path, content
+origin and bundled fonts. A separate retained content lease supplies
+the resolved inner archive. C89 binds the paths for live snapshots,
+frame preview and timing and writes preview drafts by UTF-8 path.
+
+Next, move Marcus's plain and bundled movie admission into the C89
+movie-open transaction. Keep the selected input and its resolved
+archive together through source mounting, reload and failure recovery.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

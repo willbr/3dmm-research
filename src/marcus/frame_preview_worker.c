@@ -89,20 +89,22 @@ static int SDLCALL frame_thread(void *p)
 {
     MarcusFramePreviews *worker = p;
     const MarcusFramePreviewSource *source = &worker->source;
+    const MarcusSceneRenderSnapshot *snapshot = source->snapshot;
+    const MarcusMoviePaths *paths = marcus_file_lease_movie_paths(worker->movie_file);
     SDL_Process *process = NULL;
     MarcusFramePosition position;
     char scene[32];
     const char *args[9];
     SDL_snprintf(scene, sizeof(scene), "%d", source->scene);
     args[0] = worker->executable;
-    args[1] = source->movie;
+    args[1] = snapshot ? marcus_scene_render_base(snapshot) : paths->path;
     args[2] = source->resources;
     args[3] = source->snapshot ? (source->cameras ? "--scene-cameras" : "--scene-frames") :
         (source->models ? "--models" : source->cameras ? "--cameras" : "--frames");
     args[4] = source->content;
     args[5] = scene;
-    args[6] = source->fonts;
-    args[7] = source->argument;
+    args[6] = snapshot ? marcus_scene_render_fonts(snapshot) : paths->font_directory;
+    args[7] = snapshot ? marcus_scene_render_request(snapshot) : paths->content_origin;
     args[8] = NULL;
     while (next_position(worker, &position))
     {
@@ -138,12 +140,7 @@ MarcusFramePreviews *marcus_frame_preview_worker_start(const MarcusFramePreviewS
         return NULL;
     worker->source = *source;
     if (source->snapshot)
-    {
         marcus_scene_render_snapshot_pin(source->snapshot);
-        worker->source.movie = marcus_scene_render_base(source->snapshot);
-        worker->source.fonts = marcus_scene_render_fonts(source->snapshot);
-        worker->source.argument = marcus_scene_render_request(source->snapshot);
-    }
     else
         worker->movie_file = marcus_file_lease_pin(source->movie_file);
     worker->host = *host;

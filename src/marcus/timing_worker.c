@@ -88,14 +88,14 @@ static const char *run_helper(MarcusTimingWorker *job, const char *request, cons
     SDL_snprintf(rate, sizeof(rate), "%d", input->rate);
     SDL_snprintf(modifier, sizeof(modifier), "%d", input->modifier);
     args[0] = job->executable;
-    args[1] = input->movie;
+    args[1] = job->movie_file ? marcus_file_lease_movie_paths(job->content_files)->path : "";
     args[2] = input->resources;
     args[3] = "--timing-snapshot";
     args[4] = request;
     args[5] = output;
     args[6] = rate;
     args[7] = modifier;
-    args[8] = input->fonts;
+    args[8] = marcus_file_lease_movie_paths(job->movie_file)->font_directory;
     args[9] = NULL;
     process = marcus_preview_process_start(args, 0, 0);
     if (!process)

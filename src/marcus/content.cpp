@@ -1,4 +1,5 @@
 #include "content.h"
+#include "live_edits.h"
 #include "movie_input.h"
 #include "studio_packs.h"
 #include "studio_settings_reader.h"
@@ -59,7 +60,7 @@ struct StockMountHost
 
 struct MarcusContent::Impl
 {
-    std::shared_ptr<MarcusMovieFile> input;
+    MarcusFileRef input{nullptr, marcus_file_lease_release};
     fs::path root;
     V::WorkingFiles work{nullptr, mm_vmm_work_close};
     std::unique_ptr<StudioV3dmm::Store> packages;
@@ -102,9 +103,16 @@ MarcusContent::MarcusContent(const std::string &input, const std::string &baseDi
     : MarcusContent(std::make_shared<MarcusMovieFile>(fs::u8path(input)), baseDirectory)
 {
 }
-MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory) : impl(new Impl)
+MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory)
+    : MarcusContent(MarcusEditFile::Hold(input).get(), baseDirectory)
 {
-    impl->input = std::move(input);
+}
+
+MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory) : impl(new Impl)
+{
+    impl->input = MarcusEditFile::Retain(input);
+    const auto &paths = *marcus_file_lease_movie_paths(impl->input.get());
+    const auto selected = fs::u8path(paths.path);
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const bool media = !base.empty() && fs::is_regular_file(base / ".marcus-media");
     files.MountRetail(base, MM_STOCK_RETAIL_DIRECT);
@@ -140,7 +148,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
                                       definition.sourceTitle, definition.sourceFolder, &services))
             std::rethrow_exception(host.error);
     }
-    movie = impl->input->contentOrigin.empty() ? impl->input->path : impl->input->contentOrigin;
+    movie = *paths.content_origin ? fs::u8path(paths.content_origin) : selected;
     auto bundle = V::OpenBundle(movie, false);
     bundled = bundle.has_value();
     if (!bundled)
@@ -148,7 +156,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
         impl->dependencies = V::CreateDependencies();
         if (!mm_vmm_dependency_list_add_library(impl->dependencies.get(), mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
             throw std::bad_alloc();
-        movie = impl->input->path;
+        movie = selected;
         return;
     }
     impl->dependencies = std::move(bundle->dependencies);
@@ -161,7 +169,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
     StudioV3dmm::MountMoviePackages(files, resolved.portable);
     const auto parentPath = impl->work ? fs::path{} : fs::temp_directory_path();
     movie = V::PrepareWorkingMovie(impl->work, parentPath, "marcus-content-", bundle->movie);
-    if (!impl->input->contentOrigin.empty()) movie = impl->input->path;
+    if (*paths.content_origin) movie = selected;
 }
 MarcusContent::~MarcusContent() = default;
 void MarcusContent::PrepareSource(std::string_view name)

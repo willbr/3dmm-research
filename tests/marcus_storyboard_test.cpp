@@ -9,6 +9,7 @@
 #include "preview_frame_owner.h"
 #include "mm/archive.h"
 #include "mm/native_stage.h"
+#include "mm/preview_draft.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,18 @@ int main(int argc, char **argv)
                   "Successful storyboard staging publishes an owned archive");
             work.reset();
             check(std::filesystem::is_empty(root), "Storyboard stage release removes the archive and its directory");
+
+            MarcusWorkingFile actor;
+            check(marcus_stage_open(MARCUS_WORKING_MOVIE, parent, u8"actor-\u6f22.3mm", nullptr, &actor) == MM_VMM_OK,
+                  "Reserve an actor draft at a UTF-8 filename");
+            work.reset(actor.work);
+            const std::unique_ptr<MMActorEventTable, decltype(&mm_actor_events_release)>
+                events(mm_actor_events_create(nullptr, 0, 0), mm_actor_events_release);
+            const MMActorTrack track{events.get(), nullptr};
+            const auto profile = marcus_archive_profile();
+            check(events && mm_preview_store_actor_tracks(actor.path, &profile, 0, &track, 0) &&
+                  std::filesystem::is_regular_file(std::filesystem::u8path(actor.path)),
+                  "Write the actor draft through its UTF-8 path");
         }
         {
             MarcusStoryboard original;

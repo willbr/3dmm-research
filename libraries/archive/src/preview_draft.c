@@ -6,14 +6,13 @@
 #include "mm/movie_sound_archive.h"
 #include "mm/preview_actor.h"
 #include "mm/preview_session.h"
-#include "mm/string_wire.h"
 #include "mm/text_resource.h"
 
 #define FONT_TYPE 0x54444620UL
 
 typedef struct ActorDraft
 {
-    const MMNativePathChar *path;
+    const char *path;
     const MMPrivateArchiveProfile *profile;
     MMU32 creator;
     MMPrivateArchive *archive;
@@ -22,7 +21,7 @@ typedef struct ActorDraft
 static int create_track_archive(void *p, MMArchiveWriter *writer)
 {
     ActorDraft *draft = p;
-    draft->archive = mm_native_private_archive_open(draft->path, MM_PRIVATE_ARCHIVE_CREATE, draft->profile);
+    draft->archive = mm_native_private_archive_open_utf8(draft->path, MM_PRIVATE_ARCHIVE_CREATE, draft->profile);
     if (!draft->archive)
         return 0;
     *writer = mm_private_archive_writer(draft->archive);
@@ -40,11 +39,10 @@ int mm_preview_store_actor_tracks(const char *path, const MMPrivateArchiveProfil
 {
     ActorDraft draft = {NULL, NULL, 0, NULL};
     MMActorTrackArchive archive = {NULL, create_track_archive, save_track_archive};
-    MMNativePathChar native_path[MM_STRING_MAX + 1];
     int ok;
-    if (!mm_native_archive_filename(path, native_path, NULL))
+    if (!path || !*path)
         return 0;
-    draft.path = native_path;
+    draft.path = path;
     draft.profile = profile;
     draft.creator = creator;
     archive.context = &draft;
@@ -59,11 +57,10 @@ int mm_preview_store_actor_sound_draft(const char *path, const MMPrivateArchiveP
 {
     ActorDraft draft;
     MMActorTrackArchive archive = {NULL, create_track_archive, save_track_archive};
-    MMNativePathChar native_path[MM_STRING_MAX + 1];
     int status;
-    if (!mm_native_archive_filename(path, native_path, NULL))
+    if (!path || !*path)
         return MM_SOUND_ARCHIVE_WRITE_TRACK;
-    draft.path = native_path;
+    draft.path = path;
     draft.profile = profile;
     draft.creator = creator;
     draft.archive = NULL;
@@ -118,16 +115,15 @@ int mm_preview_store_text_material(const MMPreviewTextDraft *draft, const MMPrev
                                    const MMMaterialAppearance *appearance)
 {
     MMMaterialOwner *material = text_material(draft->session, source);
-    MMNativePathChar path[MM_STRING_MAX + 1];
     MMPrivateArchive *archive;
     int status;
     if (!material)
         return MM_PREVIEW_DRAFT_MATERIAL_FETCH;
-    if (!mm_native_archive_filename(draft->path, path, NULL))
+    if (!draft->path || !*draft->path)
         status = MM_PREVIEW_DRAFT_MATERIAL_PATH;
     else
     {
-        archive = mm_native_private_archive_open(path, MM_PRIVATE_ARCHIVE_EDIT, draft->profile);
+        archive = mm_native_private_archive_open_utf8(draft->path, MM_PRIVATE_ARCHIVE_EDIT, draft->profile);
         status = MM_PREVIEW_DRAFT_MATERIAL_WRITE;
         if (archive)
         {
@@ -146,14 +142,13 @@ int mm_preview_store_text_material(const MMPreviewTextDraft *draft, const MMPrev
 int mm_preview_bind_text_font(const MMPreviewTextDraft *draft, MMI32 source, MMU32 font)
 {
     MMResourceCache *cache = mm_preview_session_resolve_cache(draft->session, source, FONT_TYPE, font);
-    MMNativePathChar path[MM_STRING_MAX + 1];
     MMPrivateArchive *archive;
     MMResourceChunkCopy binding;
     MMChunkEndpoint chunks;
     int status;
-    if (!cache || !mm_native_archive_filename(draft->path, path, NULL))
+    if (!cache || !draft->path || !*draft->path)
         return MM_PREVIEW_DRAFT_FONT_SOURCE;
-    archive = mm_native_private_archive_open(path, MM_PRIVATE_ARCHIVE_EDIT, draft->profile);
+    archive = mm_native_private_archive_open_utf8(draft->path, MM_PRIVATE_ARCHIVE_EDIT, draft->profile);
     if (!archive)
         return MM_PREVIEW_DRAFT_FONT_WRITE;
     chunks = mm_resource_cache_copy_source(cache, &binding);

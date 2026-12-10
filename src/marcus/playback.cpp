@@ -51,10 +51,11 @@ MarcusPlayback::~MarcusPlayback()
 {
     marcus_playback_services_destroy(services, session);
 }
-void MarcusPlayback::SetFonts(std::shared_ptr<MarcusBundledFonts> catalogue)
+void MarcusPlayback::SetFonts(const MarcusFileLease *file)
 {
-    marcus_playback_services_set_fonts(services, session, catalogue.get());
-    fonts = std::move(catalogue);
+    auto *retained = static_cast<MarcusFileLease *>(marcus_file_lease_pin(file));
+    marcus_playback_services_set_fonts(services, session, marcus_file_lease_fonts(retained));
+    font_file.reset(retained);
 }
 MMCaptionFontHost *MarcusPlayback::CaptionFonts() const noexcept
 {

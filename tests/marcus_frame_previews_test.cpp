@@ -83,7 +83,7 @@ void QueueReplacement(Check check)
         ++*static_cast<int *>(p);
     }), marcus_file_lease_release);
     check(bool(file), "Create a base-file lease");
-    const MarcusFramePreviewSource source{"", "", "", "", "", 0, 0, 1, file.get(), nullptr};
+    const MarcusFramePreviewSource source{"", "", 0, 0, 1, file.get(), nullptr};
     const MarcusFramePreviewHost host{&cache, [](void *p, MMU32 chunk, MarcusPreviewReply *reply) -> int {
         auto &cache = *static_cast<Cache *>(p);
         SDL_SignalSemaphore(cache.entered);
