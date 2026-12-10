@@ -483,6 +483,17 @@ void Tests(const fs::path &root)
     Check(detected && detected->DependencyCount() == bundle.DependencyCount() &&
           detected->DependencyAt(1).name == embedded.name &&
           detected->movie.offset == bundle.movie.offset && detected->movie.length == bundle.movie.length);
+    MMVmmFileBundle native{};
+    Check(mm_vmm_open_retained_file((root / "bundled.3mm").u8string().c_str(), 10000, 0, &native) == MM_VMM_OK);
+    MMVmmSourceRange nativeMovie{}, nativeArchive{};
+    Check(mm_vmm_source_open_range(native.source, native.ranges.movie_offset, native.ranges.movie_length,
+                                   &nativeMovie) == MM_VMM_OK);
+    mm_vmm_source_close(native.source);
+    const auto *nativeRow = mm_vmm_dependency_list_at(native.ranges.dependencies, 1);
+    Check(nativeRow && mm_vmm_source_open_range(static_cast<MMVmmSource *>(nativeRow->archive),
+                                               nativeRow->archive_offset, nativeRow->archive_length,
+                                               &nativeArchive) == MM_VMM_OK);
+    mm_vmm_dependency_list_close(native.ranges.dependencies);
     const auto renamed = root / "renamed-bundle";
     fs::rename(root / "bundled.3mm", renamed);
     Write(root / "bundled.3mm", std::string(original.size(), '\0'));
@@ -491,6 +502,15 @@ void Tests(const fs::path &root)
     V::Copy(detected->movie, root / "retained-inner.3mm");
     const auto movieBytes = Read(root / "fixture.3mm"), vxpBytes = Read(root / "fixture.vxp");
     Check(Read(root / "retained-inner.3mm") == movieBytes);
+    const auto nativeMovieReader = mm_vmm_source_range_reader(&nativeMovie);
+    const auto nativeArchiveReader = mm_vmm_source_range_reader(&nativeArchive);
+    const auto nativeMoviePath = root / "native-retained.3mm", nativeArchivePath = root / "native-retained.vxp";
+    Check(mm_vmm_copy_file(nativeMoviePath.u8string().c_str(), &nativeMovieReader) == MM_VMM_OK &&
+          Read(nativeMoviePath) == movieBytes);
+    Check(mm_vmm_copy_file(nativeArchivePath.u8string().c_str(), &nativeArchiveReader) == MM_VMM_OK &&
+          Read(nativeArchivePath) == vxpBytes);
+    mm_vmm_source_range_close(&nativeMovie);
+    mm_vmm_source_range_close(&nativeArchive);
     fs::create_directory(root / "retained-extract");
     const auto retainedFiles = V::Materialize(detected->DependencyAt(1).archive, root / "retained-extract");
     Check(Read(retainedFiles.at("fixture.3cn")) == movieBytes);

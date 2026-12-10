@@ -5642,9 +5642,14 @@ preparation. The native opener validates the directory on one file handle,
 and the workspace can retain previously extracted packages when staging the
 inner movie. Both native services link through a C-only target.
 
-Next, move retained native input ownership out of the C++ VMM range
-adapter so a C caller can keep dependency archives and the inner movie
-alive through inspection, extraction and republishing.
+Native C now owns retained VMM input handles. The dependency list and
+inner movie each retain the original source, and an opened range carries
+its own reference. Inspection, extraction and republishing can keep
+reading the original bytes after the source path is replaced.
+
+Next, bind the native retained archive readers directly in the C VMM
+publication path. Preserve storyboard replacement, source and destination
+identity checks, and the existing save diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

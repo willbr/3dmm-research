@@ -1,6 +1,5 @@
 // Licensed under the MIT License.
 #include "mm/v3dmm.h"
-#include "mm/native_input.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_file.h"
 #include "mm/vxp_zip.h"
@@ -11,6 +10,8 @@ namespace MM::V3dmm
 namespace
 {
 namespace fs = std::filesystem;
+using SourceOwner = std::unique_ptr<MMVmmSource, decltype(&mm_vmm_source_close)>;
+
 void Require(bool value, const std::string &message)
 {
     if (!value)
@@ -31,43 +32,69 @@ Range::Range(const fs::path &path, std::uint64_t start, std::uint64_t bytes)
 {
 }
 
-struct Range::InputFile
-{
-    MMNativeInput value{};
-    ~InputFile() { mm_native_input_close(&value); }
-};
-
 class RangeInput
 {
-    Range range;
-    MMNativeInputRange view{};
+    MMVmmSourceRange range{};
 
   public:
     static std::optional<Bundle> OpenBundle(const fs::path &, const Limits &, bool required);
+    static Range FromDependency(const MMVmmRetainedDependency &row)
+    {
+        Range range;
+        if (auto *source = static_cast<MMVmmSource *>(row.archive))
+        {
+            range.file = fs::u8path(mm_vmm_source_path(source));
+            auto *retained = mm_vmm_source_retain(source);
+            if (!retained)
+                throw std::bad_alloc();
+            range.input.reset(retained, mm_vmm_source_close);
+        }
+        range.offset = Position(row.archive_offset);
+        range.length = Position(row.archive_length);
+        return range;
+    }
+    static SourceOwner RetainArchive(const Range &range)
+    {
+        if (range.file.empty() && !range.length)
+            return SourceOwner(nullptr, mm_vmm_source_close);
+        auto *source = range.input ? mm_vmm_source_retain(range.input.get())
+                                   : mm_vmm_source_named(range.file.u8string().c_str());
+        if (!source)
+            throw std::bad_alloc();
+        return SourceOwner(source, mm_vmm_source_close);
+    }
     static Range OpenFile(const fs::path &path)
     {
         Range whole(fs::absolute(path));
-        auto input = std::make_shared<Range::InputFile>();
-        if (!mm_native_input_open(&input->value, whole.file.u8string().c_str()))
+        MMVmmSource *source = nullptr;
+        const auto status = mm_vmm_source_open(whole.file.u8string().c_str(), &source);
+        if (status == MM_VMM_NO_MEMORY)
+            throw std::bad_alloc();
+        if (status != MM_VMM_OK)
             return {};
-        whole.length = Position(input->value.length);
-        whole.input = std::move(input);
+        whole.input.reset(source, mm_vmm_source_close);
+        whole.length = Position(mm_vmm_source_length(source));
         return whole;
     }
-    explicit RangeInput(Range source) : range(std::move(source))
+    explicit RangeInput(const Range &source)
     {
-        if (!range.input)
-            range.input = OpenFile(range.file).input;
-        Require(range.input && mm_native_input_range(&range.input->value, Wide(range.offset), Wide(range.length), &view),
-                "Invalid v3dmm file range");
+        auto input = source.input ? source.input : OpenFile(source.file).input;
+        const auto status = input ? mm_vmm_source_open_range(input.get(), Wide(source.offset), Wide(source.length), &range)
+                                  : MM_VMM_INVALID_RANGE;
+        if (status == MM_VMM_NO_MEMORY)
+            throw std::bad_alloc();
+        Require(status == MM_VMM_OK, "Invalid v3dmm file range");
     }
+    ~RangeInput() { mm_vmm_source_range_close(&range); }
+    RangeInput(const RangeInput &) = delete;
+    RangeInput &operator=(const RangeInput &) = delete;
     MMVmmReader VmmReader()
     {
-        return {&view, view.length, mm_native_input_read_at};
+        return mm_vmm_source_range_reader(&range);
     }
     MMZipResult OpenZip(MMZip **zip)
     {
-        return mm_zip_open_range(&view, zip);
+        return mm_zip_open_range(&range.bytes, zip);
     }
 };
 
@@ -168,7 +195,7 @@ struct RetainedInputs
     }
 };
 
-MMVmmRetainedDependency RetainedRow(const std::string &name, const Range &range, void *archive)
+MMVmmRetainedDependency RetainedRow(const std::string &name, const Range &range, MMVmmSource *archive)
 {
     return {name.data(), name.size(), Wide(range.offset), Wide(range.length), archive};
 }
@@ -179,11 +206,6 @@ DependencyList RetainDependencies(const std::vector<Dependency> &source)
     for (const auto &row : source)
         AppendDependency(*list, row.name, row.archive);
     return list;
-}
-
-void ReleaseArchive(void *archive)
-{
-    delete static_cast<Range *>(archive);
 }
 
 void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, const MMVmmRetainedDependency *storyboard,
@@ -205,7 +227,7 @@ void WriteRetained(const Range &movie, const MMVmmDependencyList &dependencies, 
 
 DependencyList CreateDependencies()
 {
-    DependencyList list(mm_vmm_dependency_list_create(ReleaseArchive), mm_vmm_dependency_list_close);
+    DependencyList list(mm_vmm_dependency_list_create(mm_vmm_source_close), mm_vmm_dependency_list_close);
     if (!list)
         throw std::bad_alloc();
     return list;
@@ -213,7 +235,7 @@ DependencyList CreateDependencies()
 
 void AppendDependency(MMVmmDependencyList &list, const std::string &name, const Range &archive)
 {
-    auto source = archive.file.empty() && !archive.length ? nullptr : std::make_unique<Range>(archive);
+    auto source = RangeInput::RetainArchive(archive);
     const auto row = RetainedRow(name, archive, source.get());
     if (!mm_vmm_dependency_list_append(&list, &row))
         throw std::bad_alloc();
@@ -222,10 +244,7 @@ void AppendDependency(MMVmmDependencyList &list, const std::string &name, const 
 
 Range DependencyArchive(const MMVmmRetainedDependency &row)
 {
-    auto archive = row.archive ? *static_cast<const Range *>(row.archive) : Range{};
-    archive.offset = Position(row.archive_offset);
-    archive.length = Position(row.archive_length);
-    return archive;
+    return RangeInput::FromDependency(row);
 }
 
 std::size_t Bundle::DependencyCount() const
@@ -263,29 +282,16 @@ Range WholeFile(const std::filesystem::path &path)
 std::optional<Bundle> RangeInput::OpenBundle(const fs::path &path, const Limits &limits, bool required)
 {
     Range whole(fs::absolute(path));
-    whole.input = std::make_shared<Range::InputFile>();
-    const MMVmmInputArchives archives{&whole,
-        [](void *context, MMWide offset, MMWide length, void **archive) noexcept -> MMVmmResult {
-            try
-            {
-                auto range = std::make_unique<Range>(*static_cast<const Range *>(context));
-                range->offset = Position(offset);
-                range->length = Position(length);
-                *archive = range.release();
-                return MM_VMM_OK;
-            }
-            catch (...) { return MM_VMM_NO_MEMORY; }
-        }, ReleaseArchive};
-    MMVmmRetainedBundle bundle{};
-    const auto status = mm_vmm_open_retained_file(whole.file.u8string().c_str(), &whole.input->value,
-                                                 limits.dependencies, required, &archives, &bundle);
+    MMVmmFileBundle bundle{};
+    const auto status = mm_vmm_open_retained_file(whole.file.u8string().c_str(), limits.dependencies, required, &bundle);
     if (status == MM_VMM_NOT_BUNDLE)
         return std::nullopt;
     if (status != MM_VMM_OK)
         throw std::runtime_error(mm_vmm_error(status));
-    DependencyList dependencies(bundle.dependencies, mm_vmm_dependency_list_close);
-    whole.offset = Position(bundle.movie_offset);
-    whole.length = Position(bundle.movie_length);
+    DependencyList dependencies(bundle.ranges.dependencies, mm_vmm_dependency_list_close);
+    whole.input.reset(bundle.source, mm_vmm_source_close);
+    whole.offset = Position(bundle.ranges.movie_offset);
+    whole.length = Position(bundle.ranges.movie_length);
     return Bundle{std::move(dependencies), std::move(whole)};
 }
 Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)
@@ -430,8 +436,9 @@ void WriteStoryboardBundle(const Range &movie, const std::vector<Dependency> &de
 void WriteStoryboardBundle(const Range &movie, const MMVmmDependencyList &dependencies, const Dependency &replacement,
                            const std::filesystem::path &output)
 {
-    auto archive = replacement.archive;
-    const auto storyboard = RetainedRow(replacement.name, archive, &archive);
+    const auto &archive = replacement.archive;
+    const auto source = RangeInput::RetainArchive(archive);
+    const auto storyboard = RetainedRow(replacement.name, archive, source.get());
     WriteRetained(movie, dependencies, &storyboard, output);
 }
 } // namespace MM::V3dmm

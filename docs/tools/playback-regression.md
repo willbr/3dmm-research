@@ -46817,3 +46817,32 @@ difference. Continuous image alignment for both ports and Marcus
 timing and sound-request observation remained inconclusive.
 
 Evidence is in `tmp/c89-vmm-open-binding`.
+
+## C89 ownership of retained VMM ranges (10 December 2026)
+
+The dependency list and the inner movie retain a C-owned input file.
+Each opened range holds a separate reference. The V3dmm fixture released
+the bundle owners, replaced the source path, and copied the original
+movie and archive bytes through the surviving ranges. C-only probes on
+x86 and x64 republished an actual VMM byte for byte after replacing its
+source path, with two native threads reading retained archive ranges.
+
+All 38 selected SDL x64 and 32 standalone x86 checks passed. Native
+V3dmm and strict VXP/VMM C89 checks also passed on Classic x86. The
+Marcus storyboard test passed with the 32-bit ASM renderer unavailable.
+Native SDL x64 and Classic x86 save/load traces matched the previous
+build. Studio and Marcus rebuilt, and Marcus relaunched.
+
+Studio's normal Save and Save Copy produced byte-identical `.3MM` and
+`.VMM` files on both builds. Marcus reproduced the staged bytes and
+endpoint seek images from the extension, signature and storyboard
+inputs and removed each private working directory.
+
+Suite `20261210T080142Z-a2d1f901` refreshed eight Studio and Marcus
+captures and reused four retail captures. Both ports matched all eight
+retail seek images, playback positions and silent PCM. Studio's timing
+difference on the normal-save movie repeated. Continuous image alignment
+for both ports and Marcus timing and sound-request observation remained
+inconclusive.
+
+Evidence is in `tmp/c89-vmm-range-owner`.

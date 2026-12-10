@@ -3949,10 +3949,14 @@ path for the title and save name.
 `mm/native_input.h` supplies signed 64-bit file ranges for VMM directories,
 inner movies, embedded and standalone VXP packages, and browser posters.
 It measures the opened file and bounds every relative read. Windows uses
-explicit offsets with overlapped I/O, and POSIX uses `pread`. Range copies
-in the C++ adapter retain the open source through VXP inspection,
-materialization and movie extraction. Windows atomic publication can
-replace a file whose active readers share delete access.
+explicit offsets with overlapped I/O, and POSIX uses `pread`.
+`vmm_source.c` owns each retained file handle and its UTF-8 filename.
+Embedded dependency rows retain that C owner directly and use the offsets
+stored in the directory. Opened ranges have independent references, so
+VXP inspection, materialization and extraction can outlive the bundle
+list. Ranges with only a filename still defer opening until read. Windows
+atomic publication can replace a file whose active readers share delete
+access.
 VMM bundle writing and working copies use `vmm_file.c` to transfer byte
 ranges into exclusively created files and remove partial output. Both
 hosts stage the inner movie through `vmm_work.c`. The provider can reuse

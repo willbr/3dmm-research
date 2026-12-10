@@ -3,26 +3,35 @@
 #include "mm/native_files.h"
 #include <stdlib.h>
 
-MMVmmResult mm_vmm_open_retained_file(const char *path, MMNativeInput *input, MMU32 max_entries, int required,
-                                     const MMVmmInputArchives *archives, MMVmmRetainedBundle *bundle)
+static MMVmmResult retain_archive(void *source, MMWide offset, MMWide length, void **archive)
+{
+    (void)offset;
+    (void)length;
+    *archive = mm_vmm_source_retain(source);
+    return *archive ? MM_VMM_OK : MM_VMM_NO_MEMORY;
+}
+
+MMVmmResult mm_vmm_open_retained_file(const char *path, MMU32 max_entries, int required, MMVmmFileBundle *bundle)
 {
     const MMWide start = {0, 0};
-    MMNativeInputRange range;
-    MMVmmReader reader;
-    MMVmmResult status;
-    if (!mm_native_input_open(input, path))
-        return required ? MM_VMM_OPEN_FAILED : MM_VMM_NOT_BUNDLE;
-    if (mm_native_input_range(input, start, input->length, &range))
-    {
-        reader.context = &range;
-        reader.length = range.length;
-        reader.read_at = mm_native_input_read_at;
-        status = mm_vmm_read_dependencies(&reader, max_entries, required, archives, bundle);
-    }
-    else
-        status = MM_VMM_INVALID_RANGE;
+    MMVmmSourceRange range;
+    MMVmmFileBundle opened;
+    MMVmmResult status = mm_vmm_source_open(path, &opened.source);
     if (status != MM_VMM_OK)
-        mm_native_input_close(input);
+        return status == MM_VMM_OPEN_FAILED && !required ? MM_VMM_NOT_BUNDLE : status;
+    status = mm_vmm_source_open_range(opened.source, start, mm_vmm_source_length(opened.source), &range);
+    if (status == MM_VMM_OK)
+    {
+        const MMVmmReader reader = mm_vmm_source_range_reader(&range);
+        MMVmmInputArchives archives = {NULL, retain_archive, mm_vmm_source_close};
+        archives.context = opened.source;
+        status = mm_vmm_read_dependencies(&reader, max_entries, required, &archives, &opened.ranges);
+        mm_vmm_source_range_close(&range);
+    }
+    if (status == MM_VMM_OK)
+        *bundle = opened;
+    else
+        mm_vmm_source_close(opened.source);
     return status;
 }
 
