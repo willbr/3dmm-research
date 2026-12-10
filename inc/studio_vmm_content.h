@@ -9,18 +9,12 @@
 
 namespace StudioV3dmm
 {
-using MovieSelection = std::unique_ptr<MMMoviePackageSelection, decltype(&mm_movie_package_selection_close)>;
-
 // Bind native VMM file operations and translate the save diagnostics.
 void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
                        MMMoviePackageWrite *, void *context);
 
-// The catalogue provider is called lazily when the movie has an embedded
-// dependency. An optional output list receives its external declarations.
-MovieSelection ResolveMoviePackages(const MMVmmDependencyList &,
-                                    const std::function<bool(const char *)> &libraryAvailable,
-                                    const std::function<Store *()> &openCatalog,
-                                    MMVmmDependencyList *libraries);
+void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::size_t failed,
+                       const MM::V3dmm::PublicationChecks &, MMVmmResult opened, bool privateContent);
 
 MovieSelection DefaultMoviePackages(Store *);
 void MountInstalledDefaults(MM::Content::Vfs &, MMVxpInstalledCatalog *, MMVmmDependencyList &);

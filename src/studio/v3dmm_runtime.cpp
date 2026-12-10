@@ -177,7 +177,7 @@ struct StudioMovieAdmission
             host.libraries = StockLibraries();
             if (!host.working)
                 throw std::runtime_error("VMM working path is unavailable");
-            host.selection = ResolveMoviePackages(*authored,
+            host.selection = Store::ResolveMoviePackages(*authored,
                 [](const char *name) { return LibraryAvailable(mm_vmm_library_id(name)); },
                 [] { return store.get(); }, host.libraries.get());
             return MM_VMM_OK;

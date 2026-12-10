@@ -4176,6 +4176,11 @@ their file rows into both hosts' mount transactions, and the VMM writer
 borrows each winning owner's UTF-8 archive path before retaining its source
 range. Display names, IDs and archive paths last for the member owner's
 lifetime, including after catalogue refresh or close.
+Studio's writable VMM resolver keeps the pending member and ordered
+selection in C89. It checks stock libraries before opening the catalogue,
+publishes the display rows after each native refresh, and removes partial
+external declarations and selections when resolution fails. Committed
+imports remain in the catalogue for retry.
 `vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
 portable files in catalogue order and builds absolute paths from the flat
 stored filenames. The native file layer reports the full size to the

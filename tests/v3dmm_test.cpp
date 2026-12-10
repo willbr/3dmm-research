@@ -328,7 +328,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     StudioV3dmm::MovieSelection selection(nullptr, mm_movie_package_selection_close);
     {
         StudioV3dmm::Store installed(root / "movie-store"), duplicate(root / "duplicate-movie-store");
-        selection = StudioV3dmm::ResolveMoviePackages(*authored, [](const char *) { return true; },
+        selection = StudioV3dmm::Store::ResolveMoviePackages(*authored, [](const char *) { return true; },
             [&] { return &installed; }, libraries.get());
         Check(mm_movie_package_selection_count(selection.get()) == 1);
         const auto *row = mm_movie_package_selection_at(selection.get(), 0);
@@ -660,6 +660,44 @@ void CatalogTests(const fs::path &root)
     Check(mm_vmm_package_catalog_count(catalog) == 0);
     const auto one = store.Install(V::WholeFile(root / "one.vxp"));
     const auto two = store.Install(V::WholeFile(root / "two.vxp"));
+
+    // Preflight checks external libraries before opening the catalogue. A
+    // later invalid package rolls back the selection and library output.
+    {
+        StudioV3dmm::Store imports(root / "bundle-store");
+        const auto *snapshot = imports.CatalogSnapshot();
+        auto authored = V::CreateDependencies();
+        auto libraries = V::CreateDependencies();
+        V::AppendDependency(*authored, "Two", V::WholeFile(root / "two.vxp"));
+        Check(mm_vmm_dependency_list_add_library(authored.get(), "Nickelodeon"));
+        V::AppendDependency(*authored, "Wrong name", V::WholeFile(root / "one.vxp"));
+        Check(mm_vmm_dependency_list_add_library(libraries.get(), "3dmm"));
+        int opened = 0;
+        bool available = false;
+        const auto resolve = [&] {
+            return StudioV3dmm::Store::ResolveMoviePackages(*authored,
+                [&](const char *name) { return std::string(name) == "Nickelodeon" && available; },
+                [&] { ++opened; return &imports; }, libraries.get());
+        };
+        Reject(resolve, "This VMM needs an external expansion that is not installed or enabled: "
+                        "Nickelodeon. Use Options > Expansions.");
+        Check(!opened && imports.Entries().empty() && mm_vmm_dependency_list_count(libraries.get()) == 1);
+        available = true;
+        Reject(resolve, "Embedded VXP name does not match its VMM dependency");
+        Check(opened == 1 && imports.CatalogSnapshot() == snapshot && imports.Entries().size() == 1 &&
+              imports.Entries()[0].hash == two.hash && mm_vmm_dependency_list_count(libraries.get()) == 1);
+
+        mm_vmm_dependency_list_truncate(authored.get(), 2);
+        V::AppendDependency(*authored, "One", V::WholeFile(root / "one.vxp"));
+        V::AppendDependency(*authored, "tWO", V::WholeFile(root / "two.vxp"));
+        const auto selection = resolve();
+        Check(opened == 2 && imports.CatalogSnapshot() == snapshot && imports.Entries().size() == 2 &&
+              imports.Entries()[1].hash == one.hash && mm_movie_package_selection_count(selection.get()) == 2 &&
+              mm_movie_package_selection_at(selection.get(), 0)->id == two.hash &&
+              mm_movie_package_selection_at(selection.get(), 1)->id == one.hash &&
+              mm_vmm_dependency_list_count(libraries.get()) == 2 &&
+              std::string(mm_vmm_dependency_list_at(libraries.get(), 1)->name) == "Nickelodeon");
+    }
 #if defined(_WIN32) && defined(_MSVC_STL_VERSION)
     // Older Windows catalogues stored the MSVC filesystem clock count directly.
     const auto *fingerprint = mm_vxp_files_find(one.files.get(), "fixture.3cn");

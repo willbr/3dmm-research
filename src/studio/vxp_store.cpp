@@ -162,7 +162,13 @@ struct CatalogView
         if (error) std::rethrow_exception(error);
         CheckInstall(result.status, result.install, &result.database, access);
         if (result.refreshed)
-            output.swap(entries);
+            PublishRows(output);
+    }
+
+    void PublishRows(std::vector<Installation> &output) noexcept
+    {
+        output.swap(entries);
+        entries.clear();
     }
 };
 
@@ -306,6 +312,58 @@ InstalledMembers Store::InstallMembers(const MMVmmRetainedDependency &source)
     view.Publish(result, access, entries);
     return ResolveMembers(result.install.hash);
 }
+
+MovieSelection Store::ResolveMoviePackages(const MMVmmDependencyList &dependencies,
+    const std::function<bool(const char *)> &libraryAvailable, const std::function<Store *()> &openCatalog,
+    MMVmmDependencyList *libraries)
+{
+    fs::path root;
+    InstallAccess access(root);
+    const auto install = access.Services();
+    CatalogView view{root, {}, {}};
+    const auto visitor = view.Services();
+    struct Host
+    {
+        const std::function<bool(const char *)> &libraryAvailable;
+        const std::function<Store *()> &openCatalog;
+        fs::path &root;
+        CatalogView &view;
+        Store *store = nullptr;
+        std::exception_ptr error;
+    } host{libraryAvailable, openCatalog, root, view, nullptr, {}};
+    const MMVxpWritableSelectionServices services{&host,
+        [](void *context, const char *name) noexcept -> int {
+            auto &self = *static_cast<Host *>(context);
+            try { return self.libraryAvailable(name); }
+            catch (...) { self.error = std::current_exception(); return 0; }
+        },
+        [](void *context, MMVxpInstalledCatalog **catalog) noexcept -> int {
+            auto &self = *static_cast<Host *>(context);
+            try
+            {
+                self.store = self.openCatalog();
+                if (!self.store) throw std::runtime_error("Cannot open the VXP catalog");
+                self.root = self.store->Root();
+                *catalog = self.store->catalog.get();
+                return 1;
+            }
+            catch (...) { self.error = std::current_exception(); return 0; }
+        }, &install, &visitor,
+        [](void *context) noexcept {
+            auto &self = *static_cast<Host *>(context);
+            self.view.PublishRows(self.store->entries);
+        }};
+    MMVxpWritableSelectionResult result;
+    MMMoviePackageSelection *resolved = nullptr;
+    const auto status = mm_vxp_installed_select_bundle(&dependencies, &services, libraries, &resolved, &result);
+    MovieSelection selection(resolved, mm_movie_package_selection_close);
+    if (host.error) std::rethrow_exception(host.error);
+    if (view.error) std::rethrow_exception(view.error);
+    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
+    CheckDependencies(status, dependencies, result.failed, access.checks, result.opened, false);
+    return selection;
+}
+
 void Store::SetEnabled(const std::string &hash, bool enabled)
 {
     Require(HashIdentity(hash), "VXP is not installed");

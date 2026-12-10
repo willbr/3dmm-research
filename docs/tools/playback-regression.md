@@ -48843,3 +48843,24 @@ for Linux x64. Both rebuilt hosts matched their prior VMM seek images pixel
 for pixel and all 32 frame positions in the retained retail scene-cut trace.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-vxp-movie-selection`.
+
+### Move writable VMM selection into C89 (10 December 2026)
+
+The writable resolver owns the pending VXP member view and ordered movie
+selection. Studio supplies stock library availability and a display view
+that is published after each successful catalogue refresh.
+
+The package fixture verifies that a missing stock library prevents a
+catalogue open. A later package name mismatch leaves the preceding import
+installed and rolls back the external declarations. A corrected retry
+reuses the installed package, selects the remaining package in authored
+order, and collapses a repeated name with different casing.
+
+Twelve selected x64 tests and six x86 tests passed. The changed C source
+also passed strict C89 compilation for Linux x64. All nine checks in
+Studio's package workflow passed. Its five VMM exports matched the prior
+workflow's dependency names, order, and archive hashes. Both rebuilt hosts
+matched their previous VMM seek images pixel for pixel and all 32 frame
+positions in the retained retail scene-cut trace. Studio matched all four
+retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-vxp-writable-selection`.

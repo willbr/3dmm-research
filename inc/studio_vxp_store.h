@@ -3,15 +3,18 @@
 #define STUDIO_VXP_STORE_H
 #include "mm/v3dmm.h"
 #include "mm/vxp_database.h"
+#include <functional>
 #include <memory>
 
 struct MMVxpInstalledCatalog;
 struct MMVxpInstalledMembers;
+struct MMMoviePackageSelection;
 
 namespace StudioV3dmm
 {
 using InstalledCatalog = std::unique_ptr<MMVxpInstalledCatalog, void (*)(MMVxpInstalledCatalog *)>;
 using InstalledMembers = std::unique_ptr<MMVxpInstalledMembers, void (*)(void *)>;
+using MovieSelection = std::unique_ptr<MMMoviePackageSelection, void (*)(MMMoviePackageSelection *)>;
 InstalledCatalog OpenInstalledCatalog(const std::filesystem::path &root);
 MMVxpInstalledMembers *ResolveInstalledMembers(MMVxpInstalledCatalog &, const char *id);
 
@@ -56,6 +59,10 @@ class Store
     // unchanged, previously verified files reuse their persisted fingerprints.
     Installation Resolve(std::string hash, bool forceValidation = false);
     InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
+    // Open the catalogue lazily after checking the movie's stock libraries.
+    static MovieSelection ResolveMoviePackages(const MMVmmDependencyList &,
+        const std::function<bool(const char *)> &libraryAvailable, const std::function<Store *()> &openCatalog,
+        MMVmmDependencyList *libraries);
     void SetEnabled(const std::string &hash, bool enabled);
 };
 } // namespace StudioV3dmm

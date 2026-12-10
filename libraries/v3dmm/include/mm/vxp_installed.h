@@ -9,6 +9,7 @@ extern "C" {
 
 struct MMVfs;
 struct MMMoviePackageEntry;
+struct MMMoviePackageSelection;
 typedef struct MMVxpInstalledCatalog MMVxpInstalledCatalog;
 typedef struct MMVxpInstalledMembers MMVxpInstalledMembers;
 
@@ -60,6 +61,32 @@ void mm_vxp_installed_catalog_install(MMVxpInstalledCatalog *, const MMVmmRetain
     const MMVxpInstallServices *, const MMVxpCatalogView *, MMVxpCatalogResult *);
 void mm_vxp_installed_catalog_set_enabled(MMVxpInstalledCatalog *, const char *id, int enabled,
     const MMVxpCatalogView *, MMVxpCatalogResult *);
+
+typedef struct MMVxpWritableSelectionServices
+{
+    void *context;
+    int (*library_available)(void *, const char *name);
+    /* Borrow an open catalogue after the stock library preflight. */
+    int (*open)(void *, MMVxpInstalledCatalog **);
+    const MMVxpInstallServices *install;
+    const MMVxpCatalogView *view;
+    /* Publish the optional staged view after each successful refresh. */
+    void (*publish_view)(void *);
+} MMVxpWritableSelectionServices;
+
+typedef struct MMVxpWritableSelectionResult
+{
+    size_t failed;
+    MMVmmResult opened;
+    MMVxpCatalogResult package;
+} MMVxpWritableSelectionResult;
+
+/* Resolve a bundle against a writable catalogue and return an owned selection
+ * in authored order. Failure leaves the output and external declarations
+ * untouched. Completed catalogue imports remain installed. */
+MMVmmDependencyResult mm_vxp_installed_select_bundle(const MMVmmDependencyList *,
+    const MMVxpWritableSelectionServices *, MMVmmDependencyList *external,
+    struct MMMoviePackageSelection **, MMVxpWritableSelectionResult *);
 
 typedef void MMVxpMountFileError(void *, const char *location);
 typedef struct MMVxpDefaultMountResult

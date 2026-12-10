@@ -6073,9 +6073,16 @@ representation before measuring a mount. Studio's VMM planner borrows the
 archive paths from the active views and retains only the winning archives
 in authored order for publication.
 
-Next, move the writable VMM selection callbacks into C89 so the resolver
-owns pending installed views through import and selection. Studio supplies
-stock library availability, catalogue display rows, and diagnostics.
+The C89 writable VMM resolver now owns pending packages and the ordered
+selection through import and verification. It checks all declared stock
+libraries before opening the catalogue. It retains the first matching name
+and discards a partial selection and its external declarations on failure.
+Completed imports remain installed. Studio supplies stock availability,
+catalogue display rows, and diagnostics.
+
+Next, share the native default-package selector with Studio and use the
+catalogue service to resolve explicit package changes. Keep Studio's path
+validation, display refresh, and movie invalidation at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

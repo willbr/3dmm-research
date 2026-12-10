@@ -17,6 +17,7 @@ void CheckArchive(MMVmmResult status)
     if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
     if (status != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(status));
 }
+} // namespace
 
 void CheckDependencies(MMVmmDependencyResult status, const MMVmmDependencyList &dependencies, std::size_t failed,
                        const V::PublicationChecks &checks, MMVmmResult opened, bool privateContent)
@@ -37,72 +38,8 @@ void CheckDependencies(MMVmmDependencyResult status, const MMVmmDependencyList &
     if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve VMM dependencies");
 }
 
-struct MoviePackageProvider
+namespace
 {
-    const MMVmmDependencyList &dependencies;
-    const std::function<bool(const char *)> &libraryAvailable;
-    const std::function<Store *()> &openCatalog;
-    Store *catalog = nullptr;
-    InstalledMembers pending{nullptr, mm_vxp_installed_members_close};
-    MovieSelection result{nullptr, mm_movie_package_selection_close};
-    std::exception_ptr error;
-
-    const MMVmmRetainedDependency &Row(std::size_t slot) const
-    {
-        return *mm_vmm_dependency_list_at(&dependencies, slot);
-    }
-
-    template<class Action> int Call(Action action) noexcept
-    {
-        try { return action(); }
-        catch (...) { error = std::current_exception(); return 0; }
-    }
-
-    static int Library(void *context, std::size_t i)
-    {
-        auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] { return self.libraryAvailable(self.Row(i).name); });
-    }
-    static int Open(void *context, const MMVmmPackageCatalog **snapshot)
-    {
-        auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] {
-            self.catalog = self.openCatalog();
-            if (!self.catalog) throw std::runtime_error("Cannot open the VXP catalog");
-            *snapshot = self.catalog->CatalogSnapshot();
-            return 1;
-        });
-    }
-    static int Select(void *context, std::size_t i, const char *id, MMVmmPackage *, const char **name)
-    {
-        auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] {
-            self.pending = id ? self.catalog->ResolveMembers(id) : self.catalog->InstallMembers(self.Row(i));
-            MMMoviePackageEntry row;
-            mm_vxp_installed_movie_entry(self.pending.get(), &row);
-            *name = row.name;
-            return 1;
-        });
-    }
-    static const char *KeptName(void *context, std::size_t index)
-    {
-        const auto &selection = static_cast<MoviePackageProvider *>(context)->result;
-        return mm_movie_package_selection_at(selection.get(), index)->name;
-    }
-    static int Keep(void *context)
-    {
-        auto &self = *static_cast<MoviePackageProvider *>(context);
-        return self.Call([&] {
-            MMMoviePackageEntry row;
-            mm_vxp_installed_movie_entry(self.pending.get(), &row);
-            if (!mm_movie_package_selection_append(self.result.get(), &row))
-                throw std::bad_alloc();
-            self.pending.release();
-            return 1;
-        });
-    }
-};
-
 struct PrivateCatalogHost
 {
     const std::function<MMVxpInstalledCatalog *()> &openCatalog;
@@ -193,27 +130,6 @@ void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem
     if (result.plan != MM_VMM_DEPENDENCIES_OK)
         throw std::runtime_error("Cannot plan active VMM dependencies");
     checks.CheckPublished(result.publish, result.write);
-}
-
-MovieSelection ResolveMoviePackages(const MMVmmDependencyList &dependencies,
-                                    const std::function<bool(const char *)> &libraryAvailable,
-                                    const std::function<Store *()> &openCatalog, MMVmmDependencyList *libraries)
-{
-    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, nullptr,
-        {nullptr, mm_vxp_installed_members_close}, {nullptr, mm_movie_package_selection_close}, {}};
-    provider.result.reset(mm_movie_package_selection_create(mm_vxp_installed_members_close));
-    if (!provider.result) throw std::bad_alloc();
-    const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library,
-        MoviePackageProvider::Open, MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
-    V::PublicationChecks checks;
-    const auto hooks = checks.Hooks();
-    MMVmmResult opened;
-    std::size_t failed;
-    const auto status = mm_vmm_resolve_file_dependencies(&dependencies, MM_VMM_WRITABLE_CATALOG, &services, libraries,
-        &failed, hooks.package_error, hooks.context, &opened);
-    if (provider.error) std::rethrow_exception(provider.error);
-    CheckDependencies(status, dependencies, failed, checks, opened, false);
-    return std::move(provider.result);
 }
 
 MovieSelection DefaultMoviePackages(Store *catalog)
