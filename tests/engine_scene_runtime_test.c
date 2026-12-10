@@ -341,6 +341,23 @@ static void seeks(void)
     CHECK(f.ops[0] == 110 && f.ops[1] == 10);
     CHECK(f.owner.runtime.next_event == 1 && f.sound == 1);
     CHECK(f.actors[0].actor.runtime.state.frame == 1 && f.texts[0].caption.current == 1);
+
+    init(&f);
+    events(&f);
+    f.owner.runtime.disabled = 0;
+    CHECK(mm_scene_goto(3, &f.services));
+    CHECK(f.sound_plays == 1 && f.sound_cursor == 1 && f.pause_cursor[3] == 2 && !f.wait_before_notice);
+    CHECK(f.playback.wait == MM_PLAYBACK_WAIT_TIME && f.playback.pauseTicks == 30 && f.owner.runtime.next_event == 3);
+
+    init(&f);
+    events(&f);
+    f.owner.runtime.disabled = 0;
+    CHECK(mm_scene_goto(4, &f.services));
+    CHECK(!f.sound_plays && !f.playback.wait && !f.playback.pauseTicks && !f.sound);
+    CHECK(f.pause_cursor[3] == 2 && !f.camera_calls && f.owner.runtime.next_event == 3);
+    CHECK(mm_scene_goto(7, &f.services));
+    CHECK(f.camera_calls == 1 && f.camera == 4 && f.owner.runtime.next_event == 4);
+
     init(&f);
     events(&f);
     CHECK(mm_scene_track_put(f.frames, 1, sizeof(midi), &midi));

@@ -9,14 +9,6 @@
 extern "C"
 {
 #endif
-    enum MMSceneEffects
-    {
-        MM_SCENE_EFFECT_SOUNDS = 1,
-        MM_SCENE_EFFECT_PAUSES = 2,
-        MM_SCENE_EFFECT_TEXTS = 4,
-        MM_SCENE_EFFECT_ACTORS = 8,
-        MM_SCENE_EFFECT_CAMERAS = 64
-    };
     enum MMSceneNotice
     {
         MM_SCENE_RESET_PAUSE,

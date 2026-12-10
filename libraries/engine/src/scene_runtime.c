@@ -140,7 +140,6 @@ static int begin_seek(void *context, MMI32 target)
     const MMSceneTrack *track = &owner->tracks[MM_SCENE_FRAMES];
     MMSceneTrackEvent event;
     MMI32 i;
-    MMU32 mask;
     void *c = s->context;
     seek->sound = 0;
     seek->update = target != d->currentFrame;
@@ -185,20 +184,8 @@ static int begin_seek(void *context, MMI32 target)
             d->lastFrame = d->currentFrame;
             mm_scene_owner_mark_edit(owner);
         }
-        for (; (MMU32)r->next_event < track->rows.count; ++r->next_event)
-        {
-            if (!mm_scene_track_get(track, r->next_event, &event))
-                goto failure;
-            if (event.frame > d->currentFrame)
-                break;
-            mask = r->disabled;
-            if (event.frame != d->currentFrame)
-                mask |= MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_PAUSES;
-            if (!mm_scene_play_frame_event(r->next_event, mask, &s->events))
-                goto failure;
-            if (event.kind == MM_SCENE_PLAY_SOUND && event.frame == d->currentFrame)
-                seek->sound = 1;
-        }
+        if (!mm_scene_advance_frame_events(&seek->sound, &s->events))
+            goto failure;
     }
     seek->actors_enabled = !(r->disabled & MM_SCENE_EFFECT_ACTORS);
     return MM_MOVIE_OK;

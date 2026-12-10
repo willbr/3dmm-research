@@ -3,6 +3,7 @@
 #include "mm/scene_runtime.h"
 #include "mm/actor_create.h"
 #include "mm/actor_owner.h"
+#include "mm/frame_sound.h"
 #include "mm/playback.h"
 #include "mm/scene_sound.h"
 #include "mm/wide.h"
@@ -249,6 +250,50 @@ int mm_scene_play_frame_event(MMI32 index, MMU32 disabled, const MMSceneEventSer
     MMSceneTrackEvent event;
     return mm_scene_track_get(track, index, &event) && play_row(track, index, &event, disabled, s);
 }
+
+typedef struct SceneFrameAdvance
+{
+    const MMSceneEventServices *services;
+    const MMSceneTrack *track;
+    MMSceneTrackEvent event;
+    int *sound;
+} SceneFrameAdvance;
+
+static int read_advance_event(void *context, size_t row, MMI32 *frame)
+{
+    SceneFrameAdvance *advance = context;
+    if (row >= advance->track->rows.count)
+        return 0;
+    if (!mm_scene_track_get(advance->track, (MMI32)row, &advance->event))
+        return -1;
+    *frame = advance->event.frame;
+    return 1;
+}
+
+static int apply_advance_event(void *context, size_t row, MMU32 disabled)
+{
+    const SceneFrameAdvance *advance = context;
+    MMSceneOwner *owner = advance->services->owner;
+    if (!play_row(advance->track, (MMI32)row, &advance->event,
+                  disabled | owner->runtime.disabled, advance->services))
+        return 0;
+    if (advance->event.kind == MM_SCENE_PLAY_SOUND && advance->event.frame == owner->data.currentFrame)
+        *advance->sound = 1;
+    ++owner->runtime.next_event;
+    return 1;
+}
+
+int mm_scene_advance_frame_events(int *sound, const MMSceneEventServices *s)
+{
+    SceneFrameAdvance advance;
+    MMFrameEffectRows rows = {NULL, 1, read_advance_event, apply_advance_event};
+    advance.services = s;
+    advance.track = &s->owner->tracks[MM_SCENE_FRAMES];
+    advance.sound = sound;
+    rows.context = &advance;
+    return mm_frame_sound_apply_rows(s->owner->data.currentFrame, (MMU32)s->owner->runtime.next_event, &rows);
+}
+
 int mm_scene_unplay_event(int kind, const MMSceneEventServices *s)
 {
     MMMovieEventView view;

@@ -9,6 +9,14 @@
 extern "C"
 {
 #endif
+    enum MMSceneEffects
+    {
+        MM_SCENE_EFFECT_SOUNDS = 1,
+        MM_SCENE_EFFECT_PAUSES = 2,
+        MM_SCENE_EFFECT_TEXTS = 4,
+        MM_SCENE_EFFECT_ACTORS = 8,
+        MM_SCENE_EFFECT_CAMERAS = 64
+    };
     enum MMSceneEventIssue
     {
         MM_SCENE_EVENT_NO_BACKGROUND,
@@ -79,6 +87,9 @@ extern "C"
     int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
                                   const MMSceneEventServices *);
     int mm_scene_play_frame_event(MMI32 index, MMU32 disabled, const MMSceneEventServices *);
+    /* Apply the track prefix through currentFrame and advance next_event after
+     * each success. A sound marker describes the target frame's authored cue. */
+    int mm_scene_advance_frame_events(int *sound, const MMSceneEventServices *);
     MMU32 mm_scene_sound_background_offset(MMI32 frame, MMI32 first, int *overflow);
     /* Queue the retained MIDI packet at the current authored frame's offset. */
     void mm_scene_sound_background_play(const MMSceneEventServices *);

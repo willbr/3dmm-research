@@ -10871,6 +10871,12 @@ dispatches authored pause notifications with its scene events and plays
 background sound after success. Preview publishes the wait after the
 scene and actor cues play. A rejected effect leaves the completed prefix.
 
+Forward Studio seeks and Preview's cue and wait readers use the C89
+frame-event scan. Studio's ordered track stops at the first later row and
+applies skipped rows with sounds and waits disabled. Camera and retained
+MIDI state can still change. Preview's separate buffers select effects
+at the target frame while preserving their stored order.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

@@ -48564,3 +48564,29 @@ against `471C3FEA`. Scene snapshots, Preview's two scene-order saves, and
 the Studio save snapshots and 18 trace fingerprints matched the prior
 build. Marcus rebuilt and relaunched. Both VMM probes matched their five
 seeks and released their workspaces. Evidence is in `tmp/c89-opening-playback`.
+
+### Select sounds and waits at the target frame (10 December 2026)
+
+Studio and Preview use the same C89 event scan for target-frame sounds
+and waits. The ordered Studio path still applies camera and retained MIDI
+changes as it passes earlier rows. The native runtime fixture checks a
+seek that lands on a sampled sound and timed pause, a seek that skips
+both, and a later camera event. Existing Preview fixture coverage checks
+that only the target cue and wait are used even with out-of-order rows.
+
+Six trace and PCM captures compared retail, Studio and Marcus on two
+mid-movie starts. From the sampled cue at scene 1, frame 25, all three
+presented the same 36 frames and played the 1,300 Hz cue within 48 ms.
+From scene 2, frame 2 of the opening-wait fixture, all three presented
+the same 29 frames. They advanced from frame 2 to frame 3 in 153–172 ms
+and stayed silent until the frame-25 cue, which began at 3.87–3.90 s.
+Studio's sound request lists matched retail in both captures. Marcus's
+cue findings came from the recorded PCM.
+
+All 37 x86 checks passed. The x64 selection passed 79 of 80, with the
+existing `scene-content` fingerprint mismatch of `BB3465F6` against
+`471C3FEA`. The scene snapshots, Preview's edited and empty scene-order
+saves, and Studio's movie, edit and template snapshots matched the
+prior build. Studio's 18 trace fingerprints and both Marcus VMM probes
+also matched. Marcus rebuilt and relaunched. Evidence is in
+`tmp/c89-advance-effects`.

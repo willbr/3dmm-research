@@ -5997,9 +5997,16 @@ only after both succeed. Studio replays its authored pause notifications
 with the scene events and starts background sound at completion. Preview
 applies the authored wait after queuing the scene and actor sounds.
 
-Next, align sound and wait handling as playback advances within a scene.
-Preserve the current frame's effects and the suppression of skipped-frame
-sounds during seeks.
+Studio and Preview select sounds and pauses for the target frame through
+one C89 event scan. Studio still applies state changes while traversing
+earlier rows, including cameras and retained MIDI, and advances its
+cursor only after a row succeeds. Preview uses the same rule for its cue
+and wait tracks. Mid-scene playback can start on an authored cue or seek
+past it without replaying the skipped sound or arming its wait.
+
+Next, share selection of the MIDI cue that survives a seek. Studio
+retains the latest scene packet and Preview reads it from the sound
+schedule. Verify selection and offsets for queued and looping music.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

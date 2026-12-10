@@ -74,6 +74,24 @@ int mm_frame_sound_replay(const MMFrameSoundReplay *s)
     return 1;
 }
 
+int mm_frame_sound_apply_rows(MMI32 frame, size_t first, const MMFrameEffectRows *s)
+{
+    size_t row;
+    MMI32 authored;
+    int status;
+    for (row = first; (status = s->read(s->context, row, &authored)) > 0; ++row)
+    {
+        MMU32 mask = 0;
+        if (s->ordered && authored > frame)
+            return 1;
+        if (authored != frame)
+            mask = MM_SCENE_EFFECT_SOUNDS | MM_SCENE_EFFECT_PAUSES;
+        if (!s->apply(s->context, row, mask))
+            return 0;
+    }
+    return status == 0;
+}
+
 typedef struct FrameSoundEntry
 {
     const MMFrameSoundServices *services;
@@ -83,22 +101,34 @@ typedef struct FrameSoundEntry
     double fps;
 } FrameSoundEntry;
 
-static int play_scene_cues(void *context)
+static int read_scene_cue_frame(void *context, size_t row, MMI32 *frame)
 {
     const FrameSoundEntry *entry = context;
     const MMFrameSoundServices *s = entry->services;
     MMFrameSoundCue cue;
-    MMAudioCounter zero = {0, 0};
-    size_t i;
-    if (entry->restore_music && !restore(entry->frame, entry->fps, s))
+    if (row >= s->scene_count)
         return 0;
-    for (i = 0; i < s->scene_count; ++i)
-    {
-        s->cue(s->context, 0, i, &cue);
-        if (cue.frame == entry->frame && !s->play(s->context, 0, i, zero))
-            return 0;
-    }
+    s->cue(s->context, 0, row, &cue);
+    *frame = cue.frame;
     return 1;
+}
+
+static int apply_scene_cue(void *context, size_t row, MMU32 disabled)
+{
+    const FrameSoundEntry *entry = context;
+    const MMFrameSoundServices *s = entry->services;
+    MMAudioCounter zero = {0, 0};
+    return (disabled & MM_SCENE_EFFECT_SOUNDS) || s->play(s->context, 0, row, zero);
+}
+
+static int play_scene_cues(void *context)
+{
+    const FrameSoundEntry *entry = context;
+    MMFrameEffectRows rows = {NULL, 0, read_scene_cue_frame, apply_scene_cue};
+    if (entry->restore_music && !restore(entry->frame, entry->fps, entry->services))
+        return 0;
+    rows.context = context;
+    return mm_frame_sound_apply_rows(entry->frame, 0, &rows);
 }
 
 static int play_actor_cues(void *context)
@@ -139,17 +169,40 @@ int mm_frame_sound_enter(MMI32 frame, int restore_music, double fps,
     return mm_frame_sound_replay(&replay);
 }
 
+typedef struct FrameSoundWait
+{
+    const MMFrameSoundServices *services;
+    MMPolledFrameWait *wait;
+    MMPolledFrameWait pause;
+} FrameSoundWait;
+
+static int read_wait_frame(void *context, size_t row, MMI32 *frame)
+{
+    FrameSoundWait *entry = context;
+    const MMFrameSoundServices *s = entry->services;
+    if (row >= s->pause_count)
+        return 0;
+    s->pause(s->context, row, frame, &entry->pause);
+    return 1;
+}
+
+static int apply_wait(void *context, size_t row, MMU32 disabled)
+{
+    const FrameSoundWait *entry = context;
+    (void)row;
+    if (!(disabled & MM_SCENE_EFFECT_PAUSES))
+        *entry->wait = entry->pause;
+    return 1;
+}
+
 void mm_frame_sound_wait(MMI32 frame, const MMFrameSoundServices *s, MMPolledFrameWait *wait)
 {
-    MMPolledFrameWait pause;
-    MMI32 pause_frame;
-    size_t i;
-    for (i = 0; i < s->pause_count; ++i)
-    {
-        s->pause(s->context, i, &pause_frame, &pause);
-        if (pause_frame == frame)
-            *wait = pause;
-    }
+    FrameSoundWait entry;
+    MMFrameEffectRows rows = {NULL, 0, read_wait_frame, apply_wait};
+    entry.services = s;
+    entry.wait = wait;
+    rows.context = &entry;
+    mm_frame_sound_apply_rows(frame, 0, &rows);
 }
 
 static MMArray queue_view(MMFrameSoundQueue *queue)

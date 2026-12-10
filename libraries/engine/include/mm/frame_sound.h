@@ -36,6 +36,20 @@ typedef struct MMFrameSoundReplay
  * failure remain in place. */
 int mm_frame_sound_replay(const MMFrameSoundReplay *);
 
+typedef struct MMFrameEffectRows
+{
+    void *context;
+    int ordered;
+    int (*read)(void *, size_t row, MMI32 *frame);
+    int (*apply)(void *, size_t row, MMU32 disabled);
+} MMFrameEffectRows;
+
+/* Read returns 1 for a row, 0 at the end, or a negative error. Ordered
+ * streams stop at the first later frame. Only the target frame enables
+ * sounds and pauses. Other effects can still apply on intervening rows.
+ * Apply returns zero on failure and owns any cursor it advances. */
+int mm_frame_sound_apply_rows(MMI32 frame, size_t first, const MMFrameEffectRows *);
+
 /* Synchronous callbacks borrow authored rows and do not unwind through C.
  * A failed play leaves the completed prefix and skips later callbacks. Actor
  * cues are requested only after playing the scene cues. The last authored
