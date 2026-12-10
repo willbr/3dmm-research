@@ -153,7 +153,9 @@ static void init(Fixture *f)
     f->s.track_allocator.resize = track_resize;
     f->s.track_allocator.release = track_release;
     f->s.fetch_template=fetch_template;
-    f->s.action_flags=action_flags; f->s.create_body=create_body; f->s.bind_body=bind_body; f->s.diagnostic=diagnostic;
+    f->s.action_flags=action_flags;
+    f->s.scene.context=f; f->s.scene.create_body=create_body; f->s.scene.bind_body=bind_body;
+    f->s.scene.diagnostic=diagnostic;
 }
 static void clean(Fixture *f)
 { CHECK(!f->actor.ref.count && !f->template_object.count && !f->body.count && f->cache==1 && !f->track_blocks && !f->sound_blocks); }
@@ -171,16 +173,16 @@ int main(void)
         {
             CHECK(f.actor.owner.runtime.first==2147483647L && f.actor.owner.runtime.last==(-2147483647L-1L) && f.actor.owner.runtime.actor==-1);
             CHECK(f.cache==2 && f.actor.owner.runtime.template_tag.number==23 && !f.actor.owner.runtime.scene && !f.actor.owner.runtime.body);
-            mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s); CHECK(f.bodies==1 && f.bound==1);
-            mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s); CHECK(f.bodies==1 && f.bound==1);
-            mm_actor_bind_scene(&f.actor.owner.runtime,&f.other_scene,&f.s); CHECK(f.diagnostics[MM_CREATE_WRONG_SCENE]==1 && f.actor.owner.runtime.scene==&f.scene);
+            mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s.scene); CHECK(f.bodies==1 && f.bound==1);
+            mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s.scene); CHECK(f.bodies==1 && f.bound==1);
+            mm_actor_bind_scene(&f.actor.owner.runtime,&f.other_scene,&f.s.scene); CHECK(f.diagnostics[MM_CREATE_WRONG_SCENE]==1 && f.actor.owner.runtime.scene==&f.scene);
             release(&f,actor);
         }
         CHECK(f.releases==(fail!=1)); clean(&f);
     }
     init(&f); actor=mm_actor_create(&f.tag,&f.s); CHECK(actor); f.fail=6;
-    mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s); CHECK(f.actor.owner.runtime.scene==&f.scene && !f.actor.owner.runtime.body && !f.bound && f.bodies==1);
-    mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s); CHECK(f.bodies==1 && f.diagnostics[MM_CREATE_BOUND_WITHOUT_BODY]==1);
+    mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s.scene); CHECK(f.actor.owner.runtime.scene==&f.scene && !f.actor.owner.runtime.body && !f.bound && f.bodies==1);
+    mm_actor_bind_scene(&f.actor.owner.runtime,&f.scene,&f.s.scene); CHECK(f.bodies==1 && f.diagnostics[MM_CREATE_BOUND_WITHOUT_BODY]==1);
     release(&f,actor); clean(&f);
     /* Direct group creation leaves successful track storage for caller cleanup. */
     init(&f); actor=create(&f); f.fail=4; CHECK(!mm_actor_create_groups(&f.actor.owner,&f.s));

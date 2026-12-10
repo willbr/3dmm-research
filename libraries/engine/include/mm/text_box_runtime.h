@@ -53,6 +53,11 @@ typedef struct MMTextBoxRuntimeServices
 typedef int (*MMTextBoxRuntimeApply)(void *, MMTextBoxState *, MMTextBoxRuntime *, const MMTextBoxRuntimeServices *);
 typedef int (*MMTextBoxRuntimeScope)(void *caption, MMTextBoxRuntimeApply, void *);
 int mm_text_box_visible_range(MMI32 first, MMI32 end, MMI32 frame);
+typedef enum MMTextBoxFrameAction
+{
+    MM_TEXT_BOX_FRAME_UNCHANGED, MM_TEXT_BOX_FRAME_SHOW, MM_TEXT_BOX_FRAME_HIDE
+} MMTextBoxFrameAction;
+MMTextBoxFrameAction mm_text_box_frame_action(MMI32 first, MMI32 end, MMI32 frame, int showing);
 int mm_text_box_visible(const MMTextBoxState *);
 int mm_text_box_scroll_frame(int story, MMI32 first, MMI32 frame);
 int mm_text_box_attach(MMTextBoxState *, MMTextBoxRuntime *, void *scene, const MMTextBoxRuntimeServices *);

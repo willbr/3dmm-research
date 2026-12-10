@@ -1,6 +1,7 @@
 /* Scene event dispatch converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_runtime.h"
+#include "mm/actor_create.h"
 #include "mm/actor_owner.h"
 #include "mm/playback.h"
 #include "mm/scene_sound.h"
@@ -142,6 +143,18 @@ static int play_sound_event(MMI32 frame, MMSceneSound *packet, const MMSceneTrac
     return 1;
 }
 
+void mm_scene_actor_attach(void *actor, const MMSceneEventServices *s)
+{
+    const MMActorSceneServices *attachment = s->actor_attachment;
+    if (attachment)
+    {
+        MMActorOwner *owner = attachment->owner(attachment->context, actor);
+        mm_actor_bind_scene(&owner->runtime, s->context, attachment);
+    }
+    else
+        s->bind_actor(s->context, actor);
+}
+
 int mm_scene_actor_seek(void *actor, const MMSceneEventServices *s)
 {
     MMActorPlaybackServices playback;
@@ -192,7 +205,7 @@ int mm_scene_play_event(MMI32 frame, int kind, void *payload, MMU32 disabled,
         if (!mm_scene_member_append(s->owner, list, object))
             return 0;
         if (!text)
-            s->bind_actor(c, object);
+            mm_scene_actor_attach(object, s);
         if (!(text ? mm_scene_caption_seek(object, s->owner->data.currentFrame, s) : mm_scene_actor_seek(object, s)))
         {
             mm_scene_member_remove(s->owner, list, mm_scene_member_count(s->owner, list) - 1);

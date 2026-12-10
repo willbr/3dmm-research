@@ -76,6 +76,10 @@ extern "C"
         struct MMMaterialOwner *(*fetch_custom)(struct MMTemplateOwner *, MMI32 costume);
         void (*rest)(struct MMTemplateOwner *, unsigned short *x, unsigned short *y, unsigned short *z);
     } MMActorEffectRenderer;
+    struct MMActorPoseInputs;
+    /* Read the rest angles and the authored template's orientation mode. */
+    void mm_actor_template_pose_inputs(struct MMTemplateOwner *, const MMActorEffectRenderer *,
+                                       struct MMActorPoseInputs *);
     typedef struct MMActorEffectHooks
     {
         void *context;

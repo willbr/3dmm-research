@@ -27,6 +27,7 @@ extern "C"
     struct MMPlaybackState;
     struct MMActorPlaybackServices;
     struct MMActorOwner;
+    struct MMActorSceneServices;
     typedef struct MMSceneEventServices
     {
         void *context;
@@ -40,6 +41,9 @@ extern "C"
         /* Adapter for callers that supply already instantiated backgrounds. */
         MMBackgroundOwner *(*fetch_background)(void *, MMTag *);
         int (*set_camera)(void *, MMBackgroundOwner *, MMI32 camera);
+        /* Bind the live actor to the scene in context. The alternate adapter
+         * supplies attachment for callers with externally prepared actors. */
+        const struct MMActorSceneServices *actor_attachment;
         void (*bind_actor)(void *, void *actor);
         void (*pause_type)(void *, int reason);
         struct MMPlaybackState *playback;
@@ -80,6 +84,7 @@ extern "C"
     void mm_scene_sound_background_play(const MMSceneEventServices *);
     int mm_scene_unplay_event(int kind, const MMSceneEventServices *);
     int mm_scene_start_events(int actors_only, const MMSceneEventServices *);
+    void mm_scene_actor_attach(void *actor, const MMSceneEventServices *);
     /* Seek an attached actor with a body to the scene's current frame. */
     int mm_scene_actor_seek(void *actor, const MMSceneEventServices *);
     int mm_scene_caption_seek(void *caption, MMI32 frame, const MMSceneEventServices *);

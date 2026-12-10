@@ -35,21 +35,20 @@ void *mm_actor_create(const MMTag *tag,const MMActorCreateServices *s)
     if (!mm_actor_initialize(actor,tag,s)) { s->owner.release(s->owner.context,actor); return NULL; }
     return actor;
 }
-void mm_actor_bind_scene(MMActorRuntime *r,void *scene,const MMActorCreateServices *s)
+void mm_actor_bind_scene(MMActorRuntime *r, void *scene, const MMActorSceneServices *s)
 {
-    const MMActorOwnerServices *o = &s->owner;
     if (r->scene && r->scene != scene)
-        s->diagnostic(o->context, MM_CREATE_WRONG_SCENE);
+        s->diagnostic(s->context, MM_CREATE_WRONG_SCENE);
     if (r->scene)
     {
         if (!r->body)
-            s->diagnostic(o->context, MM_CREATE_BOUND_WITHOUT_BODY);
+            s->diagnostic(s->context, MM_CREATE_BOUND_WITHOUT_BODY);
         return;
     }
     if (r->body)
-        s->diagnostic(o->context, MM_CREATE_BODY_WITHOUT_SCENE);
+        s->diagnostic(s->context, MM_CREATE_BODY_WITHOUT_SCENE);
     r->scene = scene;
-    r->body = s->create_body(o->context, r->template_object);
+    r->body = s->create_body(s->context, r->template_object);
     if (r->body)
-        s->bind_body(o->context, r->body, scene);
+        s->bind_body(s->context, r->body, scene);
 }

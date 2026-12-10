@@ -64,7 +64,7 @@ int mm_scene_actor_add(void *actor, const MMSceneContentServices *s)
             if (s->actor_id(s->context, old) != s->actor_id(s->context, actor))
                 continue;
             s->retain(s->context, actor);
-            s->events.bind_actor(s->events.context, actor);
+            mm_scene_actor_attach(actor, &s->events);
             if (!mm_scene_actor_seek(actor, &s->events) ||
                 !s->actor_ready(s->context, actor) ||
                 !mm_scene_track_put(track, i, sizeof(actor), &actor))

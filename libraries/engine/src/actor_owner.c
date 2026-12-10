@@ -67,9 +67,7 @@ void mm_actor_owner_evaluate_pose(const MMActorOwner *owner, MMActorState *state
                                   const MMActorEffectRenderer *renderer)
 {
     MMActorPoseInputs inputs;
-    MMTemplateOwner *tmpl = owner->runtime.template_object;
-    renderer->rest(tmpl, &inputs.restX, &inputs.restY, &inputs.restZ);
-    inputs.fixedPathOrientation = mm_template_owner_has_flag(tmpl, MM_TEMPLATE_TEXT);
+    mm_actor_template_pose_inputs(owner->runtime.template_object, renderer, &inputs);
     mm_actor_pose_evaluate(state, owner->track.route, owner->track.events, &inputs, position, pose, motion);
 }
 

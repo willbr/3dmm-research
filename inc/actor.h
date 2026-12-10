@@ -161,6 +161,7 @@ class Actor : public Actor_PAR
     MMActorRecordServices _RecordServices();
     MMActorTransformEditServices _TransformEditServices();
     static MMActorOwnerServices _OwnerServices();
+    static const MMActorSceneServices &_SceneBinding();
     static MMActorCreateServices _CreateServices();
     static void *_FetchTemplate(void *, const MMTag *);
     MMActorUndoCreateServices _UndoCreateServices();

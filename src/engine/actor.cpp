@@ -172,6 +172,29 @@ void *Actor::_FetchTemplate(void *, const MMTag *value)
     return vptagm->FetchTemplate(*value);
 }
 
+const MMActorSceneServices &Actor::_SceneBinding()
+{
+    static const MMActorSceneServices services = {
+        nullptr,
+        _OwnerServices().owner,
+        [](void *, void *p) -> void * { return mm_brender_template_body(static_cast<PTemplate>(p)); },
+        [](void *, void *body, void *scene) {
+            static_cast<PScene>(scene)->Pmvie()->Pbwld()->BindBody(static_cast<PBody>(body));
+        },
+        [](void *, int fault) {
+            if (fault == MM_CREATE_WRONG_SCENE)
+                Bug("SetPscen logic error");
+            else
+            {
+                Assert(fault == MM_CREATE_BOUND_WITHOUT_BODY || fault == MM_CREATE_BODY_WITHOUT_SCENE,
+                       "Unknown binding fault");
+                Bug("Bad body pointer");
+            }
+        },
+    };
+    return services;
+}
+
 MMActorCreateServices Actor::_CreateServices()
 {
     MMActorCreateServices s{}; s.owner=_OwnerServices();
@@ -181,14 +204,7 @@ MMActorCreateServices Actor::_CreateServices()
     s.action_flags=[](void *,void *p,MMI32 action,MMU32 *flags) {
         return mm_brender_template_action_flags(static_cast<PTemplate>(p), action, flags);
     };
-    s.create_body=[](void *,void *p)->void * { return mm_brender_template_body(static_cast<PTemplate>(p)); };
-    s.bind_body = [](void *, void *body, void *scene) {
-        static_cast<PScene>(scene)->Pmvie()->Pbwld()->BindBody(static_cast<PBody>(body));
-    };
-    s.diagnostic=[](void *,int fault) {
-        if (fault==MM_CREATE_WRONG_SCENE) { Bug("SetPscen logic error"); }
-        else { Assert(fault==MM_CREATE_BOUND_WITHOUT_BODY || fault==MM_CREATE_BODY_WITHOUT_SCENE,"Unknown binding fault"); Bug("Bad body pointer"); }
-    };
+    s.scene = _SceneBinding();
     return s;
 }
 bool Actor::_FInit(TAG *ptagTmpl)
@@ -251,15 +267,11 @@ bool Actor::_FCreateGroups(void)
     return mm_actor_create_groups(&_owner,&services)!=0;
 }
 
-/***************************************************************************
-
-    Set the owning scene and the brender world for the body.
-
-***************************************************************************/
 void Actor::SetPscen(Scene *pscen)
 {
-    AssertBaseThis(0); AssertVarMem(pscen); const auto services=_CreateServices();
-    mm_actor_bind_scene(&_owner.runtime,pscen,&services);
+    AssertBaseThis(0);
+    AssertVarMem(pscen);
+    mm_actor_bind_scene(&_owner.runtime, pscen, &_SceneBinding());
 }
 
 /***************************************************************************

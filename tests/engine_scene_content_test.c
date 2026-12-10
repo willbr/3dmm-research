@@ -281,8 +281,9 @@ static MMActorPasteServices bind_paste(void *p)
     MMActorPasteServices s = {0};
     s.context = actor->test;
     s.create.owner = actor->test->s.actors;
-    s.create.create_body = paste_create_body;
-    s.create.bind_body = paste_bind_body;
+    s.create.scene.context = s.create.owner.context;
+    s.create.scene.create_body = paste_create_body;
+    s.create.scene.bind_body = paste_bind_body;
     s.is_text = paste_is_text;
     s.placement = paste_placement;
     s.diagnostic = paste_diagnostic;

@@ -48074,3 +48074,39 @@ retained retail observations and 16 fresh Studio and Marcus captures. All
 inconclusive comparisons.
 
 Evidence is in `tmp/c89-scene-members`.
+
+## Live scene actor attachment and caption visibility (10 December 2026)
+
+Studio's C89 scene dispatcher now binds the actor owner and body before
+the first seek. The headless scene test checks body creation after the
+live member and scene are assigned, world binding before evaluation, and
+removal of the new list entry on allocation failure. The failed actor keeps
+its scene binding. Studio and Preview use the same native template rest
+angles and orientation mode during pose evaluation. Their caption view
+and caption stack update from the same visibility transition.
+
+The changed C sources and headless fixtures compiled for Linux under
+strict C89. The Studio round-trip movie, 61,552-byte movie edit trace,
+306,720-byte template trace, and 18 fingerprints matched the baseline.
+The Preview media test passed with a byte-identical working template
+archive. Marcus rebuilt and relaunched. Its source-6 and storyboard VMM
+fixtures matched all five sampled and repeated seeks and removed their
+private workspaces on close.
+
+All 34 selected x86 checks passed. The x64 build passed 73 of 74 selected
+checks. The legacy `scene-content` fixture reproduced its previously
+recorded fingerprint mismatch. Builds before and after this change both
+produced fingerprint `BB3465F6` and identical 31,048-byte traces. The
+fixture expects `471C3FEA`.
+
+All nine Studio VMM workflow checks passed. Six VMM saves, the stock movie,
+and three captures matched byte for byte. Both builds removed their
+private workspaces.
+
+Retail suite `20261210T162026Z-f08222bd` completed all 24 runs, with eight
+retained retail observations and 16 fresh Studio and Marcus captures. All
+256 seek results and 72 comparison statuses matched the preceding suite
+`20261210T160852Z-ecb96b95`, including 15 existing differences and 21
+inconclusive comparisons.
+
+Evidence is in `tmp/c89-live-members`.

@@ -681,14 +681,20 @@ int mm_preview_actor_position(MMPreviewActor *p, int select_cel, const MMPreview
         identity.rotation[i * 4] = 1;
         identity.scale[i] = 1;
     }
-    s->rest(s->context, p->tmpl, angles);
+    if (s->renderer.rest)
+        mm_actor_template_pose_inputs(p->tmpl, &s->renderer, &inputs);
+    else
+        s->rest(s->context, p->tmpl, angles);
     fault = s->fault(s->context);
     if (fault)
         return fault;
-    inputs.restX = angles[0];
-    inputs.restY = angles[1];
-    inputs.restZ = angles[2];
-    inputs.fixedPathOrientation = s->text(s->context, p->tmpl);
+    if (!s->renderer.rest)
+    {
+        inputs.restX = angles[0];
+        inputs.restY = angles[1];
+        inputs.restZ = angles[2];
+        inputs.fixedPathOrientation = s->text(s->context, p->tmpl);
+    }
     mm_actor_pose_evaluate(&p->state, p->route, p->events, &inputs, &p->state.position, &pose, &s->timeline.motion);
     if (!p->state.useCurrentRotation || p->orientation_reset)
     {

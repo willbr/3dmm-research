@@ -13,6 +13,13 @@ int mm_text_box_visible_range(MMI32 first, MMI32 end, MMI32 frame)
 {
     return frame >= first && frame < end;
 }
+MMTextBoxFrameAction mm_text_box_frame_action(MMI32 first, MMI32 end, MMI32 frame, int showing)
+{
+    const int visible = mm_text_box_visible_range(first, end, frame);
+    if (visible == (showing != 0))
+        return MM_TEXT_BOX_FRAME_UNCHANGED;
+    return visible ? MM_TEXT_BOX_FRAME_SHOW : MM_TEXT_BOX_FRAME_HIDE;
+}
 int mm_text_box_visible(const MMTextBoxState *s)
 {
     return mm_text_box_visible_range(s->first, s->end, s->current);
@@ -120,6 +127,7 @@ int mm_text_box_select(MMTextBoxRuntime *r, int selected, const MMTextBoxRuntime
 int mm_text_box_goto(MMTextBoxState *s, MMI32 frame, const MMTextBoxRuntimeServices *p)
 {
     MMTextBoxRequest q;
+    MMTextBoxFrameAction action;
     void *view = NULL;
     TRY(call(p, MM_TBOX_VIEW_COUNT, &q));
     if (q.value != 0)
@@ -127,14 +135,15 @@ int mm_text_box_goto(MMTextBoxState *s, MMI32 frame, const MMTextBoxRuntimeServi
         TRY(call(p, MM_TBOX_VIEW, &q)); view = q.object;
     }
     s->current = frame;
-    if (mm_text_box_visible(s) && !view)
+    action = mm_text_box_frame_action(s->first, s->end, frame, view != NULL);
+    if (action == MM_TEXT_BOX_FRAME_SHOW)
     {
         TRY(call(p, MM_TBOX_CREATE_VIEW, &q));
         if (!q.object) return 0;
         TRY(call(p, MM_TBOX_PLAYING, &q));
         if (q.value) TRY(call(p, MM_TBOX_DEACTIVATE, &q));
     }
-    if (!mm_text_box_visible(s) && view)
+    else if (action == MM_TEXT_BOX_FRAME_HIDE)
     {
         q.object = view;
         TRY(call(p, MM_TBOX_RELEASE_VIEW, &q));

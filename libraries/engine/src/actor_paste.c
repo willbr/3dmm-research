@@ -73,7 +73,7 @@ int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMSceneO
     r->first = frame;
     r->life_dirty = 1;
     r->state.frame = mm_fixed_sub(frame, 1);
-    mm_actor_bind_scene(r, scene, &s->create);
+    mm_actor_bind_scene(r, scene, &s->create.scene);
     if (!r->body)
         return 0;
     bound_scene = r->scene;

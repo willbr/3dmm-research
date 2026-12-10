@@ -556,7 +556,7 @@ MMSceneEventServices Scene::_EventServices()
         const auto world = static_cast<PScene>(p)->Pmvie()->Pbwld()->BackgroundServices();
         return mm_brender_background_select(background, camera, &world);
     };
-    s.bind_actor = [](void *p, void *actor) { static_cast<PActor>(actor)->SetPscen(static_cast<PScene>(p)); };
+    s.actor_attachment = &Actor::_SceneBinding();
     s.with_caption = s.owners.with_caption;
     s.bind_actor_playback = Actor::_BindPlayback;
     s.actor_owner = [](void *, void *p) -> const MMActorOwner * {

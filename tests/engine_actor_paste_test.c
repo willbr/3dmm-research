@@ -280,8 +280,9 @@ static void init(Fixture *f)
     s->create.owner.release_body = release;
     s->create.owner.release_template = release;
     s->create.fetch_template = fetch_template;
-    s->create.create_body = create_body;
-    s->create.bind_body = bind_body;
+    s->create.scene.context = f;
+    s->create.scene.create_body = create_body;
+    s->create.scene.bind_body = bind_body;
     s->edits.scene_frame = scene_frame;
     s->edits.update_sound_frame = update_sound_frame;
     s->is_text = is_text;

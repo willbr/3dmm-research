@@ -1,4 +1,4 @@
-#include "mm/actor_owner.h"
+#include "mm/actor_create.h"
 #include "mm/playback.h"
 #include "mm/scene_runtime.h"
 #include "mm/scene_sound.h"
@@ -22,6 +22,7 @@ enum
     PLAY,
     FETCH,
     CAMERA,
+    CREATE_BODY,
     BIND,
     SEEK,
     PAUSE_TYPE,
@@ -151,8 +152,31 @@ static void bind(void *p, void *object)
 {
     Object *o = object;
     o->bound = 1;
-    o->actor.runtime.scene = &o->scene->owner;
+    o->actor.runtime.scene = p;
     log_op((Fixture *)p, BIND);
+}
+static MMActorOwner *attachment_owner(void *p, void *object)
+{
+    Object *o = object;
+    CHECK(o->scene == p);
+    return &o->actor;
+}
+static void *create_actor_body(void *p, void *tmpl)
+{
+    Fixture *f = p;
+    const Object *o = mm_scene_member_at(&f->owner, MM_SCENE_ACTORS, 0);
+    CHECK(o && o->actor.runtime.scene == f && !o->actor.runtime.body);
+    CHECK(o->actor.runtime.template_object == tmpl);
+    log_op(f, CREATE_BODY);
+    return tmpl;
+}
+static void bind_actor_body(void *p, void *body, void *scene)
+{
+    Fixture *f = p;
+    Object *o = body;
+    CHECK(scene == f && o->actor.runtime.body == body);
+    o->bound = 1;
+    log_op(f, BIND);
 }
 static int seek_result(Object *o)
 {
@@ -164,7 +188,7 @@ static int seek_result(Object *o)
 static int actor_seek_fault(void *p)
 {
     Object *o = p;
-    CHECK(o->bound && o->actor.runtime.scene == &o->scene->owner);
+    CHECK(o->bound && o->actor.runtime.scene == o->scene->s.context);
     CHECK(o->actor.runtime.state.frame == o->scene->owner.data.currentFrame);
     return seek_result(o);
 }
@@ -373,7 +397,7 @@ static void objects(void)
             f.objects[0].actor.runtime.body = NULL;
             CHECK(!dispatch(&f, MM_SCENE_ADD_ACTOR, 0));
             expect(&f, bind_only, 1);
-            CHECK(!mm_scene_member_count(&f.owner, list) && f.objects[0].actor.runtime.scene == &f.owner &&
+            CHECK(!mm_scene_member_count(&f.owner, list) && f.objects[0].actor.runtime.scene == f.s.context &&
                   !f.objects[0].seeks);
             f.objects[0].actor.runtime.body = &f.objects[0];
         }
@@ -389,6 +413,29 @@ static void objects(void)
         f.packet.object = &f.objects[1];
         CHECK(dispatch(&f, text ? MM_SCENE_ADD_TEXT : MM_SCENE_ADD_ACTOR, 0));
         CHECK(mm_scene_member_count(&f.owner, list) == 2 && mm_scene_member_at(&f.owner, list, 1) == &f.objects[1]);
+    }
+}
+static void native_attachment(void)
+{
+    Fixture f;
+    MMActorSceneServices attachment = {NULL, attachment_owner, create_actor_body, bind_actor_body, NULL};
+    static const int attached[] = {CREATE_BODY, BIND, SEEK};
+    int success;
+    attachment.context = &f;
+    for (success = 0; success <= 1; ++success)
+    {
+        Object *actor = &f.objects[0];
+        init(&f);
+        f.s.actor_attachment = &attachment;
+        f.s.bind_actor = NULL;
+        f.packet.object = actor;
+        actor->actor.runtime.body = NULL;
+        actor->actor.runtime.template_object = success ? actor : NULL;
+        CHECK(dispatch(&f, MM_SCENE_ADD_ACTOR, 0) == success);
+        expect(&f, attached, success ? 3 : 1);
+        CHECK(mm_scene_member_count(&f.owner, MM_SCENE_ACTORS) == success);
+        CHECK(actor->actor.runtime.scene == f.s.context && actor->bound == success && actor->seeks == success);
+        cleanup(&f);
     }
 }
 static void pauses_and_cameras(void)
@@ -628,6 +675,7 @@ int main(void)
     sounds();
     backgrounds();
     objects();
+    native_attachment();
     pauses_and_cameras();
     rewind_events();
     starts();

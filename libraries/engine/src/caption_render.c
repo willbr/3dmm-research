@@ -11,14 +11,14 @@ void mm_caption_observe(MMCaptionStack *stack, MMCaptionRow *rows, size_t count,
 {
     MMCaptionRow *row;
     size_t i;
-    int visible;
+    MMTextBoxFrameAction action;
     for (i = 0; i < count; ++i)
     {
         row = &rows[i];
-        visible = mm_text_box_visible_range(row->first, row->end, frame);
-        if (visible == row->visible)
+        action = mm_text_box_frame_action(row->first, row->end, frame, row->visible);
+        if (action == MM_TEXT_BOX_FRAME_UNCHANGED)
             continue;
-        if (visible)
+        if (action == MM_TEXT_BOX_FRAME_SHOW)
         {
             row->previous = stack->last;
             if (stack->last)
@@ -39,7 +39,7 @@ void mm_caption_observe(MMCaptionStack *stack, MMCaptionRow *rows, size_t count,
                 stack->last = row->previous;
             row->next = row->previous = 0;
         }
-        row->visible = visible;
+        row->visible = action == MM_TEXT_BOX_FRAME_SHOW;
     }
 }
 

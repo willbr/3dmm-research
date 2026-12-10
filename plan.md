@@ -5907,9 +5907,17 @@ Studio and Preview also share the stored caption header and authored rich-text
 link reader. Studio materializes a writable text document and Preview reads its
 presentation source from the linked chunk.
 
-Next, share more of the live actor and caption binding and first evaluation
-beneath scene entry. Preserve Studio's writable scene state, authored start
-order, and Preview's staged admission and failure cleanup.
+The C89 scene dispatcher attaches Studio's live actor for startup and
+replacement. It records the owning scene before creating the body, then
+binds that body to the world before seeking. A failed startup attachment
+removes the new live list entry and preserves the native actor's scene binding. Native
+Studio and Preview actor evaluation now read rest angles and the template
+orientation mode through one routine. Both caption presentations use the
+same keep, show, or hide decision for the frame being evaluated.
+
+Next, share more of the live actor and caption frame publication beneath
+scene entry. Preserve Studio's writable scene state and effect order,
+and Preview's staged admission, camera validation, and failure cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

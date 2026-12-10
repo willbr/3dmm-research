@@ -10777,6 +10777,14 @@ likewise share header decoding and the exact authored rich-text child link.
 Studio passes the link to its writable text document. Preview resolves the
 linked target before decoding its presentation and borrowing stored text bytes.
 
+The C89 scene dispatcher uses the native actor binding to attach actors for
+Studio startup and replacement. Studio supplies the actor owner and
+BRender body and world operations. A failed startup body creation preserves
+the bound scene and removes the new live entry before
+returning. Native Studio and Preview pose evaluation share template rest
+angles and the text template orientation mode. Studio's caption views and
+Preview's visible caption stack use the same C89 visibility transition.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

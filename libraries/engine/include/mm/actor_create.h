@@ -13,6 +13,14 @@ enum MMActorCreateDiagnostic
     MM_CREATE_BOUND_WITHOUT_BODY,
     MM_CREATE_BODY_WITHOUT_SCENE
 };
+typedef struct MMActorSceneServices
+{
+    void *context;
+    MMActorOwner *(*owner)(void *, void *actor);
+    void *(*create_body)(void *, void *template_object);
+    void (*bind_body)(void *, void *body, void *scene);
+    void (*diagnostic)(void *, int);
+} MMActorSceneServices;
 typedef struct MMActorCreateServices
 {
     MMActorOwnerServices owner;
@@ -20,9 +28,7 @@ typedef struct MMActorCreateServices
     int trash_unused;
     void *(*fetch_template)(void *,const MMTag *);
     int (*action_flags)(void *,void *template_object,MMI32 action,MMU32 *);
-    void *(*create_body)(void *,void *template_object);
-    void (*bind_body)(void *,void *body,void *scene);
-    void (*diagnostic)(void *,int);
+    MMActorSceneServices scene;
 } MMActorCreateServices;
 /* create returns a fresh actor initialized with mm_actor_owner_init.
  * Initialization publishes the fetched template even on
@@ -48,7 +54,7 @@ void *mm_actor_create(const MMTag *,const MMActorCreateServices *);
  * creation leaves the scene set and returns without world binding. A repeated
  * call with an existing scene returns immediately, including after that failure
  * (diagnosing its missing body); it does not retry allocation. */
-void mm_actor_bind_scene(MMActorRuntime *,void *scene,const MMActorCreateServices *);
+void mm_actor_bind_scene(MMActorRuntime *, void *scene, const MMActorSceneServices *);
 #ifdef __cplusplus
 }
 #endif
