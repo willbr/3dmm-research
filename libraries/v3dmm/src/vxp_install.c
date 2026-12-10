@@ -1,5 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/vxp_install.h"
+#include "mm/vxp_mount.h"
+#include "mm/native_path.h"
 #include "mm/native_stage.h"
 #include "vxp_json.h"
 #include <stdio.h>
@@ -60,6 +62,63 @@ static char *path_buffer(const char *directory, size_t leaf_capacity, char **lea
         path[prefix++] = mm_native_separator();
     *leaf = path + prefix;
     return path;
+}
+
+int mm_vxp_read_mounts(const MMVxpFiles *files, const char *directory, MMVfsVisit *visit, void *receiver)
+{
+    const size_t count = mm_vxp_files_count(files);
+    size_t i, capacity = 0;
+    char *absolute, *path, *leaf;
+    int status = MM_VFS_OK;
+    for (i = 0; i < count; ++i)
+    {
+        const MMVxpFile *member = mm_vxp_files_at(files, i);
+        if (mm_vfs_is_portable_member(member->name))
+        {
+            const size_t bytes = strlen(member->filename) + 1;
+            if (!mm_vxp_stored_name_valid(member->filename))
+                return MM_VFS_NAME;
+            if (bytes > capacity)
+                capacity = bytes;
+        }
+    }
+    if (!capacity)
+        return MM_VFS_OK;
+    absolute = mm_native_normalized_path_utf8(*directory ? directory : ".");
+    if (!absolute)
+        return MM_VFS_IO;
+    path = path_buffer(absolute, capacity, &leaf);
+    free(absolute);
+    if (!path)
+        return MM_VFS_MEMORY;
+    for (i = 0; i < count; ++i)
+    {
+        const MMVxpFile *member = mm_vxp_files_at(files, i);
+        if (mm_vfs_is_portable_member(member->name))
+        {
+            MMVfsMount row;
+            strcpy(leaf, member->filename);
+            row.name = member->name;
+            row.location = path;
+            if (!visit(receiver, &row))
+            {
+                status = MM_VFS_IO;
+                break;
+            }
+        }
+    }
+    free(path);
+    return status;
+}
+
+int mm_vxp_mount_file_size(const char *location, MMVfsPosition *size)
+{
+    MMWide bytes;
+    if (!mm_native_path_size_utf8(location, &bytes))
+        return 0;
+    size->high = (MMU32)bytes.high;
+    size->low = bytes.low;
+    return 1;
 }
 
 static MMVxpInstallStatus installed_directory(const char *root, const char *hash, char **directory, int *present)

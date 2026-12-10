@@ -48691,3 +48691,23 @@ sampled audio peaks. All 17 selected x64 checks and six selected x86
 checks passed, along with standalone x86 headless playback. The Linux
 path and staging sources passed strict C89 compilation. Marcus rebuilt
 and relaunched. Evidence is in `tmp/c89-native-staging`.
+
+### Share VXP mount path and size reads in C89 (10 December 2026)
+
+Studio and Marcus use the same native C reader for each selected VXP's
+portable members. It resolves flat stored filenames from the catalogue
+against a normalized UTF-8 directory. Native metadata supplies both size
+words to the existing transactional mount budget. Studio still checks the
+legacy filename format before measuring a member.
+
+The package regression mounts a Unicode filename, skips an absent readme,
+and checks that a failed Studio path validation leaves the current mount
+in place. The sparse VMM fixture supplies a member over 4 GiB. The budget
+rejects it and retains the previous file for that virtual name.
+
+The rebuilt ports reproduced each prior storyboard VMM seek image pixel
+for pixel. Both also matched all 32 positions in the retained retail
+scene-cut trace. Studio matched all four retail sound requests. All 14
+selected x64 tests and six selected x86 tests passed. The Linux sources
+passed strict C89 compilation. Marcus rebuilt and relaunched. Evidence
+is in `tmp/c89-vxp-mount`.

@@ -4149,6 +4149,11 @@ poster staging uses the same native output functions with its cancellation
 callback and lease. `vxp_zip.c` materializes only the selected chunky
 members and removes the files from a failed extraction. Studio's package
 store publishes its completed directory after archive validation.
+`vxp_install.c` also supplies mount rows to Studio and Marcus. It visits
+portable files in catalogue order and builds absolute paths from the flat
+stored filenames. The native file layer reports the full size to the
+transactional VFS mount budget. Studio checks its legacy filename limits
+before measuring a mount path.
 Marcus's ZIP adapter in `movie_zip_file.c` reads the signature and catalog
 from the native input and keeps that input for Miniz member extraction.
 Miniz and the legacy 7-Zip stream use the same C89 output checks for size,

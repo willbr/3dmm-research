@@ -170,6 +170,34 @@ char *mm_native_absolute_path_utf8(const char *path)
     return result;
 }
 
+char *mm_native_normalized_path_utf8(const char *path)
+{
+    return mm_native_absolute_path_utf8(path);
+}
+
+int mm_native_path_size_utf8(const char *path, MMWide *size)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    HANDLE file;
+    BY_HANDLE_FILE_INFORMATION info;
+    int status, ok;
+    if (!wide)
+        return 0;
+    status = open_identity_path(wide, &file);
+    free(wide);
+    if (status != MM_NATIVE_FOUND)
+        return 0;
+    ok = GetFileType(file) == FILE_TYPE_DISK && GetFileInformationByHandle(file, &info) &&
+         !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && info.nFileSizeHigh <= 0x7fffffffUL;
+    CloseHandle(file);
+    if (ok)
+    {
+        size->high = (MMI32)info.nFileSizeHigh;
+        size->low = info.nFileSizeLow;
+    }
+    return ok;
+}
+
 char *mm_native_temp_directory_utf8(void)
 {
     WCHAR path[MAX_PATH + 1];

@@ -123,7 +123,7 @@ char *mm_native_temp_directory_utf8(void)
     return NULL;
 }
 
-static char *normalize(const char *path)
+char *mm_native_normalized_path_utf8(const char *path)
 {
     char *input = mm_native_absolute_path_utf8(path);
     char *result;
@@ -155,6 +155,20 @@ static char *normalize(const char *path)
     result[used] = 0;
     free(input);
     return result;
+}
+
+int mm_native_path_size_utf8(const char *path, MMWide *size)
+{
+    struct stat info;
+    int status;
+    if (!path || !*path)
+        return 0;
+    do { status = stat(path, &info); } while (status < 0 && errno == EINTR);
+    if (status != 0 || !S_ISREG(info.st_mode) || info.st_size < 0)
+        return 0;
+    size->high = (MMI32)(info.st_size / 65536 / 65536);
+    size->low = (MMU32)info.st_size;
+    return 1;
 }
 void mm_native_open_options_init(MMNativeOpenOptions *o)
 { o->write = o->deny_read = 0; o->deny_write = 1; o->creation = MM_NATIVE_OPEN_EXISTING; }
@@ -356,7 +370,7 @@ void *mm_native_file_temporary(void)
 {
     const char suffix[] = "/3mm-XXXXXX";
     const char *configured = getenv("TMPDIR");
-    char *directory = normalize(configured && *configured ? configured : "/tmp");
+    char *directory = mm_native_normalized_path_utf8(configured && *configured ? configured : "/tmp");
     char *path;
     size_t length, skip;
     int fd, removed;
@@ -571,7 +585,7 @@ size_t mm_native_lookup_leaf(const char *path, char *output, size_t capacity)
 }
 size_t mm_native_full_path(const char *input, char *output, size_t capacity, char **leaf)
 {
-    char *path = normalize(input);
+    char *path = mm_native_normalized_path_utf8(input);
     size_t length;
     if (!path) return 0;
     length = copy_path(path, output, capacity);
@@ -606,7 +620,7 @@ size_t mm_native_find_path(const char *input, const char *search, char *output, 
 size_t mm_native_temp_path(char *output, size_t capacity)
 {
     const char *configured = getenv("TMPDIR");
-    char *path = normalize(configured && *configured ? configured : "/tmp");
+    char *path = mm_native_normalized_path_utf8(configured && *configured ? configured : "/tmp");
     char *extended;
     size_t length, result;
     if (!path) return 0;

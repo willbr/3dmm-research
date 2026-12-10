@@ -6027,9 +6027,14 @@ ZIP and VMM input, and preview jobs. Workspaces retain absolute paths for
 cleanup. Movie input resolves the path, content origin, and font directory
 before publishing a lease. The C++ movie input implementation is removed.
 
-Next, move the shared Studio and Marcus VXP member path and size reads into
-C89. Keep portable file selection, ordering, size limits, and installed
-archive validation consistent across both callers.
+Studio and Marcus share C89 VXP mount enumeration, normalized UTF-8 member
+paths, and wide file-size reads. The shared mount policy keeps catalogue
+order and checks the portable-content budget before publishing a mount.
+Studio still validates that a path fits the legacy engine's filename format.
+
+Next, move the private VXP extraction's member catalogue and path ownership
+into C89. Have the workspace publish the completed catalogue to the content
+resolver and verify that failed extraction releases both together.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

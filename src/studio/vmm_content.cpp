@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
 #include "mm/vmm_file.h"
+#include "mm/vxp_mount.h"
 #include <exception>
 #include <stdexcept>
 
@@ -161,18 +162,8 @@ int ReadMembers(void *context, const MMMoviePackageEntry *entry, MMVfsVisit *vis
     try
     {
         const auto &package = *static_cast<const Installation *>(entry->installation);
-        for (std::size_t i = 0; i < mm_vxp_files_count(package.files.get()); ++i)
-        {
-            const auto &member = *mm_vxp_files_at(package.files.get(), i);
-            if (!mm_vfs_is_portable_member(member.name))
-                continue;
-            const auto path = std::filesystem::absolute(
-                package.memberDirectory / std::filesystem::u8path(member.filename)).lexically_normal().u8string();
-            const MMVfsMount row{member.name, path.c_str()};
-            if (!visit(receiver, &row))
-                return MM_VFS_IO;
-        }
-        return MM_VFS_OK;
+        const auto directory = package.memberDirectory.u8string();
+        return mm_vxp_read_mounts(package.files.get(), directory.c_str(), visit, receiver);
     }
     catch (...)
     {
@@ -186,10 +177,9 @@ int FileSize(void *context, const char *location, MMVfsPosition *size) noexcept
     auto &files = *static_cast<PackageFileAccess *>(context);
     try
     {
-        const auto path = std::filesystem::u8path(location);
-        if (files.validatePath) files.validatePath(path);
-        const auto bytes = std::filesystem::file_size(path);
-        *size = {static_cast<unsigned long>(bytes >> 32), static_cast<unsigned long>(bytes & 0xffffffffU)};
+        if (files.validatePath) files.validatePath(location);
+        if (!mm_vxp_mount_file_size(location, size))
+            throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location);
         return 1;
     }
     catch (...)
@@ -208,6 +198,8 @@ MMMoviePackageFiles PackageFileAccess::Services(bool archivesFirst)
 void PackageFileAccess::CheckMount(int status) const
 {
     if (error) std::rethrow_exception(error);
+    if (status == MM_VFS_MEMORY)
+        throw std::bad_alloc();
     if (status == MM_VFS_BUDGET)
         throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"
                                              : "Applied portable content exceeds its disk budget");

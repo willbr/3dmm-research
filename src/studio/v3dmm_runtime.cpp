@@ -44,12 +44,12 @@ void Report(const std::exception &error)
     }
     PushErc(ercSocBadFile);
 }
-void ValidatePackagePath(const fs::path &path)
+void ValidatePackagePath(const char *path)
 {
     MMNativeFilename storage;
     const auto name = mm_native_filename_view(&storage);
     mm_filename_owned_init(&name, nullptr);
-    if (!StudioPacks::SetFilename(&name, path.u8string()))
+    if (!StudioPacks::SetFilename(&name, path))
         throw std::runtime_error("VXP content path cannot be represented by the movie engine");
 }
 int ResolvePackageId(void *context, const char *id, MMMoviePackageEntry *result) noexcept

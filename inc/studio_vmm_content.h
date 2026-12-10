@@ -31,7 +31,7 @@ void MountMoviePackages(MM::Content::Vfs &, const MMMoviePackageSelection &);
 
 struct PackageFileAccess
 {
-    void (*validatePath)(const std::filesystem::path &) = nullptr;
+    void (*validatePath)(const char *utf8) = nullptr;
     std::exception_ptr error;
 
     static MMMoviePackageFiles Services(bool archivesFirst);

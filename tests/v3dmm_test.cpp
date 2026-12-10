@@ -3,6 +3,7 @@
 #include "mm/native_movie_publish.h"
 #include "mm/native_stage.h"
 #include "mm/vmm_file.h"
+#include "mm/vxp_mount.h"
 #include "studio_vmm_content.h"
 #include "studio_vxp_store.h"
 #include <miniz.h>
@@ -446,6 +447,49 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
         Check(entry.path().filename().u8string().find(".3dmm-save-") != 0);
 }
 
+void NativeMountTest(const fs::path &root, const fs::path &wide)
+{
+    const auto directory = root / fs::u8path(u8"mounted-\u6f22");
+    const auto leaf = fs::u8path(u8"member-\u6f22.bin");
+    fs::create_directory(directory);
+    Write(directory / leaf, "CHN2");
+
+    StudioV3dmm::Installation installation;
+    installation.memberDirectory = directory / "missing" / "..";
+    installation.files = StudioV3dmm::CreatePackageFiles();
+    const auto utf8 = leaf.u8string();
+    const MMVxpFile member{"fixture.3cn", utf8.c_str(), "", "", {0, 0}, 0};
+    const MMVxpFile ignored{"readme.txt", "absent.txt", "", "", {0, 0}, 0};
+    Check(mm_vxp_files_append(installation.files.get(), &ignored));
+    Check(mm_vxp_files_append(installation.files.get(), &member));
+    StudioV3dmm::MovieSelection selection(mm_movie_package_selection_create([](void *) {}),
+                                           mm_movie_package_selection_close);
+    const MMMoviePackageEntry entry{"mount", "Mount fixture", &installation};
+    Check(selection && mm_movie_package_selection_append(selection.get(), &entry));
+    MM::Content::Vfs filesystem;
+    StudioV3dmm::MountMoviePackages(filesystem, *selection);
+    const auto published = filesystem.Resolve("v3dmm", "fixture.3cn");
+    Check(published == directory / leaf && Read(published) == "CHN2");
+
+    StudioV3dmm::PackageFileAccess validation{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
+    const auto services = StudioV3dmm::PackageFileAccess::Services(true);
+    const auto status = mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, &validation, nullptr);
+    Check(status == MM_VFS_IO);
+    Reject([&] { validation.CheckMount(status); }, "Path rejected");
+
+    const auto filename = wide.filename().u8string();
+    MMVfsPosition size{18, 42};
+    Check(!mm_vxp_mount_file_size(directory.u8string().c_str(), &size) && size.high == 18 && size.low == 42);
+    Check(mm_vxp_mount_file_size(wide.u8string().c_str(), &size) && size.high == 1);
+    installation.memberDirectory = wide.parent_path();
+    installation.files = StudioV3dmm::CreatePackageFiles();
+    const MMVxpFile oversized{"fixture.3cn", filename.c_str(), "", "", {0, 0}, 0};
+    Check(mm_vxp_files_append(installation.files.get(), &oversized));
+    Reject([&] { StudioV3dmm::MountMoviePackages(filesystem, *selection); },
+           "Applied portable content exceeds its disk budget");
+    Check(filesystem.Resolve("v3dmm", "fixture.3cn") == published);
+}
+
 void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)
 {
     const auto path = root / "wide.vmm";
@@ -480,6 +524,7 @@ void WideBundleTest(const fs::path &root, const std::string &vxp, const std::str
     Check(V::ReadPackage(package.archive).name == name);
     auto workspace = V::CreateWorkingFiles(root, "");
     Check(Read(V::StageWorkingMovie(*workspace, bundle.movie)) == movie);
+    NativeMountTest(root, path);
 }
 void Fixture(const fs::path &path, bool empty = false, bool packed = false)
 {
