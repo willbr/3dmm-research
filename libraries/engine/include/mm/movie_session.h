@@ -108,6 +108,18 @@ typedef struct MMMovieSceneReader
     void (*close)(void *, MMMovieSceneGroup *);
 } MMMovieSceneReader;
 
+typedef int (*MMMovieSceneEventVisit)(void *, MMU32 row, const MMMovieSceneEvent *);
+/* Borrow one track and visit its decoded rows in order. A nonzero visitor
+ * result stops traversal and is reported through event_status. The function
+ * returns the reader's status and always closes an acquired group. The
+ * payload may only be used during the visitor call. */
+int mm_movie_scene_visit_events(const MMMovieSceneReader *, MMU32 scene, int start,
+                                void *, MMMovieSceneEventVisit, int *event_status);
+/* Resolve the exact ACTR or text box link from a validated member event.
+ * Optionally report the authored slot even if its target cannot be resolved. */
+int mm_movie_scene_event_child(const MMMovieSceneReader *, MMU32 scene, const MMMovieSceneEvent *,
+                               MMU32 *slot, MMU32 *number);
+
 /* Read an exact SCEN chunk number and its frame or start group from the
  * current graph. Reader and graph contexts are borrowed. Reads return movie
  * statuses, with MM_MOVIE_ASSET_NOT_FOUND for missing event children. Output

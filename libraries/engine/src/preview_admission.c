@@ -5,7 +5,6 @@
 #include "mm/scene_data.h"
 #include "mm/template_create.h"
 #include "mm/template_runtime.h"
-#include "mm/text_store.h"
 #include <string.h>
 int mm_preview_budget(const MMPreviewBudgetServices *s, MMChunkEntry *failed)
 {
@@ -103,39 +102,115 @@ static int template_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices
     return 1;
 }
 
-static int scene_caption(const MMPreviewAdmission *p, const MMPreviewAdmissionServices *s,
-                         const MMMovieSceneEvent *event)
+typedef struct SceneAdmissionTrack
 {
-    const MMMovieSceneReader *reader = &s->scene;
-    const MMU32 slot = mm_movie_scene_event_word(event, 0);
+    MMPreviewAdmission *admission;
+    const MMPreviewAdmissionServices *services;
+    MMArray *actors;
+    MMPreviewAdmissionTag background;
+    int has_background;
+} SceneAdmissionTrack;
+
+static int scene_presentation_event(const SceneAdmissionTrack *track, const MMMovieSceneEvent *event, int failed)
+{
+    const MMPreviewAdmissionServices *s = track->services;
     MMU32 child;
-    return reader->child(reader->context, p->number, slot, MM_TEXT_BOX, &child) ? s->caption(s->context, child) : 0;
+    int r;
+    if (s->caption && event->kind == MM_SCENE_ADD_TEXT)
+    {
+        if (!mm_movie_scene_event_child(&s->scene, track->admission->number, event, NULL, &child))
+            return MM_PREVIEW_ADMIT_CAPTION;
+        r = s->caption(s->context, child);
+        failed = MM_PREVIEW_ADMIT_CAPTION;
+    }
+    else if (s->presentation)
+        r = s->presentation(s->context, event);
+    else
+        return MM_PREVIEW_ADMIT_OK;
+    return r < 0 ? effect(r) : !r ? failed : MM_PREVIEW_ADMIT_OK;
+}
+
+static int scene_start_event(void *context, MMU32 row, const MMMovieSceneEvent *event)
+{
+    SceneAdmissionTrack *track = context;
+    MMPreviewAdmission *p = track->admission;
+    const MMPreviewAdmissionServices *s = track->services;
+    MMU32 child, slot;
+    MMTag tag;
+    (void)row;
+    if (event->kind == MM_SCENE_ADD_ACTOR)
+    {
+        if (!mm_movie_scene_event_child(&s->scene, p->number, event, &slot, &child))
+        {
+            p->detail = slot;
+            p->mark_chunk = 1;
+            return MM_PREVIEW_ADMIT_ACTOR_CHILD;
+        }
+        if ((!s->actor_in_scene || s->actor_in_scene(s->context, p->number, child)) &&
+            mm_array_add(track->actors, &child, 0) != MM_STORAGE_OK)
+            return MM_PREVIEW_ADMIT_MEMORY;
+    }
+    else if (event->kind == MM_SCENE_SET_BACKGROUND)
+    {
+        mm_movie_scene_event_tag(event, &tag);
+        track->background.source = tag.sid;
+        track->background.type = tag.type;
+        track->background.number = tag.number;
+        track->has_background = 1;
+    }
+    else if (event->kind == MM_SCENE_CHANGE_CAMERA)
+        p->live->initial_camera = mm_movie_scene_event_word(event, 0);
+    else
+        return scene_presentation_event(track, event, MM_PREVIEW_ADMIT_START_READ);
+    return MM_PREVIEW_ADMIT_OK;
+}
+
+static int scene_frame_event(void *context, MMU32 row, const MMMovieSceneEvent *event)
+{
+    const SceneAdmissionTrack *track = context;
+    (void)row;
+    if (event->kind == MM_SCENE_CHANGE_CAMERA &&
+        mm_preview_live_camera_add(track->admission->live, event->frame, mm_movie_scene_event_word(event, 0)) !=
+            MM_PREVIEW_LIVE_OK)
+        return MM_PREVIEW_ADMIT_MEMORY;
+    return scene_presentation_event(track, event, MM_PREVIEW_ADMIT_FRAME_READ);
+}
+
+static int read_scene_events(SceneAdmissionTrack *track, int start)
+{
+    int result;
+    const int read = mm_movie_scene_visit_events(&track->services->scene, track->admission->number, start, track,
+                                                start ? scene_start_event : scene_frame_event, &result);
+    if (read == MM_MOVIE_OK)
+        return result;
+    if (read < 0)
+        return effect(read);
+    if (read == MM_MOVIE_MEMORY)
+        return MM_PREVIEW_ADMIT_MEMORY;
+    if (read == MM_MOVIE_ASSET_NOT_FOUND)
+        return start ? MM_PREVIEW_ADMIT_START_MISSING : MM_PREVIEW_ADMIT_FRAME_MISSING;
+    return start ? MM_PREVIEW_ADMIT_START_READ : MM_PREVIEW_ADMIT_FRAME_READ;
 }
 
 static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s)
 {
     MMCollectionStorage storage;
     MMArray actors;
-    MMMovieSceneGroup group;
-    MMMovieSessionScene header;
-    MMMovieSceneEvent event;
-    MMPreviewAdmissionTag tag;
-    MMTag background_tag;
     MMPreviewLive *live = p->live;
-    const MMMovieSceneReader *reader = &s->scene;
-    MMU32 i, word, child;
+    SceneAdmissionTrack track = {0};
+    MMU32 i;
     MMI32 first, last;
     void *actor = 0;
-    int r, result = MM_PREVIEW_ADMIT_OK, has_background = 0;
+    int r, result = MM_PREVIEW_ADMIT_OK;
     memset(&actors, 0, sizeof(actors));
-    memset(&group, 0, sizeof(group));
-    memset(&tag, 0, sizeof(tag));
     mm_storage_init(&storage, s->allocator);
     actors.storage = &storage;
     actors.width = sizeof(MMU32);
     actors.free_count = -1;
     if (p->type == MM_SCENE_CHUNK)
     {
+        MMMovieSessionScene header;
+        const MMMovieSceneReader *reader = &s->scene;
         r = reader->header(reader->context, p->number, &header);
         if (r != MM_MOVIE_OK)
         {
@@ -148,112 +223,24 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
         if (s->transition)
             s->transition(s->context, header.transition);
         publish(p, s);
-        r = reader->group(reader->context, p->number, 1, &group);
-        if (r != MM_MOVIE_OK)
-        {
-            result = r < 0                          ? effect(r)
-                     : r == MM_MOVIE_MEMORY            ? MM_PREVIEW_ADMIT_MEMORY
-                     : r == MM_MOVIE_ASSET_NOT_FOUND ? MM_PREVIEW_ADMIT_START_MISSING
-                                                     : MM_PREVIEW_ADMIT_START_READ;
+        track.admission = p;
+        track.services = s;
+        track.actors = &actors;
+        result = read_scene_events(&track, 1);
+        if (result != MM_PREVIEW_ADMIT_OK)
             goto done;
-        }
-        for (i = 0; i < group.count; ++i)
+        if (track.has_background || s->background_override)
         {
-            reader->event(reader->context, &group, i, &event);
-            if (event.kind == MM_SCENE_ADD_ACTOR)
-            {
-                word = mm_movie_scene_event_word(&event, 0);
-                if (!reader->child(reader->context, p->number, word, MM_SCENE_ACTOR_CHUNK, &child))
-                {
-                    p->detail = word;
-                    p->mark_chunk = 1;
-                    result = MM_PREVIEW_ADMIT_ACTOR_CHILD;
-                    goto done;
-                }
-                if ((!s->actor_in_scene || s->actor_in_scene(s->context, p->number, child)) &&
-                    mm_array_add(&actors, &child, 0) != MM_STORAGE_OK)
-                {
-                    result = MM_PREVIEW_ADMIT_MEMORY;
-                    goto done;
-                }
-            }
-            else if (event.kind == MM_SCENE_SET_BACKGROUND)
-            {
-                mm_movie_scene_event_tag(&event, &background_tag);
-                tag.source = background_tag.sid;
-                tag.type = background_tag.type;
-                tag.number = background_tag.number;
-                has_background = 1;
-            }
-            else if (event.kind == MM_SCENE_CHANGE_CAMERA)
-                live->initial_camera = mm_movie_scene_event_word(&event, 0);
-            else if (s->caption && event.kind == MM_SCENE_ADD_TEXT)
-            {
-                r = scene_caption(p, s, &event);
-                if (r <= 0)
-                {
-                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_CAPTION;
-                    goto done;
-                }
-            }
-            else if (s->presentation)
-            {
-                r = s->presentation(s->context, &event);
-                if (r <= 0)
-                {
-                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_START_READ;
-                    goto done;
-                }
-            }
-        }
-        reader->close(reader->context, &group);
-        if (has_background || s->background_override)
-        {
-            r = s->background(s->context, s->background_override ? s->background_override : &tag, 0);
+            r = s->background(s->context, s->background_override ? s->background_override : &track.background, 0);
             if (r <= 0)
             {
                 result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_BACKGROUND;
                 goto done;
             }
         }
-        r = reader->group(reader->context, p->number, 0, &group);
-        if (r != MM_MOVIE_OK)
-        {
-            result = r < 0                          ? effect(r)
-                     : r == MM_MOVIE_MEMORY            ? MM_PREVIEW_ADMIT_MEMORY
-                     : r == MM_MOVIE_ASSET_NOT_FOUND ? MM_PREVIEW_ADMIT_FRAME_MISSING
-                                                     : MM_PREVIEW_ADMIT_FRAME_READ;
+        result = read_scene_events(&track, 0);
+        if (result != MM_PREVIEW_ADMIT_OK)
             goto done;
-        }
-        for (i = 0; i < group.count; ++i)
-        {
-            reader->event(reader->context, &group, i, &event);
-            if (event.kind == MM_SCENE_CHANGE_CAMERA &&
-                mm_preview_live_camera_add(live, event.frame, mm_movie_scene_event_word(&event, 0)) != MM_PREVIEW_LIVE_OK)
-            {
-                result = MM_PREVIEW_ADMIT_MEMORY;
-                goto done;
-            }
-            if (s->caption && event.kind == MM_SCENE_ADD_TEXT)
-            {
-                r = scene_caption(p, s, &event);
-                if (r <= 0)
-                {
-                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_CAPTION;
-                    goto done;
-                }
-            }
-            else if (s->presentation)
-            {
-                r = s->presentation(s->context, &event);
-                if (r <= 0)
-                {
-                    result = r < 0 ? effect(r) : MM_PREVIEW_ADMIT_FRAME_READ;
-                    goto done;
-                }
-            }
-        }
-        reader->close(reader->context, &group);
     }
     else
     {
@@ -327,8 +314,6 @@ static int scene_load(MMPreviewAdmission *p, const MMPreviewAdmissionServices *s
     else if (!r)
         result = MM_PREVIEW_ADMIT_DEPENDENCIES;
 done:
-    if (group.handle)
-        reader->close(reader->context, &group);
     if (actor)
         s->actor_release(s->context, actor);
     mm_storage_dispose(&storage);

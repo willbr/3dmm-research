@@ -7,6 +7,7 @@
 #include "mm/template_create.h"
 #include "mm/template_runtime.h"
 #include "mm/text_resource.h"
+#include "mm/text_store.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +24,7 @@ typedef struct Host
     int assets, partial_asset;
     int calls, fail_at, failure, clears, groups, owned, releases, stats;
     int body_missing, empty_actions, bad_cels, unhealthy, missing_child, group_result, header_result;
-    int offstage, names[4], appended, rests, poses, saved, syncs, seeks, backgrounds;
+    int offstage, names[4], appended, rests, poses, saved, syncs, seeks, backgrounds, text_event, captions;
     MMU32 loaded[4], background_number;
     int token[8], allocations, allocation_fail;
     unsigned char event_data[16];
@@ -196,7 +197,7 @@ static int action_link(void *v, MMU32 parent, MMU32 i, MMChunkChild *out)
 static int scene_child(void *v, MMU32 number, MMU32 slot, MMU32 type, MMU32 *out)
 {
     Host *h = (Host *)v;
-    assert(number == 9 && type == MM_SCENE_ACTOR_CHUNK);
+    assert(number == 9 && (type == MM_SCENE_ACTOR_CHUNK || (h->text_event && type == MM_TEXT_BOX)));
     if (h->missing_child)
         return 0;
     *out = slot + 90;
@@ -284,6 +285,8 @@ static void event(void *v, const MMMovieSceneGroup *g, MMU32 i, MMMovieSceneEven
                                 MM_SCENE_SET_BACKGROUND, MM_SCENE_CHANGE_CAMERA, MM_SCENE_CHANGE_CAMERA,
                                 MM_SCENE_PLAY_SOUND};
     out->kind = g->handle == h->token + 2 ? kinds[i] : i == 1 ? MM_SCENE_PAUSE : MM_SCENE_CHANGE_CAMERA;
+    if (h->text_event && g->handle == h->token + 2 && i == 6)
+        out->kind = MM_SCENE_ADD_TEXT;
     out->frame = (MMI32)i + 4;
     out->big_endian = 0;
     out->data = h->event_data;
@@ -297,6 +300,13 @@ static void event(void *v, const MMMovieSceneGroup *g, MMU32 i, MMMovieSceneEven
         out->data[8] = 44;
         out->data[12] = (unsigned char)(i + 3);
     }
+}
+static int load_caption(void *v, MMU32 number)
+{
+    Host *h = v;
+    assert(number == 98);
+    ++h->captions;
+    return step(h);
 }
 static int actor_load(void *v, MMU32 number, void **out)
 {
@@ -490,6 +500,19 @@ static void admission_tests(void)
     h.missing_child = 1;
     assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_ACTOR_CHILD && p.detail == 10 && p.mark_chunk &&
            h.clears == 1);
+    dispose(&h);
+    setup(&h, &p, &s, &a, MM_SCENE_CHUNK);
+    h.text_event = 1;
+    s.caption = load_caption;
+    assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_OK && h.captions == 1 && h.seeks == 1);
+    dispose(&h);
+    setup(&h, &p, &s, &a, MM_SCENE_CHUNK);
+    h.text_event = 1;
+    h.fail_at = 3;
+    h.failure = 0;
+    s.caption = load_caption;
+    assert(mm_preview_admit(&p, 0, &s) == MM_PREVIEW_ADMIT_CAPTION && h.captions == 1 &&
+           !h.groups && !h.backgrounds && !h.seeks);
     dispose(&h);
     for (i = 2; i <= 3; ++i)
     {

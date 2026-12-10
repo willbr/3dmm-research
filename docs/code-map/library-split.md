@@ -10746,6 +10746,13 @@ and the invalid-ID diagnostic. Studio counts the contiguous slot prefix in
 one graph view. Its exact-slot scene lookup and the Archive directory's
 authored-order walk share the same child target resolution.
 
+Scene preparation in Studio and Marcus Preview uses one C89 visitor for
+decoded start and frame tracks. The visitor closes the group on success
+and on failure, and both callers resolve actor and caption events through
+the same exact child lookup. Studio builds its writable tracks and
+Preview prepares its background, actors, and presentation data in their
+respective load order.
+
 The standalone C test covers cancellation, retry, sparse scenes, duplicate
 source IDs, source-table budgets and release. Before-and-after directory
 probes agreed on 26 files under the default and constrained budgets,

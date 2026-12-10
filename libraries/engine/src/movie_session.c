@@ -4,6 +4,7 @@
 #include "mm/chunk_owner.h"
 #include "mm/scene_data.h"
 #include "mm/text_resource.h"
+#include "mm/text_store.h"
 #include "mm/wide.h"
 #include <stdlib.h>
 #include <string.h>
@@ -1476,6 +1477,37 @@ MMMovieSceneReader mm_movie_scene_tag_reader(MMMovieSceneSource *source)
     MMMovieSceneReader reader = mm_movie_scene_reader(source);
     reader.group = scene_tag_group;
     return reader;
+}
+
+int mm_movie_scene_visit_events(const MMMovieSceneReader *reader, MMU32 scene, int start,
+                                void *context, MMMovieSceneEventVisit visit, int *event_status)
+{
+    MMMovieSceneGroup group = {0};
+    const int status = reader->group(reader->context, scene, start, &group);
+    if (status == MM_MOVIE_OK)
+    {
+        MMMovieSceneEvent event;
+        MMU32 row;
+        *event_status = 0;
+        for (row = 0; row < group.count && !*event_status; ++row)
+        {
+            reader->event(reader->context, &group, row, &event);
+            *event_status = visit(context, row, &event);
+        }
+    }
+    if (status == MM_MOVIE_OK || group.handle)
+        reader->close(reader->context, &group);
+    return status;
+}
+
+int mm_movie_scene_event_child(const MMMovieSceneReader *reader, MMU32 scene, const MMMovieSceneEvent *event,
+                               MMU32 *slot, MMU32 *number)
+{
+    const MMU32 authored = mm_movie_scene_event_word(event, 0);
+    if (slot)
+        *slot = authored;
+    return reader->child(reader->context, scene, authored,
+                         event->kind == MM_SCENE_ADD_ACTOR ? MM_SCENE_ACTOR_CHUNK : MM_TEXT_BOX, number);
 }
 
 MMI32 mm_movie_view_last_event(const MMMovieEventView *view, int kind, MMI32 frame, int include_frame,

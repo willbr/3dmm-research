@@ -43,105 +43,113 @@ static void *load_object(const MMSceneLoadServices *s, MMU32 number, int kind, v
     return NULL;
 }
 
-static int load_group(void *scene, MMSceneOwner *owner, MMU32 number, int start, const MMSceneLoadServices *s)
+typedef struct SceneTrackLoad
 {
-    const MMSceneOwnerServices *o = &s->owners;
+    const MMSceneLoadServices *services;
+    MMSceneOwner *owner;
+    void *scene;
+    MMU32 number;
+    int start;
+} SceneTrackLoad;
+
+static int load_sound_event(const MMSceneLoadServices *s, MMSceneTrack *track, MMU32 row,
+                            const MMMovieSceneEvent *event, const MMSceneTrackEvent *record)
+{
     const MMSceneSoundPacketServices *v = &s->packets;
-    const MMMovieSceneReader *read = &s->read;
     const unsigned short endian = 1;
     const int native_big = *(const unsigned char *)&endian == 0;
-    MMMovieSceneGroup wire;
-    MMMovieSceneEvent event;
-    MMSceneTrackEvent record;
-    MMSceneTrack *group = &owner->tracks[start ? MM_SCENE_STARTS : MM_SCENE_FRAMES];
-    void *object;
-    MMSceneSound *sound;
+    MMSceneSound *sound = mm_scene_sound_decode(event->data, event->bytes, event->big_endian != native_big, v);
     MMSceneSoundTag sound_tag;
-    MMTag tag;
-    MMU32 i, child;
     MMI32 j;
     int ok;
-    if (read->group(read->context, number, start, &wire) != MM_MOVIE_OK)
+    if (!sound)
         return 0;
-    for (i = 0; i < wire.count; ++i)
+    for (j = 0; j < sound->ctagc; ++j)
     {
-        read->event(read->context, &wire, i, &event);
-        record.frame = event.frame;
-        record.kind = event.kind;
-        if (!start && event.kind == MM_SCENE_PLAY_SOUND)
-        {
-            sound = mm_scene_sound_decode(event.data, event.bytes, event.big_endian != native_big, v);
-            if (!sound)
-                goto fail;
-            for (j = 0; j < sound->ctagc; ++j)
-            {
-                mm_scene_sound_get_tag(sound, j, &sound_tag);
-                ok = mm_tag_open(&sound_tag.tag, s->resources, s->source_archive, s->tags);
-                mm_scene_sound_put_tag(sound, j, &sound_tag);
-                if (!ok)
-                    break;
-            }
-            ok = j == sound->ctagc && mm_scene_track_insert(group, i,
-                         mm_scene_sound_size(sound->ctagc), sound, &record);
-            if (!ok)
-                while (j > 0)
-                {
-                    mm_scene_sound_get_tag(sound, --j, &sound_tag);
-                    mm_tag_close(&sound_tag.tag, s->tags);
-                    mm_scene_sound_put_tag(sound, j, &sound_tag);
-                }
-            if (v->memory)
-                mm_scene_sound_buffer_free(sound, mm_scene_sound_size(sound->ctagc), v->memory);
-            else
-                o->sound.free(o->sound.context, sound);
-            if (!ok)
-                goto fail;
-        }
-        else if (start && (event.kind == MM_SCENE_ADD_ACTOR || event.kind == MM_SCENE_ADD_TEXT))
-        {
-            if (!read->child(read->context, number, mm_movie_scene_event_word(&event, 0),
-                             event.kind == MM_SCENE_ADD_ACTOR ? MM_SCENE_ACTOR_CHUNK : MM_TEXT_BOX, &child))
-                goto fail;
-            object = load_object(s, child, event.kind, scene);
-            if (!object)
-                goto fail;
-            if (!mm_scene_track_insert(group, i, sizeof(object), &object, &record))
-            {
-                o->release(o->context, object);
-                goto fail;
-            }
-        }
-        else if (start && event.kind == MM_SCENE_SET_BACKGROUND)
-        {
-            mm_movie_scene_event_tag(&event, &tag);
-            if (!tag.sid)
-            {
-                if (!owner->owned[MM_SCENE_BACKGROUND_CACHE])
-                {
-                    s->tags->retain(s->resources);
-                    owner->owned[MM_SCENE_BACKGROUND_CACHE] = s->resources;
-                }
-                tag.cache = owner->owned[MM_SCENE_BACKGROUND_CACHE];
-            }
-            if (!mm_scene_track_insert(group, i, sizeof(tag), &tag, &record))
-                goto fail;
-        }
-        else if (event.kind == MM_SCENE_CHANGE_CAMERA || (!start && event.kind == MM_SCENE_PAUSE))
-        {
-            if (!mm_scene_track_insert(group, i, event.bytes, event.data, &record))
-                goto fail;
-        }
-        else
-        {
-            o->diagnostic(o->context, start ? MM_SCENE_BAD_START : MM_SCENE_BAD_FRAME);
-            goto fail; /* Validated wire groups cannot contain these kinds. */
-        }
+        mm_scene_sound_get_tag(sound, j, &sound_tag);
+        ok = mm_tag_open(&sound_tag.tag, s->resources, s->source_archive, s->tags);
+        mm_scene_sound_put_tag(sound, j, &sound_tag);
+        if (!ok)
+            break;
     }
-    read->close(read->context, &wire);
-    return 1;
-fail:
-    read->close(read->context, &wire);
-    return 0;
+    ok = j == sound->ctagc && mm_scene_track_insert(track, row, mm_scene_sound_size(sound->ctagc), sound, record);
+    if (!ok)
+        while (j > 0)
+        {
+            mm_scene_sound_get_tag(sound, --j, &sound_tag);
+            mm_tag_close(&sound_tag.tag, s->tags);
+            mm_scene_sound_put_tag(sound, j, &sound_tag);
+        }
+    if (v->memory)
+        mm_scene_sound_buffer_free(sound, mm_scene_sound_size(sound->ctagc), v->memory);
+    else
+        s->owners.sound.free(s->owners.sound.context, sound);
+    return ok;
+}
+
+static int load_track_event(void *context, MMU32 row, const MMMovieSceneEvent *event)
+{
+    const SceneTrackLoad *load = context;
+    const MMSceneLoadServices *s = load->services;
+    const MMSceneOwnerServices *o = &s->owners;
+    MMSceneOwner *owner = load->owner;
+    const int start = load->start;
+    MMSceneTrack *track = &owner->tracks[start ? MM_SCENE_STARTS : MM_SCENE_FRAMES];
+    MMSceneTrackEvent record;
+    void *object;
+    MMU32 child;
+    MMTag tag;
+    int ok;
+    record.frame = event->frame;
+    record.kind = event->kind;
+    if (!start && event->kind == MM_SCENE_PLAY_SOUND)
+        ok = load_sound_event(s, track, row, event, &record);
+    else if (start && (event->kind == MM_SCENE_ADD_ACTOR || event->kind == MM_SCENE_ADD_TEXT))
+    {
+        if (!mm_movie_scene_event_child(&s->read, load->number, event, NULL, &child))
+            return MM_MOVIE_BAD_FILE;
+        object = load_object(s, child, event->kind, load->scene);
+        if (!object)
+            return MM_MOVIE_BAD_FILE;
+        ok = mm_scene_track_insert(track, row, sizeof(object), &object, &record);
+        if (!ok)
+            o->release(o->context, object);
+    }
+    else if (start && event->kind == MM_SCENE_SET_BACKGROUND)
+    {
+        mm_movie_scene_event_tag(event, &tag);
+        if (!tag.sid)
+        {
+            if (!owner->owned[MM_SCENE_BACKGROUND_CACHE])
+            {
+                s->tags->retain(s->resources);
+                owner->owned[MM_SCENE_BACKGROUND_CACHE] = s->resources;
+            }
+            tag.cache = owner->owned[MM_SCENE_BACKGROUND_CACHE];
+        }
+        ok = mm_scene_track_insert(track, row, sizeof(tag), &tag, &record);
+    }
+    else if (event->kind == MM_SCENE_CHANGE_CAMERA || (!start && event->kind == MM_SCENE_PAUSE))
+        ok = mm_scene_track_insert(track, row, event->bytes, event->data, &record);
+    else
+    {
+        o->diagnostic(o->context, start ? MM_SCENE_BAD_START : MM_SCENE_BAD_FRAME);
+        return MM_MOVIE_BAD_FILE;
+    }
+    return ok ? MM_MOVIE_OK : MM_MOVIE_BAD_FILE;
+}
+
+static int load_group(void *scene, MMSceneOwner *owner, MMU32 number, int start, const MMSceneLoadServices *s)
+{
+    SceneTrackLoad load;
+    int result;
+    load.services = s;
+    load.owner = owner;
+    load.scene = scene;
+    load.number = number;
+    load.start = start;
+    return mm_movie_scene_visit_events(&s->read, number, start, &load, load_track_event, &result) == MM_MOVIE_OK &&
+           result == MM_MOVIE_OK;
 }
 void *mm_scene_load(void *movie, MMU32 number, const MMSceneLoadServices *s)
 {

@@ -47945,3 +47945,33 @@ All 256 seek comparisons and 72 comparison statuses matched
 inconclusive comparisons repeated.
 
 Evidence is in `tmp/c89-document-source-names`.
+
+## Shared opening scene track reads (10 December 2026)
+
+Studio and Marcus Preview now use the same C89 visitor for decoded start
+and frame groups and the same actor and caption link resolver. The loader
+releases its current group when a visit rejects a row. The headless
+Preview fixture resolves an authored caption, seeks successfully, and
+then verifies that a rejected caption releases the group before the
+background load or opening seek. Studio's scene-load fixture still
+exercises failure cleanup and opposite-endian payloads.
+
+All 54 selected x64 checks and 15 selected x86 checks passed. The changed C
+sources compiled under strict C89 for Linux. The Studio round-trip movie,
+61,552-byte edit trace, 306,720-byte template trace, and 18 fingerprints
+matched the baseline. The Preview media fixture passed and preserved the
+working template archive on disk. Marcus rebuilt and relaunched. The
+source-6 and storyboard VMMs matched five sampled and repeated seeks and
+released their private workspaces on close.
+
+Retail suite `20261210T152827Z-f434438e` completed 23 runs. The sampled-audio
+Studio seek stopped with file enumeration error 300. Suite
+`20261210T153111Z-4e0931c8` reran that seek with the same binary and
+completed all 24 runs. All 256 seek comparisons and 72 comparison
+statuses matched `20261210T151719Z-52e2498c`. The existing 15 differences
+and 21 inconclusive comparisons repeated.
+
+All nine Studio VMM workflow checks passed. Six VMM saves, the stock movie,
+and three captures reproduced the previous build byte for byte.
+
+Evidence is in `tmp/c89-scene-opening`.

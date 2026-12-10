@@ -5877,9 +5877,16 @@ initial scene count uses one live graph view and stops at the first missing
 or broken slot. The exact-slot lookup and Archive's authored-order walk
 resolve their targets through the same C89 link reader.
 
-Next, share preparation of the selected scene and its initial authored
-frame. Keep Studio's prior-scene recovery and Marcus's staged publication
-when load or seek fails.
+Studio scene loading and Marcus Preview now use the same C89 track visitor
+for scene preparation. It owns each decoded start or frame group during
+the visit, resolves actor and caption links through the scene reader,
+and releases the group after a successful or rejected visit. Studio reads
+the frame track first when loading its writable scene. Preview reads the
+start track first to prepare its background and actors for the entry seek.
+
+Next, share the handoff from prepared scene tracks to the opening frame.
+Keep Studio's prior-scene recovery and Marcus's staged publication when
+load or seek fails.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
