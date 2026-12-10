@@ -842,6 +842,12 @@ MMMovieSceneServices Movie::_SceneServices(const MMMovieSaveServices *save)
             *record = undo->CoreState();
         return undo;
     };
+    s.notify_scene_undo = [](void *p, int removed) {
+        auto client = static_cast<PMovie>(p)->Pmcc();
+        if (removed) client->SceneNuked();
+        else client->SceneUnnuked();
+    };
+    s.invalid_undo = [](void *) { Bug("Unknown scene undo operation"); };
     s.undo_tags = &TagManager::CoreServices();
     s.snapshot = Scene::SnapshotServices();
     s.snapshot_text = KauaiMovieArchiveText();
@@ -4549,19 +4555,8 @@ MovieSceneUndo::~MovieSceneUndo(void)
  ****************************************************/
 bool MovieSceneUndo::_Apply(bool redo)
 {
-    Movie::SceneHost host(Pmvie());
-    MMMovieSceneUndoServices s = {};
-    s.scenes = &host.scenes;
-    s.scene_edit = [](void *p) -> MMSceneEditServices {
-        return static_cast<PScene>(p)->_EditServices();
-    };
-    s.notify = [](void *p, int removed) {
-        auto client = static_cast<PMovie>(p)->Pmcc();
-        if (removed) client->SceneNuked();
-        else client->SceneUnnuked();
-    };
-    s.unknown = [](void *) { Bug("Unknown scene undo operation"); };
-    return mm_movie_scene_undo(&_sceneUndo, redo, &s) != 0;
+    const auto runtime = Movie::_UndoRuntimeServices();
+    return mm_movie_scene_undo(&_sceneUndo, redo, CoreContext(), &runtime) != 0;
 }
 
 bool MovieSceneUndo::FDo(PDocumentBase pdocb)

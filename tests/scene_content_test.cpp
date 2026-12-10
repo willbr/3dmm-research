@@ -735,7 +735,8 @@ int main()
     chopUndo->SetPmvie(movie);
     chopUndo->SetIscen(0);
     chopUndo->SetNfrm(5);
-    Value(chopUndo->FSave(scene));
+    const auto snapshotServices = Scene::SnapshotServices();
+    Value(mm_scene_snapshot_save(chopUndo->CoreSnapshot(), scene, &snapshotServices));
     Value(scene->FChopCore());
     Access::ChopState(scene);
     for (int i = 0; i < 4; ++i)

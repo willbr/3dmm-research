@@ -1,7 +1,9 @@
 /* Movie scene-container control converted from engine/movie.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/movie_scene.h"
+#include "mm/frame_sound.h"
 #include "mm/movie_save.h"
+#include "mm/movie_undo.h"
 #include "mm/scene_content.h"
 #include "mm/scene_runtime.h"
 
@@ -341,7 +343,6 @@ static void discard_written_scene(const MMChunkEdit *edit, MMU32 number, const M
 typedef struct NewSceneBackground
 {
     const MMTag *tag;
-    MMSceneEditServices (*bind)(void *scene);
     int undoable;
 } NewSceneBackground;
 
@@ -397,7 +398,7 @@ static int publish_scene(MMI32 index, MMU32 number, SceneSelection old, const Ne
         goto rollback;
     if (background)
     {
-        background_edit = background->bind(s->state->open);
+        s->bind_edit(s->state->open, &background_edit);
         if (!mm_scene_background_stage(background->tag, &background_edit) ||
             (background->undoable && !mm_movie_scene_record_insertion(index, background->tag, s)))
         {
@@ -495,12 +496,10 @@ int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *s)
 {
     return new_scene(index, NULL, s);
 }
-int mm_movie_scene_new_background(MMI32 index, const MMTag *tag, MMSceneEditServices (*bind)(void *),
-                                  const MMMovieSceneServices *s)
+int mm_movie_scene_new_background(MMI32 index, const MMTag *tag, const MMMovieSceneServices *s)
 {
     NewSceneBackground background;
     background.tag = tag;
-    background.bind = bind;
     background.undoable = 1;
     return new_scene(index, &background, s);
 }
@@ -632,40 +631,56 @@ int mm_movie_scene_remove_undoable(MMI32 index, const MMMovieSceneServices *s)
     }
     return 1;
 }
-int mm_movie_scene_undo(const MMMovieSceneUndoRecord *record, int redo, const MMMovieSceneUndoServices *s)
+typedef struct MovieSceneUndoReplay
 {
-    const MMMovieSceneServices *scenes = s->scenes;
-    void *context = scenes->context;
+    const MMMovieSceneUndoRecord *record;
+    int redo;
+} MovieSceneUndoReplay;
+
+static int replay_scene_edit(void *p, const MMMovieSceneServices *scenes)
+{
+    const MovieSceneUndoReplay *replay = p;
+    const MMMovieSceneUndoRecord *record = replay->record;
     const int kind = record->operation;
     const MMI32 index = record->index;
+    const int redo = replay->redo;
     int removed;
     if (kind != MM_MOVIE_INSERT_SCENE && kind != MM_MOVIE_REMOVE_SCENE)
     {
-        s->unknown(context);
-        goto fail;
+        scenes->invalid_undo(scenes->context);
+        return 0;
     }
     removed = (kind == MM_MOVIE_REMOVE_SCENE) == !!redo;
     if (removed)
     {
         if (!mm_movie_scene_remove(index, scenes))
-            goto fail;
+            return 0;
     }
     else if (redo)
     {
         NewSceneBackground background;
         background.tag = &record->saved.background;
-        background.bind = s->scene_edit;
         background.undoable = 0;
         if (!new_scene(index, &background, scenes))
-            goto fail;
+            return 0;
     }
     else if (!mm_movie_scene_insert_snapshot(index, &record->saved.snapshot, scenes))
-        goto fail;
-    s->notify(context, removed);
-    scenes->flush_sound(context);
+        return 0;
+    scenes->notify_scene_undo(scenes->context, removed);
     return 1;
-fail:
-    scenes->flush_sound(context);
-    scenes->clear_undo(context);
-    return 0;
+}
+
+int mm_movie_scene_undo(const MMMovieSceneUndoRecord *record, int redo, const MMMovieUndoContext *base,
+                        const MMMovieUndoRuntimeServices *runtime)
+{
+    MovieSceneUndoReplay replay;
+    void *movie = base->movie;
+    int result;
+    replay.record = record;
+    replay.redo = redo;
+    result = runtime->with_scenes(movie, replay_scene_edit, &replay);
+    mm_frame_sound_queue_clear(runtime->sound_queue(movie));
+    if (!result)
+        mm_movie_undo_clear_history(movie, runtime);
+    return result;
 }

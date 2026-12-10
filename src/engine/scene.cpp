@@ -2018,9 +2018,8 @@ MMSceneChopServices Scene::_ChopServices()
     s.discard_background_frame = [](void *p) { TrashVar(&static_cast<Scene *>(p)->_owner.runtime.background_frame); };
     s.bad_lifetime = [](void *) { Bug("Bad caption lifetime while chopping Scene"); };
     s.new_undo = [](void *) -> void * { return SceneUndoChop::PsuncNew(); };
-    s.save_undo = [](void *p, void *undo) {
-        return int(static_cast<PSceneUndoChop>(undo)->FSave(static_cast<Scene *>(p)));
-    };
+    s.undo_snapshot = [](void *undo) { return static_cast<PSceneUndoChop>(undo)->CoreSnapshot(); };
+    s.snapshot = SnapshotServices();
     s.commit_undo = [](void *p, void *undo) {
         return int(static_cast<Scene *>(p)->Pmvie()->FAddUndo(static_cast<PSceneUndoChop>(undo)));
     };
@@ -2833,23 +2832,6 @@ SceneUndoChop::~SceneUndoChop(void)
 
 /****************************************************
  *
- * This function saves away a copy of the scene.
- *
- * Parameters:
- *  pscen - The scene to save away.
- *
- * Returns:
- *  fTrue if successful, else fFalse.
- *
- ****************************************************/
-bool SceneUndoChop::FSave(PScene pscen)
-{
-    const auto s = Scene::SnapshotServices();
-    return mm_scene_snapshot_save(&_snapshot, pscen, &s) != 0;
-}
-
-/****************************************************
- *
  * Does a command stored in an undo object.
  *
  * Parameters:
@@ -2862,11 +2844,8 @@ bool SceneUndoChop::FSave(PScene pscen)
 bool SceneUndoChop::FDo(PDocumentBase pdocb)
 {
     AssertThis(0);
-    Movie::SceneHost host(Pmvie());
-    MMSceneChopSwapServices s = {};
-    s.snapshot = Scene::SnapshotServices();
-    s.delete_failed = [](void *) { Bug("chunk not deletable or missing"); };
-    return mm_scene_chop_swap(&_snapshot, Iscen(), Nfrm(), &s, &host.scenes) != 0;
+    const auto runtime = Movie::_UndoRuntimeServices();
+    return mm_scene_chop_swap(&_snapshot, CoreContext(), &runtime) != 0;
 }
 
 /****************************************************

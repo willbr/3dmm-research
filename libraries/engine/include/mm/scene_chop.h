@@ -18,7 +18,9 @@ extern "C"
         int (*remove_text)(void *, void *);
         void (*dirty)(void *), (*discard_background_frame)(void *), (*bad_lifetime)(void *);
         void *(*new_undo)(void *);
-        int (*save_undo)(void *, void *), (*commit_undo)(void *, void *);
+        MMSceneSnapshot *(*undo_snapshot)(void *undo);
+        MMSceneSnapshotServices snapshot;
+        int (*commit_undo)(void *, void *);
         void (*release_undo)(void *, void *), (*clear_undo)(void *);
         /* An initialized content binding supplies scene membership edits.
          * A subroute binder uses its C89 actor owners for trimming. */
@@ -36,22 +38,14 @@ extern "C"
      * undo reference before core, and clear undo only on a subsequent core failure. */
     int mm_scene_chop(int back, const MMSceneChopServices *);
     int mm_scene_chop_edit(int back, const MMSceneChopServices *);
-    typedef struct MMSceneChopSwapServices
-    {
-        MMSceneSnapshotServices snapshot;
-        void (*delete_failed)(void *);
-        /* Fallbacks for callers without a typed scene owner or runtime binding. */
-        void (*rewind)(void *, void *scene);
-        void (*seek)(void *scene, MMI32 frame);
-    } MMSceneChopSwapServices;
-    /* Swap inserts the restored Scene before deleting/rewriting the saved snapshot.
+    /* Swap uses the live scene owner and the movie's snapshot provider. It
+     * inserts the restored Scene before deleting/rewriting the saved snapshot.
      * Write/remove failures keep the original destructive prefixes. Failed final
      * switch is nonfatal; failed seek is ignored. Close and release are distinct.
      * Failure flushes then clears (which may destroy the record), then ends the
      * operation through independent, stable service context. No state access follows
      * clear. The same swap implements do and undo. */
-    int mm_scene_chop_swap(MMSceneSnapshot *, MMI32 index, MMI32 frame,
-                          const MMSceneChopSwapServices *, const MMMovieSceneServices *);
+    int mm_scene_chop_swap(MMSceneSnapshot *, const MMMovieUndoContext *, const MMMovieUndoRuntimeServices *);
 #ifdef __cplusplus
 }
 #endif

@@ -5570,9 +5570,16 @@ uses the restored caption as its document and preserves movie history when
 it returns ordinary failure. Rich-text history disposal clears the caption's
 local history while the saved scene is open and releases the wrapped record.
 
-Next, share the C89 movie binding for scene insertion, removal and chop undo.
-Verify that snapshot replacement and failure recovery restore the right scene
-and frame before retiring the separate native bindings.
+Scene insertion, removal and chop undo now use the shared C89 movie binding.
+Background creation and insertion redo use the same scene editor. Removal
+undo opens the saved snapshot in its original slot. Chop captures and rewrites
+its private snapshot through the C writer and restores the saved frame after
+replacing the scene. Failed replay clears queued sound and undo history in the
+original order.
+
+Next, use the movie's existing scene and content bindings throughout actor
+undo and scene membership replay. Check lookup after a scene switch and the
+cue and history effects when a seek fails.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

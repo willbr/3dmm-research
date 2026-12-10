@@ -3633,7 +3633,7 @@ int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, cons
         s->default_title(s->context);
     if (scenes->state->open)
     {
-        edit = s->scene_edit(scenes->state->open);
+        scenes->bind_edit(scenes->state->open, &edit);
         if (mm_scene_is_empty(&edit))
         {
             MMTag replacement = *tag;
@@ -3647,7 +3647,7 @@ int mm_movie_add_background(const MMTag *tag, const MMMovieEditServices *s, cons
         }
     }
     index = mm_signed_word((MMU32)scenes->state->index + 1U);
-    if (!mm_movie_scene_new_background(index, tag, s->scene_edit, scenes))
+    if (!mm_movie_scene_new_background(index, tag, scenes))
         return 0;
     changed(1, s);
     return 1;

@@ -5490,10 +5490,15 @@ keeps the incremented scene count; failure opening the inserted child decrements
 it, removes the child, saves and attempts another scene. Removing the final scene
 returns before marking dirty. A failed undo allocation returns success without
 removing the scene; read/start/hide work for an unopened scene has already occurred.
-Undo-list commit failure releases both owners, and failed
-core removal clears the committed undo. Scene redo creates a new scene and sets
-its saved background, while undo of removal inserts its retained snapshot.
-Failure flushes sound before clearing the undo list, which may destroy the record.
+Undo-list commit failure releases both owners, and failed core removal clears
+the committed undo. Insertion redo creates a new scene and uses the same bound
+background editor as initial creation. Undo of removal restores the snapshot
+in its saved slot. The shared movie binding publishes the scene notification
+before clearing pending sound. Failure clears queued sound before undo history,
+which may destroy the record. Chop uses the same binding and snapshot writer
+to exchange scenes. It rewinds the outgoing owner for the write and seeks the
+restored scene to the saved edit frame. Failure ends the long operation after
+clearing queued sound and history.
 
 The existing headless Movie save/load fixture checks insertion/deletion at scene
 boundaries, content identity as child IDs shift, nil/same-scene switching,

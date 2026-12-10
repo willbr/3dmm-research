@@ -79,6 +79,7 @@ extern "C"
         int (*sounds_enabled)(void *);
         void (*play_sound)(void *), (*flush_sound)(void *);
         void *(*new_undo)(void *, MMMovieSceneUndoRecord **record);
+        void (*notify_scene_undo)(void *movie, int removed), (*invalid_undo)(void *movie);
         const MMTagServices *undo_tags;
         MMSceneSnapshotServices snapshot;
         int (*add_undo)(void *, void *undo);
@@ -89,7 +90,7 @@ extern "C"
         void (*bind_runtime)(void *scene, struct MMSceneRuntimeServices *);
         /* When present, native roll-call traversal replaces add_actors/remove_actors. */
         void (*bind_content)(void *scene, struct MMSceneContentServices *);
-        /* Bind editing of the current scene after undo navigation. */
+        /* Bind editing on the live scene, including a provisional insertion. */
         void (*bind_edit)(void *scene, MMSceneEditServices *);
         /* Owner creation and state services replace create and close when supplied. */
         MMSceneOwnerServices owners;
@@ -149,8 +150,7 @@ extern "C"
     int mm_movie_scene_new(MMI32 index, const MMMovieSceneServices *);
     /* Open a provisional scene, apply its background and commit its undo
      * record before publishing the edit. Failures restore the prior order. */
-    int mm_movie_scene_new_background(MMI32 index, const MMTag *, MMSceneEditServices (*)(void *),
-                                      const MMMovieSceneServices *);
+    int mm_movie_scene_new_background(MMI32 index, const MMTag *, const MMMovieSceneServices *);
     int mm_movie_scene_remove(MMI32 index, const MMMovieSceneServices *);
     int mm_movie_scene_remove_undoable(MMI32 index, const MMMovieSceneServices *);
     int mm_movie_scene_record_insertion(MMI32 index, const MMTag *, const MMMovieSceneServices *);
@@ -227,17 +227,14 @@ extern "C"
      * 1/0 and callbacks never unwind. Publish commits the staged edit. */
     int mm_movie_scene_extend(int direction, const MMMovieRangeServices *);
 
-    typedef struct MMMovieSceneUndoServices
-    {
-        const MMMovieSceneServices *scenes;
-        MMSceneEditServices (*scene_edit)(void *scene);
-        void (*notify)(void *movie, int removed), (*unknown)(void *movie);
-    } MMMovieSceneUndoServices;
+    struct MMMovieUndoContext;
+    struct MMMovieUndoRuntimeServices;
     /* Clear may destroy the undo object and its record, so neither is accessed
      * after that callback.
      * Successful redo of insertion creates a fresh scene, then sets its background;
      * undo of removal copies and inserts the archived scene. Flush precedes clear on failure. */
-    int mm_movie_scene_undo(const MMMovieSceneUndoRecord *, int redo, const MMMovieSceneUndoServices *);
+    int mm_movie_scene_undo(const MMMovieSceneUndoRecord *, int redo, const struct MMMovieUndoContext *,
+                            const struct MMMovieUndoRuntimeServices *);
 #ifdef __cplusplus
 }
 #endif

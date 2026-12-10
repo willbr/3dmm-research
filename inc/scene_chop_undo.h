@@ -20,7 +20,7 @@ class SceneUndoChop : public SceneUndoChop_PAR
     static PSceneUndoChop PsuncNew(void);
     ~SceneUndoChop(void);
 
-    bool FSave(PScene pscen);
+    MMSceneSnapshot *CoreSnapshot() { return &_snapshot; }
 
     virtual bool FDo(PDocumentBase pdocb);
     virtual bool FUndo(PDocumentBase pdocb);

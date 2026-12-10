@@ -1,6 +1,7 @@
 /* Scene chopping and snapshot undo converted from engine/scene.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/scene_chop.h"
+#include "mm/frame_sound.h"
 #include "mm/actor_motion.h"
 #include "mm/private_archive.h"
 #include <stddef.h>
@@ -174,7 +175,8 @@ int mm_scene_chop_edit(int back, const MMSceneChopServices *s)
     if (d->currentFrame == (back ? d->firstFrame : d->lastFrame))
         return 1;
     u = s->new_undo(s->context);
-    if (!u || !s->save_undo(s->context, u) || !s->commit_undo(s->context, u))
+    if (!u || !mm_scene_snapshot_save(s->undo_snapshot(u), s->context, &s->snapshot) ||
+        !s->commit_undo(s->context, u))
     {
         if (u)
             s->release_undo(s->context, u);
@@ -188,34 +190,40 @@ int mm_scene_chop_edit(int back, const MMSceneChopServices *s)
     }
     return 1;
 }
-int mm_scene_chop_swap(MMSceneSnapshot *p, MMI32 index, MMI32 frame,
-                      const MMSceneChopSwapServices *s, const MMMovieSceneServices *scenes)
+typedef struct SceneChopReplay
 {
-    const MMSceneSnapshotServices *snapshot = &s->snapshot;
+    MMSceneSnapshot *record;
+    const MMMovieUndoContext *base;
+    const MMMovieUndoRuntimeServices *runtime;
+} SceneChopReplay;
+
+static int replay_chop(void *p, const MMMovieSceneServices *scenes)
+{
+    const SceneChopReplay *replay = p;
+    MMSceneSnapshot *record = replay->record;
+    const MMSceneSnapshotServices *snapshot = &scenes->snapshot;
     void *context = snapshot->context;
+    void *movie = replay->base->movie;
+    const MMI32 index = replay->base->scene;
     MMArchiveWriter writer;
+    MMSceneOwner *owner;
     void *old;
     snapshot->begin(context);
-    if (!mm_movie_scene_switch(index, scenes))
+    if (!mm_movie_scene_switch(index, scenes) || !scenes->state->open)
         goto fail;
     old = scenes->state->open;
     scenes->retain(old);
-    if (!mm_movie_scene_insert_snapshot(index, p, scenes))
+    if (!mm_movie_scene_insert_snapshot(index, record, scenes))
     {
         scenes->release(old);
         goto fail;
     }
-    writer = mm_private_archive_writer(p->archive);
-    if (mm_chunk_delete(&writer.edit, MM_SCENE_CHUNK, p->number) != MM_CHUNK_OK && s->delete_failed)
-        s->delete_failed(context);
-    if (scenes->owners.state)
-    {
-        MMSceneOwner *owner = scenes->owners.state(scenes->owners.context, old);
-        owner->data.currentFrame = mm_fixed_sub(owner->data.firstFrame, 1);
-    }
-    else
-        s->rewind(context, old);
-    if (!mm_scene_snapshot_write(p, old, snapshot))
+    writer = mm_private_archive_writer(record->archive);
+    if (mm_chunk_delete(&writer.edit, MM_SCENE_CHUNK, record->number) != MM_CHUNK_OK && scenes->archive_issue)
+        scenes->archive_issue(scenes->context, MM_MOVIE_ARCHIVE_DELETE_FAILED);
+    owner = scenes->owners.state(scenes->owners.context, old);
+    owner->data.currentFrame = mm_fixed_sub(owner->data.firstFrame, 1);
+    if (!mm_scene_snapshot_write(record, old, snapshot))
     {
         mm_movie_scene_remove(index + 1, scenes);
         mm_movie_scene_close_instance(old, scenes);
@@ -226,17 +234,24 @@ int mm_scene_chop_swap(MMSceneSnapshot *p, MMI32 index, MMI32 frame,
         goto fail;
     if (mm_movie_scene_switch(index, scenes))
     {
-        if (scenes->bind_runtime)
-            mm_movie_scene_seek_frame(scenes->state->open, frame, scenes);
-        else
-            s->seek(scenes->state->open, frame);
+        mm_movie_scene_seek_frame(scenes->state->open, replay->base->frame, scenes);
         scenes->invalidate(scenes->context);
     }
     snapshot->end(context);
     return 1;
 fail:
-    scenes->flush_sound(scenes->context);
-    scenes->clear_undo(scenes->context);
+    mm_frame_sound_queue_clear(replay->runtime->sound_queue(movie));
+    mm_movie_undo_clear_history(movie, replay->runtime);
     snapshot->end(context);
     return 0;
+}
+
+int mm_scene_chop_swap(MMSceneSnapshot *record, const MMMovieUndoContext *base,
+                       const MMMovieUndoRuntimeServices *runtime)
+{
+    SceneChopReplay replay;
+    replay.record = record;
+    replay.base = base;
+    replay.runtime = runtime;
+    return runtime->with_scenes(base->movie, replay_chop, &replay);
 }

@@ -3,6 +3,7 @@
 #include "mm/background_resource.h"
 #include "mm/chunk_copy.h"
 #include "mm/codec.h"
+#include "mm/frame_sound.h"
 #include "mm/material_resource.h"
 #include "mm/movie_sound.h"
 #include "mm/private_archive_cache.h"
@@ -32,6 +33,7 @@ typedef struct SnapshotScene
 {
     struct Host *host;
     int refs;
+    MMSceneOwner owner;
 } SnapshotScene;
 typedef struct Host
 {
@@ -41,13 +43,17 @@ typedef struct Host
     Obj objects[5];
     MMSceneTrack *frames;
     int trace[128], traces, fail, stage, removal_sticks, write_calls, switch_calls, dead;
-    int undo, sought;
+    int sought;
     SnapshotFile file;
     MMMovieScenes movie;
     MMMovieState data;
     ChunkIndexFixture archive;
     SnapshotScene old, initial, restored, neighbor;
     MMSceneSnapshot *record;
+    MMSceneSnapshot edit_undo;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending;
+    const MMMovieSceneServices *services;
 } Host;
 static void event(Host *h, int value)
 {
@@ -181,26 +187,41 @@ static void *new_undo(void *p)
 {
     Host *h = (Host *)p;
     event(h, 150);
-    return h->fail == 1 ? NULL : &h->undo;
+    return h->fail == 1 ? NULL : &h->edit_undo;
 }
-static int save_undo(void *p, void *u)
+static MMSceneSnapshot *undo_snapshot(void *u)
 {
-    Host *h = (Host *)p;
-    CHECK(u == &h->undo);
+    return u;
+}
+static MMPrivateArchive *open_edit_snapshot(void *p)
+{
+    Host *h = p;
     event(h, 151);
-    return h->fail != 2;
+    return h->fail == 2 ? NULL : snapshot_file_open(&h->file);
+}
+static void ignore_snapshot_progress(void *p)
+{
+    (void)p;
+}
+static int write_edit_snapshot(void *p, void *scene, MMPrivateArchive *archive, MMU32 *number)
+{
+    CHECK(scene == p);
+    *number = 42;
+    put_snapshot(archive, *number);
+    return 1;
 }
 static int commit(void *p, void *u)
 {
     Host *h = (Host *)p;
-    CHECK(u == &h->undo);
+    CHECK(u == &h->edit_undo && has_snapshot(h->edit_undo.archive, h->edit_undo.number));
     event(h, 152);
     return h->fail != 3;
 }
 static void release_undo(void *p, void *u)
 {
     Host *h = (Host *)p;
-    CHECK(u == &h->undo);
+    CHECK(u == &h->edit_undo);
+    mm_scene_snapshot_dispose(u);
     event(h, 153);
 }
 static void clear_undo(void *p)
@@ -237,7 +258,11 @@ static MMSceneChopServices init(Host *h)
     s.discard_background_frame = discard;
     s.bad_lifetime = bad_lifetime;
     s.new_undo = new_undo;
-    s.save_undo = save_undo;
+    s.undo_snapshot = undo_snapshot;
+    s.snapshot.context = h;
+    s.snapshot.open = open_edit_snapshot;
+    s.snapshot.begin = s.snapshot.end = ignore_snapshot_progress;
+    s.snapshot.write = write_edit_snapshot;
     s.commit_undo = commit;
     s.release_undo = release_undo;
     s.clear_undo = clear_undo;
@@ -409,6 +434,7 @@ static void test_transaction(void)
         s = init(&h);
         h.fail = i;
         CHECK(mm_scene_chop_edit(0, &s) == !i);
+        CHECK(!h.edit_undo.archive && !h.file.refs);
         CHECK(h.owner.data.lastFrame == (i ? 10 : 5));
         if (i == 0)
         {
@@ -460,6 +486,8 @@ static int write(void *p, void *scene, MMPrivateArchive *archive, MMU32 *number)
 {
     Host *h = (Host *)p;
     CHECK(scene == &h->old && archive == h->record->archive);
+    if (h->movie.open)
+        CHECK(!has_snapshot(archive, 17) && h->old.owner.data.currentFrame == 2);
     ++h->write_calls;
     *number = 42;
     if (!step(h, 5))
@@ -516,6 +544,17 @@ static void close_scene(void *p)
     if (!--scene->refs && scene == &h->old)
         event(h, 26);
 }
+static MMSceneOwner *scene_owner(void *context, void *scene)
+{
+    SnapshotScene *s = scene;
+    CHECK(s->host == context);
+    return &s->owner;
+}
+static void release_closed_scene(void *context, void *scene)
+{
+    CHECK(((SnapshotScene *)scene)->host == context);
+    close_scene(scene);
+}
 static void release_movie_scene(void *p)
 {
     SnapshotScene *scene = p;
@@ -564,6 +603,8 @@ static MMMovieSceneServices scene_services(Host *h)
 {
     MMMovieSceneServices s = {0};
     h->initial.host = h->old.host = h->restored.host = h->neighbor.host = h;
+    h->old.owner.data.firstFrame = 3;
+    h->old.owner.data.currentFrame = 8;
     h->initial.refs = 1;
     h->movie.open = &h->initial;
     h->movie.index = 1;
@@ -586,7 +627,9 @@ static MMMovieSceneServices scene_services(Host *h)
     s.seek_first = succeed;
     s.retain = retain;
     s.release = release_movie_scene;
-    s.close = close_scene;
+    s.owners.context = h;
+    s.owners.state = scene_owner;
+    s.owners.release = release_closed_scene;
     s.sound_frame = s.scene_change = ignore;
     s.edit = edit_archive;
     s.copy_snapshot = copy_snapshot;
@@ -596,20 +639,13 @@ static MMMovieSceneServices scene_services(Host *h)
     s.play_sound = ignore;
     return s;
 }
-static void rewind_scene(void *p, void *scene)
-{
-    Host *h = (Host *)p;
-    CHECK(scene == &h->old);
-    CHECK(!has_snapshot(h->record->archive, 17));
-    CHECK(step(h, 13));
-}
-static void seek_scene(void *p, MMI32 frame)
+static int seek_scene(void *p, MMI32 frame)
 {
     SnapshotScene *scene = p;
     Host *h = scene->host;
     CHECK(frame == 9 && scene == &h->restored && h->movie.index == 2);
     h->sought = 1;
-    CHECK(step(h, 17));
+    return step(h, 17);
 }
 static void invalidate(void *p)
 {
@@ -630,17 +666,38 @@ static void clear_snapshot(void *p)
     h->record = NULL;
     h->dead = 1;
 }
-static MMSceneChopSwapServices snapshots(Host *h)
+static void history_notice(void *p, int mode)
 {
-    MMSceneChopSwapServices s;
+    Host *h = p;
+    CHECK(h->dead && mode == MM_MOVIE_UNDO_DISABLED);
+    event(h, 21);
+}
+static void bind_history(void *p, MMMovieUndoServices *out)
+{
+    MMMovieUndoServices s = {0};
+    s.context = p;
+    s.clear = clear_snapshot;
+    s.notify = history_notice;
+    *out = s;
+}
+static MMFrameSoundQueue *sound_queue(void *p)
+{
+    return &((Host *)p)->sounds;
+}
+static int with_scenes(void *p, MMMovieSceneOperation apply, void *record)
+{
+    Host *h = p;
+    return apply(record, h->services);
+}
+static MMSceneSnapshotServices snapshots(Host *h)
+{
+    MMSceneSnapshotServices s;
     memset(&s, 0, sizeof(s));
-    s.snapshot.context = h;
-    s.snapshot.open = snapshot_open;
-    s.snapshot.begin = begin;
-    s.snapshot.end = end;
-    s.snapshot.write = write;
-    s.rewind = rewind_scene;
-    s.seek = seek_scene;
+    s.context = h;
+    s.open = snapshot_open;
+    s.begin = begin;
+    s.end = end;
+    s.write = write;
     return s;
 }
 static int scoped_thumbnail(void *p)
@@ -660,22 +717,22 @@ static int with_scene_store(void *scene, MMSceneStoreOperation operation, void *
 static void test_scoped_snapshot(void)
 {
     Host h;
-    MMSceneChopSwapServices s;
+    MMSceneSnapshotServices s;
     MMSceneSnapshot record = {0}, replacement;
     MMSceneOwnerServices owners = {0};
     const int events[] = {1, 3, 5, 4, 5};
     memset(&h, 0, sizeof(h));
     h.old.host = &h;
     s = snapshots(&h);
-    s.snapshot.write = NULL;
-    s.snapshot.with_scene_store = with_scene_store;
+    s.write = NULL;
+    s.with_scene_store = with_scene_store;
     CHECK(mm_scene_owner_init(&h.owner, NULL, 1, NULL));
-    CHECK(mm_scene_snapshot_save(&record, &h.old, &s.snapshot));
+    CHECK(mm_scene_snapshot_save(&record, &h.old, &s));
     CHECK(has_snapshot(record.archive, record.number));
 
     replacement = record;
     h.fail = 5;
-    CHECK(!mm_scene_snapshot_write(&replacement, &h.old, &s.snapshot));
+    CHECK(!mm_scene_snapshot_write(&replacement, &h.old, &s));
     CHECK(replacement.number != record.number && !has_snapshot(record.archive, replacement.number));
     CHECK(has_snapshot(record.archive, record.number));
     expect(&h, events, sizeof(events) / sizeof(events[0]));
@@ -686,10 +743,11 @@ static void test_scoped_snapshot(void)
 static void test_snapshot(void)
 {
     Host h;
-    MMSceneChopSwapServices s;
+    MMSceneSnapshotServices s;
     MMSceneSnapshot record;
     int i;
-    const int failures[] = {0, 6, 8, 11, 5, 15, 16};
+    const int failures[] = {0, 6, 8, 11, 5, 15, 16, 17};
+    const MMMovieUndoRuntimeServices runtime = {with_scenes, bind_history, sound_queue};
     for (i = 0; i < 4; ++i)
     {
         memset(&h, 0, sizeof(h));
@@ -697,7 +755,7 @@ static void test_snapshot(void)
         memset(&record, 0, sizeof(record));
         h.record = &record;
         h.fail = i == 3 ? 5 : i;
-        CHECK(mm_scene_snapshot_save(&record, &h.old, &s.snapshot) == (i == 0));
+        CHECK(mm_scene_snapshot_save(&record, &h.old, &s) == (i == 0));
         if (i == 0)
         {
             const int e[] = {1, 3, 5, 4};
@@ -719,16 +777,25 @@ static void test_snapshot(void)
         mm_scene_snapshot_dispose(&record);
         CHECK(!record.archive && !h.file.refs);
     }
-    for (i = 0; i < 7; ++i)
+    for (i = 0; i < (int)(sizeof(failures) / sizeof(failures[0])); ++i)
     {
         MMMovieSceneServices scenes;
+        MMMovieUndoContext position;
         int ok;
         memset(&h, 0, sizeof(h));
-        s = snapshots(&h);
         scenes = scene_services(&h);
         scenes.invalidate = invalidate;
-        scenes.flush_sound = flush;
-        scenes.clear_undo = clear_snapshot;
+        scenes.seek_frame = seek_scene;
+        scenes.snapshot = snapshots(&h);
+        h.services = &scenes;
+        position.movie = &h;
+        position.scene = 2;
+        position.frame = 9;
+        h.pending.sound = &h;
+        h.sounds.storage.buffers[0].data = (unsigned char *)&h.pending;
+        h.sounds.storage.buffers[0].capacity = sizeof(h.pending);
+        h.sounds.count = 1;
+        h.sounds.release = flush;
         h.fail = failures[i];
         h.record = (MMSceneSnapshot *)malloc(sizeof(*h.record));
         CHECK(h.record);
@@ -737,28 +804,28 @@ static void test_snapshot(void)
         h.record->number = 17;
         put_snapshot(h.record->archive, h.record->number);
         h.traces = 0;
-        ok = mm_scene_chop_swap(h.record, 2, 9, &s, &scenes);
-        CHECK(ok == (h.fail == 0 || h.fail == 16));
+        ok = mm_scene_chop_swap(h.record, &position, &runtime);
+        CHECK(ok == (h.fail == 0 || h.fail == 16 || h.fail == 17));
         if (!ok)
         {
             CHECK(!h.record && h.dead);
-            CHECK(h.traces >= 3 && h.trace[h.traces - 3] == 19 && h.trace[h.traces - 2] == 20 &&
-                  h.trace[h.traces - 1] == 4);
+            CHECK(!h.sounds.count && h.traces >= 4 && h.trace[h.traces - 4] == 19 &&
+                  h.trace[h.traces - 3] == 20 && h.trace[h.traces - 2] == 21 && h.trace[h.traces - 1] == 4);
         }
-        if (h.fail == 0)
+        if (h.fail == 0 || h.fail == 17)
         {
-            const int e[] = {3, 8, 9, 10, 11, 6, 13, 5, 26, 15, 16, 17, 18, 4};
-            expect(&h, e, 14);
+            const int e[] = {3, 8, 9, 10, 11, 6, 5, 26, 15, 16, 17, 18, 4};
+            expect(&h, e, 13);
             CHECK(h.record->number == 42 && has_snapshot(h.record->archive, h.record->number));
         }
         if (h.fail == 11)
         {
-            const int e[] = {3, 8, 9, 10, 11, 22, 19, 20, 4};
-            expect(&h, e, 9);
+            const int e[] = {3, 8, 9, 10, 11, 22, 19, 20, 21, 4};
+            expect(&h, e, 10);
         }
         if (h.fail == 5)
         {
-            const int e[] = {3, 8, 9, 10, 11, 6, 13, 5, 15, 26, 19, 20, 4};
+            const int e[] = {3, 8, 9, 10, 11, 6, 5, 15, 26, 19, 20, 21, 4};
             expect(&h, e, 13);
         }
         if (h.fail == 16)

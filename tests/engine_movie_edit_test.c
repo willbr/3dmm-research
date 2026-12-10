@@ -2021,6 +2021,10 @@ static void save_background_archive(void *p)
 {
     ++((Test *)p)->archiveSaves;
 }
+static void bind_background_edit(void *p, MMSceneEditServices *out)
+{
+    *out = bind_scene_edit(p);
+}
 static MMMovieSceneServices background_scenes(Test *t)
 {
     MMMovieSceneServices s = {0};
@@ -2036,6 +2040,7 @@ static MMMovieSceneServices background_scenes(Test *t)
     s.seek_first = background_first;
     s.current_frame = background_frame;
     s.seek_frame = background_seek;
+    s.bind_edit = bind_background_edit;
     s.close = s.retain = s.release = ignore_change;
     s.sound_frame = s.scene_change = s.invalidate = ignore_change;
     s.edit = edit_background_movie;

@@ -321,7 +321,8 @@ static void CheckChopSnapshot(PMovie movie, TAG background)
     before.SetSzs(PszLit("Before chop"));
     after.SetSzs(PszLit("After chop"));
     scene->SetNameCore(&before);
-    CHECK(undo->FSave(scene));
+    const auto snapshotServices = Scene::SnapshotServices();
+    CHECK(mm_scene_snapshot_save(undo->CoreSnapshot(), scene, &snapshotServices));
     scene->SetNameCore(&after);
     for (int i = 0; i < 2; ++i)
     {

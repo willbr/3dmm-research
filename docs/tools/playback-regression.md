@@ -46336,3 +46336,38 @@ continuous image comparisons were inconclusive. The rich-text movie repeated
 every playback verdict from `20261209T224653Z-a3c1ea97`.
 
 Evidence is in `tmp/c89-caption-edits-movie-runtime`.
+
+## C89 scene insertion, removal and chop undo movie services (10 December 2026)
+
+Scene insertion and removal undo borrow the shared movie binding and use the
+same scene editor for initial background creation and insertion redo. Chop
+captures and rewrites its snapshot through the C writer. The standalone
+fixtures verify the slot used during restoration, outgoing cursor rewind,
+the nonfatal final seek, and release of queued sound before undo history is
+cleared on failure.
+
+All 65 selected SDL x64 checks and 40 standalone x86 checks passed, including
+strict C89 and the Marcus C89 check. Studio and Marcus rebuilt, and Marcus
+relaunched. The native scene-content, scene-edit and scene-store traces and
+all 15 native save/load traces matched on x64 and Classic x86.
+
+In Studio, insertion undo removed the new scene and redo reopened it at its
+first frame. Removing the middle scene moved its right-hand neighbor into
+the vacant slot. Undo restored the middle scene, its actor, caption and
+frame range. Redo from the neighboring scene removed the intended scene.
+After restoration, all three scenes survived save and reopen. The movie and
+state trace matched a retained earlier Studio build. Four forward and backward
+chop saves and their state traces also matched the earlier captures byte for
+byte. Both ports matched all 22 retained retail chop seek images.
+
+The restored three-scene movie completed all six runs in
+`20261210T010304Z-b040322c`. Marcus matched all 12 retail seek images and
+Studio matched seven. The retained Studio build reproduced the same five
+differences, totaling 240 pixels, in `20261210T010427Z-d4401760`. Both ports
+reproduced their retained seek images and playback verdicts. The caption chop
+movies completed all six playback runs in `20261210T010339Z-b8b0d2b8`. All
+three players presented the 23 authored positions across the three movies in
+retail order, with silence. Studio repeated its earlier timing differences.
+Marcus timing and continuous image comparison remained inconclusive.
+
+Evidence is in `tmp/c89-scene-snapshot-undo-movie-runtime`.

@@ -1,8 +1,10 @@
 /* Movie scene-container transactions, retry paths and ownership. */
 #include "mm/movie_scene.h"
+#include "mm/frame_sound.h"
 #include "mm/movie_archive_edit.h"
 #include "mm/movie_placement_batch.h"
 #include "mm/movie_scene_journal.h"
+#include "mm/movie_undo.h"
 #include "mm/material_resource.h"
 #include "mm/scene_runtime.h"
 #include "movie_scene_session_fixture.h"
@@ -843,7 +845,9 @@ typedef struct Undo
 {
     Test movie;
     MMSceneOwner owner;
-    int background, notify, removed, unknown, fail_background;
+    MMFrameSoundQueue sounds;
+    MMFrameSoundRequest pending;
+    int background, notify, removed, unknown, fail_background, history_notices;
 } Undo;
 static const MMBackgroundOwnerHost background_host = {0};
 static MMBackgroundOwner *fetch_background(void *p, MMTag *tag)
@@ -876,7 +880,7 @@ static void ignore_background(void *p, void *background)
 }
 static void ignore_change(void *p) { (void)p; }
 static int cannot_notify(void *p) { (void)p; return 0; }
-static MMSceneEditServices bind_scene_edit(void *p)
+static void bind_scene_edit(void *p, MMSceneEditServices *out)
 {
     Undo *u = (Undo *)((Scene *)p)->test;
     MMSceneEditServices s = {0};
@@ -889,12 +893,12 @@ static MMSceneEditServices bind_scene_edit(void *p)
     s.sound.dirty = ignore_change;
     s.scene_change = ignore_change;
     s.can_notify = cannot_notify;
-    return s;
+    *out = s;
 }
 static void notify(void *p, int removed)
 {
     Undo *u = p;
-    ++u->notify;
+    u->notify = u->movie.flushed ? -1 : u->notify + 1;
     u->removed = removed;
 }
 static void uclear(void *p)
@@ -906,31 +910,58 @@ static void unknown(void *p)
 {
     ++((Undo *)p)->unknown;
 }
+static int with_undo_scenes(void *p, MMMovieSceneOperation apply, void *record)
+{
+    Undo *u = p;
+    return apply(record, &u->movie.s);
+}
+static MMFrameSoundQueue *undo_queue(void *p)
+{
+    return &((Undo *)p)->sounds;
+}
+static void history_notice(void *p, int mode)
+{
+    Undo *u = p;
+    u->history_notices += mode == MM_MOVIE_UNDO_DISABLED && u->movie.cleared == 1 ? 1 : -1;
+}
+static void bind_history(void *p, MMMovieUndoServices *out)
+{
+    MMMovieUndoServices s = {0};
+    s.context = p;
+    s.clear = uclear;
+    s.notify = history_notice;
+    *out = s;
+}
 static int undoing(void)
 {
     const int kinds[] = {MM_MOVIE_INSERT_SCENE, MM_MOVIE_REMOVE_SCENE, MM_MOVIE_SCENE_UNDO_EMPTY};
-    MMMovieSceneUndoServices s;
+    const MMMovieUndoRuntimeServices runtime = {with_undo_scenes, bind_history, undo_queue};
+    const MMMovieUndoContext base = {NULL, 0, 9};
     Undo u;
     MMTag tag = {2, NULL, 4, 5};
     int k, redo, fault;
-    memset(&s, 0, sizeof(s));
-    s.scenes = &u.movie.s;
-    s.scene_edit = bind_scene_edit;
-    s.notify = notify;
-    s.unknown = unknown;
     for (k = 0; k < 3; ++k)
         for (redo = 0; redo <= 1; ++redo)
             for (fault = 0; fault <= SNAPSHOT_COPY; ++fault)
             {
                 Scene *snapshot;
-                MMSceneOwnerServices owners;
+                MMSceneEditServices edit;
                 MMMovieSceneUndoRecord record = {0};
+                MMMovieUndoContext position = base;
                 const int kind = kinds[k];
                 int result, removed = (kind == MM_MOVIE_REMOVE_SCENE) == redo;
                 memset(&u, 0, sizeof(u));
                 init(&u.movie, 3, 2);
                 CHECK(mm_scene_owner_init(&u.owner, NULL, 1, NULL));
-                u.movie.s.clear_undo = uclear;
+                position.movie = &u;
+                u.movie.s.bind_edit = bind_scene_edit;
+                u.movie.s.notify_scene_undo = notify;
+                u.movie.s.invalid_undo = unknown;
+                u.pending.sound = &u.movie;
+                u.sounds.storage.buffers[0].data = (unsigned char *)&u.pending;
+                u.sounds.storage.buffers[0].capacity = sizeof(u.pending);
+                u.sounds.count = 1;
+                u.sounds.release = u.movie.s.flush_sound;
                 u.movie.fail = (removed && fault == TEMP) ||
                                    (!removed && !redo && (fault == AUTO || fault == WRITE || fault == SNAPSHOT_COPY)) ||
                                    (!removed && redo && fault == CREATE)
@@ -938,14 +969,14 @@ static int undoing(void)
                 u.movie.failures = 1;
                 u.fail_background = fault == START;
                 snapshot = new_scene(&u.movie, 2);
-                owners = bind_scene_edit(snapshot).sound.events.owners;
+                bind_scene_edit(snapshot, &edit);
                 record.operation = kind;
                 record.index = 2;
                 if (kind == MM_MOVIE_REMOVE_SCENE)
                     CHECK(mm_scene_snapshot_save(&record.saved.snapshot, snapshot, &u.movie.s.snapshot));
                 else if (kind == MM_MOVIE_INSERT_SCENE)
                     record.saved.background = tag;
-                result = mm_movie_scene_undo(&record, redo, &s);
+                result = mm_movie_scene_undo(&record, redo, &position, &runtime);
                 if (kind == MM_MOVIE_SCENE_UNDO_EMPTY)
                     CHECK(!result && u.unknown == 1 && u.movie.data.sceneCount == 3);
                 else if (removed)
@@ -974,10 +1005,11 @@ static int undoing(void)
                     if (result)
                         CHECK(u.owner.background_tag.number == tag.number);
                 }
-                CHECK(u.movie.flushed == 1 && u.movie.cleared == !result && u.notify == result);
+                CHECK(!u.sounds.count && u.movie.flushed == 1 && u.movie.cleared == !result &&
+                      u.notify == result && u.history_notices == !result);
                 if (result)
                     CHECK(u.removed == removed);
-                mm_scene_owner_dispose(&u.owner, &owners);
+                mm_scene_owner_dispose(&u.owner, &edit.sound.events.owners);
                 mm_movie_scene_undo_dispose(&record, NULL);
                 release(snapshot);
                 CHECK(clean(&u.movie));
