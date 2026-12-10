@@ -23,6 +23,20 @@ typedef struct MMVmmFileBundle
  * untouched and closes the input. */
 MMVmmResult mm_vmm_open_retained_file(const char *path, MMU32 max_entries, int required, MMVmmFileBundle *);
 
+typedef struct MMVmmPackage MMVmmPackage;
+/* The ZIP and its failed slot are borrowed for the diagnostic call. */
+typedef void (*MMVmmPackageError)(void *, MMVxpResult, MMZip *, MMU32 failed_slot);
+
+/* Validate the retained VXP range using the default package budgets. The
+ * owner keeps both the ZIP and its metadata alive until close. Failure
+ * leaves output unchanged and reports ZIP diagnostics through the callback. */
+MMVmmResult mm_vmm_package_open(const MMVmmRetainedDependency *, MMVmmPackage **,
+                               MMVmmPackageError report, void *context);
+const MMVxpPackage *mm_vmm_package_metadata(const MMVmmPackage *);
+MMVxpResult mm_vmm_package_materialize(MMVmmPackage *, const char *directory,
+                                      MMVxpMaterializeMember, void *context);
+void mm_vmm_package_close(MMVmmPackage *);
+
 /* Copy a validated input range or write a complete VMM to an unused UTF-8
  * staging path. A failed write removes its partial file. Bundle readers
  * borrow their inputs for the call. The archive array follows entry order,
@@ -40,7 +54,7 @@ typedef struct MMVmmWriteHooks
     int (*same_file)(void *, const char *source, const char *destination);
     /* Optional storyboard inspection diagnostic. The ZIP, when present,
      * is borrowed for the callback. A failed slot may have no name. */
-    void (*package_error)(void *, MMVxpResult, MMZip *, MMU32 failed_slot);
+    MMVmmPackageError package_error;
 } MMVmmWriteHooks;
 
 /* Borrow the list of native sources and open every selected range before

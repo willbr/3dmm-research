@@ -47207,3 +47207,28 @@ seek results and 54 comparison results matched suite
 and inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-portable-package-defaults`.
+
+## C89 embedded VXP workspace (10 December 2026)
+
+Studio and Marcus validate embedded dependencies through the same C89 ZIP
+owner. The owner keeps the retained source range open for Marcus's private
+extraction. The VMM tests covered extracting after the original pathname was
+replaced, a CRC failure, and a failure while reporting the second output.
+The workspace preserved an earlier package, removed the failed slot, and
+allowed a retry. A duplicate reservation preserved the successful extraction.
+
+All 44 selected SDL x64 checks and eight headless Marcus checks passed.
+The x86 native ZIP, VXP and dependency checks passed, including strict C89.
+The x86 Marcus content and VMM format tests passed. Studio's nine workflow
+checks passed and all six VMM outputs matched the preceding build byte for
+byte. Marcus's non-ASCII workspace check used the rebuilt x86 ASM helper.
+Six sound saves, 48 storyboard payloads and child links, seven seek images,
+four scene ranges and dependency order matched the preceding build. Marcus
+relaunched after rebuilding.
+
+Retail suite `20261210T103527Z-10128e2a` completed all 18 runs, including
+12 new Studio and Marcus captures. All 136 seek results and 54 comparison
+results matched suite `20261210T102714Z-e4621cfa`. The existing sampled-audio
+and timing differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-embedded-package-workspace`.

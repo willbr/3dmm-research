@@ -37,7 +37,8 @@ typedef enum MMVxpResult
     MM_VXP_OUTPUT_CREATE,
     MM_VXP_OUTPUT_EXTRACT,
     MM_VXP_OUTPUT_CLOSE,
-    MM_VXP_OUTPUT_RECORD
+    MM_VXP_OUTPUT_RECORD,
+    MM_VXP_OUTPUT_DIRECTORY
 } MMVxpResult;
 
 /* ZIP file sizes and budgets are unsigned even on 32-bit hosts. */

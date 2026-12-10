@@ -539,6 +539,7 @@ const char *mm_vxp_error(MMVxpResult status)
     case MM_VXP_OUTPUT_EXTRACT: return "Cannot extract VXP content (data, CRC or write error)";
     case MM_VXP_OUTPUT_CLOSE: return "Cannot finish VXP content file";
     case MM_VXP_OUTPUT_RECORD: return "Cannot record extracted VXP content";
+    case MM_VXP_OUTPUT_DIRECTORY: return "Portable package staging path already exists";
     }
     return "Invalid VXP package";
 }

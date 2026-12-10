@@ -380,18 +380,11 @@ std::filesystem::path PrepareWorkingMovie(WorkingFiles &work, const std::filesys
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
                                                          const Limits &limits)
 {
-    return Materialize(archive, directory, limits, {});
-}
-std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
-                                                         const Limits &limits,
-                                                         const std::function<void(const char *)> &record)
-{
     Zip zip(archive);
     const PackageContents contents(zip, limits);
     struct Output
     {
         const fs::path &directory;
-        const std::function<void(const char *)> &record;
         std::map<std::string, fs::path> result;
         std::exception_ptr error;
         static int Report(void *context, const MMVxpMember *member, const char *filename)
@@ -400,19 +393,32 @@ std::map<std::string, std::filesystem::path> Materialize(const Range &archive, c
             try
             {
                 out.result.emplace(member->name, out.directory / filename);
-                if (out.record)
-                    out.record(filename);
                 return 1;
             }
             catch (...) { out.error = std::current_exception(); return 0; }
         }
-    } out{directory, record, {}, {}};
+    } out{directory, {}, {}};
     const auto path = fs::absolute(directory.empty() ? fs::path(".") : directory).u8string();
     const auto status = mm_vxp_zip_materialize(zip.zip, &contents.value, path.c_str(), Output::Report, &out);
     if (out.error)
         std::rethrow_exception(out.error);
     Require(status == MM_VXP_OK, mm_vxp_error(status));
     return std::move(out.result);
+}
+
+RetainedPackage ReadRetainedPackage(const MMVmmRetainedDependency &dependency)
+{
+    std::exception_ptr error;
+    const auto diagnose = [](void *context, MMVxpResult status, MMZip *zip, MMU32 failed) noexcept {
+        try { throw std::runtime_error(PackageDiagnostic(status, zip, failed)); }
+        catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); }
+    };
+    MMVmmPackage *package = nullptr;
+    const auto status = mm_vmm_package_open(&dependency, &package, diagnose, &error);
+    if (error) std::rethrow_exception(error);
+    if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    Require(status == MM_VMM_OK, mm_vmm_error(status));
+    return {package, mm_vmm_package_close};
 }
 
 void WriteBundle(const Range &movie, const std::vector<Dependency> &dependencies, const std::filesystem::path &output)

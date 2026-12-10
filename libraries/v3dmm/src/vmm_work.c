@@ -1,7 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/vmm_work.h"
 #include "mm/vmm_file.h"
-#include "mm/movie_publish.h"
 #include "mm/native_files.h"
 #include "mm/native_stage.h"
 #include <stdio.h>
@@ -18,7 +17,7 @@ struct MMVmmWork
 {
     WorkPath *last;
     MMNativeStage *root;
-    const char *package, *movie;
+    const char *movie;
 };
 
 static WorkPath *new_path(const char *parent, const char *leaf, int directory)
@@ -49,28 +48,6 @@ static const char *remember(MMVmmWork *work, WorkPath *entry)
     return (const char *)(entry + 1);
 }
 
-static MMMovieStageResult reserve_directory(MMVmmWork *work, const char *parent, const char *leaf,
-                                            const char **path, MMVmmResult *status)
-{
-    WorkPath *entry = new_path(parent, leaf, 1);
-    int result;
-    if (!entry)
-    {
-        *status = MM_VMM_NO_MEMORY;
-        return MM_MOVIE_STAGE_ERROR;
-    }
-    result = mm_native_directory_create_exclusive_utf8((const char *)(entry + 1));
-    if (result != MM_NATIVE_DIRECTORY_CREATED)
-    {
-        free(entry);
-        *status = MM_VMM_CREATE_FAILED;
-        return result == MM_NATIVE_DIRECTORY_EXISTS ? MM_MOVIE_STAGE_COLLISION : MM_MOVIE_STAGE_ERROR;
-    }
-    *path = remember(work, entry);
-    *status = MM_VMM_OK;
-    return MM_MOVIE_STAGE_OK;
-}
-
 MMVmmWork *mm_vmm_work_create(const char *parent, const char *prefix, MMVmmResult *status)
 {
     int result;
@@ -93,22 +70,26 @@ const char *mm_vmm_work_directory(const MMVmmWork *work)
     return mm_native_stage_directory(work->root);
 }
 
+static void release_paths(MMVmmWork *work, const WorkPath *stop, int delete_files)
+{
+    while (work->last != stop)
+    {
+        WorkPath *entry = work->last;
+        const char *path = (const char *)(entry + 1);
+        work->last = entry->previous;
+        if (entry->directory)
+            mm_native_directory_remove_utf8(path);
+        else if (delete_files)
+            mm_native_path_delete_utf8(path);
+        free(entry);
+    }
+}
+
 void mm_vmm_work_close(MMVmmWork *work)
 {
     if (work)
     {
-        WorkPath *entry = work->last;
-        while (entry)
-        {
-            WorkPath *previous = entry->previous;
-            const char *path = (const char *)(entry + 1);
-            if (entry->directory)
-                mm_native_directory_remove_utf8(path);
-            else
-                mm_native_path_delete_utf8(path);
-            free(entry);
-            entry = previous;
-        }
+        release_paths(work, NULL, 1);
         mm_native_stage_close(work->root);
         free(work);
     }
@@ -181,23 +162,51 @@ MMVmmResult mm_vmm_work_prepare_movie(MMVmmWork **output, const char *parent, co
     return status;
 }
 
-const char *mm_vmm_work_package(MMVmmWork *work, MMU32 index, MMVmmResult *status)
+typedef struct WorkPackage
 {
-    char leaf[32];
-    sprintf(leaf, "package-%lu", (unsigned long)index);
-    work->package = NULL;
-    reserve_directory(work, mm_native_stage_directory(work->root), leaf, &work->package, status);
-    return work->package;
+    MMVmmWork *work;
+    const char *directory;
+    MMVmmWorkMember report;
+    void *context;
+    int allocation_failed;
+} WorkPackage;
+
+static int record_member(void *context, const MMVxpMember *member, const char *leaf)
+{
+    WorkPackage *output = context;
+    WorkPath *entry = new_path(output->directory, leaf, 0);
+    if (!entry)
+    {
+        output->allocation_failed = 1;
+        return 0;
+    }
+    remember(output->work, entry);
+    return !output->report || output->report(output->context, member, (const char *)(entry + 1));
 }
 
-int mm_vmm_work_record_member(MMVmmWork *work, const char *leaf)
+MMVxpResult mm_vmm_work_stage_package(MMVmmWork *work, MMU32 slot, MMVmmPackage *package,
+                                      MMVmmWorkMember report, void *context)
 {
-    WorkPath *entry;
-    if (!work->package || !flat_leaf(leaf))
-        return 0;
-    entry = new_path(work->package, leaf, 0);
-    if (!entry)
-        return 0;
-    remember(work, entry);
-    return 1;
+    const WorkPath *before = work->last;
+    WorkPackage output = {0};
+    MMVxpResult result;
+    WorkPath *directory;
+    char leaf[32];
+    sprintf(leaf, "package-%lu", (unsigned long)slot);
+    directory = new_path(mm_vmm_work_directory(work), leaf, 1);
+    if (!directory)
+        return MM_VXP_MEMORY;
+    if (mm_native_directory_create_exclusive_utf8((const char *)(directory + 1)) != MM_NATIVE_DIRECTORY_CREATED)
+    {
+        free(directory);
+        return MM_VXP_OUTPUT_DIRECTORY;
+    }
+    output.work = work;
+    output.directory = remember(work, directory);
+    output.report = report;
+    output.context = context;
+    result = mm_vmm_package_materialize(package, output.directory, record_member, &output);
+    if (result != MM_VXP_OK)
+        release_paths(work, before, 0); /* The extractor already removed its outputs. */
+    return output.allocation_failed ? MM_VXP_MEMORY : result;
 }

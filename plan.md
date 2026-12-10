@@ -5712,8 +5712,15 @@ order. If an archive cannot be retained or the VFS mount fails, it releases
 the new archives and restores the movie's existing dependency list. The
 installed catalogue and archive extraction still use host callbacks.
 
-Next, move the extraction of private packages embedded in a VMM into the
-shared C89 movie workspace, using the retained package ranges from admission.
+The retained VMM package reader now validates an embedded VXP once for
+dependency matching and keeps the same ZIP open for private extraction.
+The C89 movie workspace owns the extracted files by authored slot and
+rolls back a partial package while keeping previously staged content.
+Studio uses the same native reader for dependency matching and persists new
+installations through its pack store.
+
+Next, feed portable mount rows from the C89 selection into the VFS so the
+hosts can drop their temporary file lists and keep only file validation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

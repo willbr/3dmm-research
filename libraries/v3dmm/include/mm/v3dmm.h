@@ -79,6 +79,8 @@ Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits = {});
 std::optional<Bundle> ProbeBundle(const std::filesystem::path &path, const Limits &limits = {});
 std::optional<Bundle> OpenBundle(const std::filesystem::path &path, bool required, const Limits &limits = {});
 Package ReadPackage(const Range &archive, const Limits &limits = {});
+using RetainedPackage = std::unique_ptr<MMVmmPackage, void (*)(MMVmmPackage *)>;
+RetainedPackage ReadRetainedPackage(const MMVmmRetainedDependency &);
 void Copy(const Range &range, const std::filesystem::path &output);
 using WorkingFiles = std::unique_ptr<MMVmmWork, decltype(&mm_vmm_work_close)>;
 WorkingFiles CreateWorkingFiles(const std::filesystem::path &parent, const char *prefix);
@@ -89,10 +91,6 @@ std::filesystem::path PrepareWorkingMovie(WorkingFiles &, const std::filesystem:
 // Returns original ZIP member names mapped to materialized paths.
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
                                                          const Limits &limits = {});
-// Report each closed output by its flat filename before publishing it.
-std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,
-                                                         const Limits &limits,
-                                                         const std::function<void(const char *filename)> &record);
 // Writes a complete candidate at an unused path. Publication is the caller's job.
 void WriteBundle(const Range &movie, const std::vector<Dependency> &dependencies, const std::filesystem::path &output);
 void WriteBundle(const Range &movie, const MMVmmDependencyList &dependencies, const std::filesystem::path &output);

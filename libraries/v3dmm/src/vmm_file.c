@@ -139,39 +139,78 @@ static MMVmmResult open_archive(const MMVmmRetainedDependency *row, MMVmmSourceR
     return result == MM_VMM_OPEN_FAILED ? MM_VMM_INVALID_RANGE : result;
 }
 
-static int inspect_storyboard(void *context, size_t slot, int *storyboard)
+struct MMVmmPackage
+{
+    MMVmmSourceRange range;
+    MMZip *zip;
+    MMVxpPackage metadata;
+};
+
+MMVmmResult mm_vmm_package_open(const MMVmmRetainedDependency *row, MMVmmPackage **out,
+                               MMVmmPackageError report, void *context)
 {
     static const MMVxpLimits limits = {MM_VXP_DEFAULT_MEMBERS, {MM_VXP_DEFAULT_MEMBER_BYTES, 0},
                                       {0, MM_VXP_DEFAULT_EXPANDED_HIGH}};
+    MMVmmPackage *package = calloc(1, sizeof(*package));
+    MMU32 failed = (MMU32)-1;
+    MMVmmResult result;
+    if (!package)
+        return MM_VMM_NO_MEMORY;
+    result = open_archive(row, &package->range);
+    if (result == MM_VMM_OK)
+    {
+        const MMZipResult zip_status = mm_zip_open_range(&package->range.bytes, &package->zip);
+        const MMVxpResult status = zip_status == MM_ZIP_OK
+            ? mm_vxp_zip_package(package->zip, &limits, &package->metadata, &failed)
+            : zip_status == MM_ZIP_MEMORY ? MM_VXP_MEMORY : MM_VXP_ZIP_OPEN;
+        if (status == MM_VXP_OK)
+        {
+            *out = package;
+            return MM_VMM_OK;
+        }
+        if (report)
+            report(context, status, package->zip, failed);
+        result = MM_VMM_READ_FAILED;
+    }
+    mm_vmm_package_close(package);
+    return result;
+}
+
+const MMVxpPackage *mm_vmm_package_metadata(const MMVmmPackage *package)
+{
+    return &package->metadata;
+}
+
+MMVxpResult mm_vmm_package_materialize(MMVmmPackage *package, const char *directory,
+                                      MMVxpMaterializeMember report, void *context)
+{
+    return mm_vxp_zip_materialize(package->zip, &package->metadata, directory, report, context);
+}
+
+void mm_vmm_package_close(MMVmmPackage *package)
+{
+    if (package)
+    {
+        mm_vxp_dispose(&package->metadata);
+        mm_zip_close(package->zip);
+        mm_vmm_source_range_close(&package->range);
+        free(package);
+    }
+}
+
+static int inspect_storyboard(void *context, size_t slot, int *storyboard)
+{
     RetainedInspection *inspection = context;
     const MMVmmWriteHooks *hooks = inspection->hooks;
     const MMVmmRetainedDependency *row = mm_vmm_dependency_list_at(inspection->dependencies, slot);
-    MMVmmSourceRange range;
-    MMVxpPackage package = {0};
-    MMZip *zip = NULL;
-    MMU32 failed = (MMU32)-1;
-    MMZipResult zip_status;
-    MMVxpResult package_status;
-    inspection->result = open_archive(row, &range);
+    MMVmmPackage *package;
+    inspection->result = mm_vmm_package_open(row, &package, hooks ? hooks->package_error : NULL,
+                                            hooks ? hooks->context : NULL);
     if (inspection->result != MM_VMM_OK)
         return 0;
-    zip_status = mm_zip_open_range(&range.bytes, &zip);
-    if (zip_status == MM_ZIP_OK)
-        package_status = mm_vxp_zip_package(zip, &limits, &package, &failed);
-    else
-        package_status = zip_status == MM_ZIP_MEMORY ? MM_VXP_MEMORY : MM_VXP_ZIP_OPEN;
-    if (package_status == MM_VXP_OK)
-        *storyboard = mm_vxp_is_storyboard_package(&package);
-    else
-    {
-        inspection->result = MM_VMM_READ_FAILED;
-        if (hooks && hooks->package_error)
-            hooks->package_error(hooks->context, package_status, zip, failed);
-    }
-    mm_vxp_dispose(&package);
-    mm_zip_close(zip);
-    mm_vmm_source_range_close(&range);
-    return inspection->result == MM_VMM_OK;
+    *storyboard = mm_vxp_is_storyboard_package(mm_vmm_package_metadata(package));
+    mm_vmm_package_close(package);
+    return 1;
 }
 
 static int same_destination(const char *source, const char *destination, const MMVmmWriteHooks *hooks)

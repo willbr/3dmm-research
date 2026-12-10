@@ -1,6 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
-#include "mm/vmm_dependencies.h"
+#include "mm/vmm_file.h"
 #include <exception>
 #include <stdexcept>
 
@@ -16,14 +16,39 @@ void RetainPackageArchive(const MMMoviePackageEntry &entry, MMVmmDependencyList 
     V::AppendDependency(dependencies, entry.name, V::WholeFile(package.archive));
 }
 
+Installation PrivateInstallation(MMVmmWork &workspace, MMU32 slot, MMVmmPackage &package,
+                                 const MMVmmRetainedDependency &row)
+{
+    const auto &metadata = *mm_vmm_package_metadata(&package);
+    Installation result;
+    result.name = metadata.name;
+    result.author = metadata.author;
+    result.archive = std::filesystem::u8path(mm_vmm_source_path(static_cast<MMVmmSource *>(row.archive)));
+    struct Members
+    {
+        Installation &package;
+        std::exception_ptr error;
+    } members{result, {}};
+    const auto report = [](void *context, const MMVxpMember *member, const char *path) noexcept -> int {
+        auto &out = *static_cast<Members *>(context);
+        try { out.package.members.emplace(member->name, std::filesystem::u8path(path)); return 1; }
+        catch (...) { out.error = std::current_exception(); return 0; }
+    };
+    const auto status = mm_vmm_work_stage_package(&workspace, slot, &package, report, &members);
+    if (members.error) std::rethrow_exception(members.error);
+    if (status == MM_VXP_MEMORY) throw std::bad_alloc();
+    if (status != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(status));
+    return result;
+}
+
 struct MoviePackageProvider
 {
     const MMVmmDependencyList &dependencies;
     const std::function<bool(const char *)> &libraryAvailable;
     const std::function<Store *()> &openCatalog;
-    const PrivatePackage &materialize;
+    MMVmmWork *privateWorkspace;
     Store *catalog = nullptr;
-    V::Package metadata;
+    V::RetainedPackage embedded;
     std::unique_ptr<Installation> pending;
     MoviePackages result;
     std::exception_ptr error;
@@ -58,7 +83,7 @@ struct MoviePackageProvider
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
             self.catalog = self.openCatalog();
-            if (!self.catalog && !self.materialize) throw std::runtime_error("Cannot open the VXP catalog");
+            if (!self.catalog && !self.privateWorkspace) throw std::runtime_error("Cannot open the VXP catalog");
             return 1;
         });
     }
@@ -74,8 +99,9 @@ struct MoviePackageProvider
     {
         auto &self = *static_cast<MoviePackageProvider *>(context);
         return self.Call([&] {
-            self.metadata = V::ReadPackage(V::DependencyArchive(self.Row(i)));
-            *identity = {self.metadata.name.c_str(), self.metadata.shortName.c_str()};
+            self.embedded = V::ReadRetainedPackage(self.Row(i));
+            const auto &metadata = *mm_vmm_package_metadata(self.embedded.get());
+            *identity = {metadata.name, metadata.short_name};
             return 1;
         });
     }
@@ -85,12 +111,11 @@ struct MoviePackageProvider
         return self.Call([&] {
             if (slot != MM_VMM_NO_CATALOG_ENTRY)
                 self.pending = std::make_unique<Installation>(self.catalog->Resolve(self.catalog->Entries()[slot].hash));
+            else if (self.privateWorkspace)
+                self.pending = std::make_unique<Installation>(PrivateInstallation(*self.privateWorkspace,
+                    static_cast<MMU32>(i), *self.embedded, self.Row(i)));
             else
-            {
-                const auto archive = V::DependencyArchive(self.Row(i));
-                self.pending = std::make_unique<Installation>(self.materialize ? self.materialize(archive, i, self.metadata)
-                                                                                : self.catalog->Install(archive));
-            }
+                self.pending = std::make_unique<Installation>(self.catalog->Install(V::DependencyArchive(self.Row(i))));
             *name = self.pending->name.c_str();
             return 1;
         });
@@ -195,15 +220,16 @@ V::DependencyList ActiveMovieDependencies(const std::vector<std::string> &librar
 
 MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
                                   const std::function<bool(const char *)> &libraryAvailable,
-                                  const std::function<Store *()> &openCatalog, const PrivatePackage &materialize)
+                                  const std::function<Store *()> &openCatalog, MMVmmWork *privateWorkspace)
 {
-    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, materialize, nullptr, {}, {}, {}, {}};
+    MoviePackageProvider provider{dependencies, libraryAvailable, openCatalog, privateWorkspace,
+                                  nullptr, {nullptr, mm_vmm_package_close}, {}, {}, {}};
     provider.result.portable.reset(mm_movie_package_selection_create(ReleaseMovieInstallation));
     if (!provider.result.portable) throw std::bad_alloc();
     const MMVmmDependencyServices services = {&provider, MoviePackageProvider::Library, MoviePackageProvider::External,
         MoviePackageProvider::Open, MoviePackageProvider::Installed, MoviePackageProvider::Embedded,
         MoviePackageProvider::Select, MoviePackageProvider::KeptName, MoviePackageProvider::Keep};
-    const auto mode = materialize ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
+    const auto mode = privateWorkspace ? MM_VMM_PRIVATE_CONTENT : MM_VMM_WRITABLE_CATALOG;
     std::size_t failed;
     const auto status = mm_vmm_resolve_dependencies(&dependencies, mode, &services, &failed);
     if (provider.error) std::rethrow_exception(provider.error);
@@ -211,7 +237,7 @@ MoviePackages ResolveMoviePackages(const MMVmmDependencyList &dependencies,
     {
         const auto &row = provider.Row(failed);
         const std::string name(row.name, row.name_length);
-        if (materialize) throw std::runtime_error("This VMM requires an unavailable or disabled library: " + name);
+        if (privateWorkspace) throw std::runtime_error("This VMM requires an unavailable or disabled library: " + name);
         throw std::runtime_error("This VMM needs an external expansion that is not installed or enabled: " +
                                  name + ". Use Options > Expansions.");
     }

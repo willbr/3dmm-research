@@ -13,7 +13,6 @@
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-namespace V = MM::V3dmm;
 namespace C = MM::Content;
 namespace
 {
@@ -102,22 +101,6 @@ struct MarcusContent::Impl
             packages = std::make_unique<StudioV3dmm::Store>(root / "v3dmm");
         catalogRead = true;
     }
-    static StudioV3dmm::Installation Materialize(MMVmmWork *stage, const V::Range &archive, std::size_t index,
-                                                const V::Package &metadata)
-    {
-        MMVmmResult status;
-        const char *directory = mm_vmm_work_package(stage, static_cast<MMU32>(index), &status);
-        if (status == MM_VMM_NO_MEMORY)
-            throw std::bad_alloc();
-        if (!directory)
-            throw std::runtime_error("Portable package staging path already exists");
-        auto members = V::Materialize(archive, fs::u8path(directory), {}, [stage](const char *filename) {
-            if (!mm_vmm_work_record_member(stage, filename))
-                throw std::bad_alloc();
-        });
-        return {metadata.name, metadata.author,         {},
-                true,          archive.file, std::move(members)};
-    }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
     : MarcusContent(MarcusFileFromPath(fs::u8path(input)).get(), baseDirectory)
@@ -165,10 +148,7 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
             {
                 const auto resolved = StudioV3dmm::ResolveMoviePackages(*dependencies,
                     [&](const char *name) { return state.files.Mounted(C::SourceKey(name)); },
-                    [&] { state.content.Catalog(); return state.content.packages.get(); },
-                    [&](const V::Range &archive, std::size_t index, const V::Package &metadata) {
-                        return Impl::Materialize(work, archive, index, metadata);
-                    });
+                    [&] { state.content.Catalog(); return state.content.packages.get(); }, work);
                 StudioV3dmm::MountMoviePackages(state.files, *resolved.portable);
                 return 1;
             }

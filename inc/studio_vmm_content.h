@@ -21,14 +21,12 @@ void ReleaseMovieInstallation(void *);
 MM::V3dmm::DependencyList ActiveMovieDependencies(const std::vector<std::string> &libraries,
                                                  const MMMoviePackageSelection &portable);
 
-// A private materializer leaves the installed catalog unchanged. The catalog
+// A private workspace leaves the installed catalog unchanged. The catalog
 // provider is called lazily when the movie has an embedded dependency.
-using PrivatePackage = std::function<Installation(const MM::V3dmm::Range &, std::size_t,
-                                                  const MM::V3dmm::Package &)>;
 MoviePackages ResolveMoviePackages(const MMVmmDependencyList &,
                                   const std::function<bool(const char *)> &libraryAvailable,
                                   const std::function<Store *()> &openCatalog,
-                                  const PrivatePackage &materialize = {});
+                                  MMVmmWork *privateWorkspace = nullptr);
 
 MovieSelection DefaultMoviePackages(Store *);
 void MountMovieDefaults(MM::Content::Vfs &, const MMMoviePackageSelection &, MMVmmDependencyList &);

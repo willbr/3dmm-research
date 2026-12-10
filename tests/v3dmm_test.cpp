@@ -183,13 +183,42 @@ void FailedBundleOutputTests(const fs::path &root)
     Write(fs::u8path(stagedArchive), "export artifact");
     Check(!mm_vmm_work_reserve_file(second.get(), "backgrounds.vxp", &status) && status == MM_VMM_CREATE_FAILED);
     Check(!mm_vmm_work_reserve_file(second.get(), "../backgrounds.vxp", &status) && status == MM_VMM_CREATE_FAILED);
-    const auto *packagePath = mm_vmm_work_package(second.get(), 29, &status);
-    Check(packagePath && status == MM_VMM_OK && !mm_vmm_work_record_member(second.get(), "../neighbor.3cn"));
-    const auto member = fs::u8path(packagePath) / "owned.3cn";
-    Write(member, "member");
-    Check(mm_vmm_work_record_member(second.get(), "owned.3cn"));
     second.reset();
     Check(!fs::exists(movie.parent_path()) && Read(occupied) == "unowned movie");
+}
+
+void PrivateWorkspaceTest(const fs::path &root, MMVmmPackage &package, const std::string &movieBytes)
+{
+    const auto parent = root / fs::u8path(u8"private-package-\u03a9");
+    fs::create_directory(parent);
+    auto work = V::CreateWorkingFiles(parent, "package-test-");
+    const auto directory = fs::u8path(mm_vmm_work_directory(work.get()));
+    const auto staged = directory / "package-29";
+    struct Reported
+    {
+        std::map<std::string, fs::path> paths;
+        bool rejectSecond = true;
+    } reported;
+    const auto collect = [](void *p, const MMVxpMember *member, const char *path) noexcept -> int {
+        auto &out = *static_cast<Reported *>(p);
+        try { out.paths.emplace(member->name, fs::u8path(path)); }
+        catch (...) { return 0; }
+        return !out.rejectSecond || out.paths.size() != 2;
+    };
+    const auto earlier = directory / "package-3";
+    Check(mm_vmm_work_stage_package(work.get(), 3, &package, nullptr, nullptr) == MM_VXP_OK);
+    Check(mm_vmm_work_stage_package(work.get(), 29, &package, collect, &reported) == MM_VXP_OUTPUT_RECORD &&
+          reported.paths.size() == 2 && !fs::exists(staged) && fs::exists(earlier));
+    reported.paths.clear();
+    reported.rejectSecond = false;
+    Check(mm_vmm_work_stage_package(work.get(), 29, &package, collect, &reported) == MM_VXP_OK &&
+          reported.paths.size() == 2);
+    const auto content = reported.paths.at("fixture.3cn"), thumbnails = reported.paths.at("fixture.3th");
+    Check(content.parent_path() == staged && Read(content) == movieBytes && fs::exists(thumbnails));
+    Check(mm_vmm_work_stage_package(work.get(), 29, &package, nullptr, nullptr) == MM_VXP_OUTPUT_DIRECTORY &&
+          Read(content) == movieBytes && fs::exists(thumbnails));
+    work.reset();
+    Check(fs::is_empty(parent));
 }
 
 void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
@@ -541,6 +570,7 @@ void Tests(const fs::path &root)
     Check(nativeRow && mm_vmm_source_open_range(static_cast<MMVmmSource *>(nativeRow->archive),
                                                nativeRow->archive_offset, nativeRow->archive_length,
                                                &nativeArchive) == MM_VMM_OK);
+    auto retainedPackage = V::ReadRetainedPackage(*nativeRow);
     mm_vmm_dependency_list_close(native.ranges.dependencies);
     const auto renamed = root / "renamed-bundle";
     fs::rename(root / "bundled.3mm", renamed);
@@ -549,6 +579,7 @@ void Tests(const fs::path &root)
     Check(V::ReadPackage(detected->DependencyAt(1).archive).name == package.name);
     V::Copy(detected->movie, root / "retained-inner.3mm");
     const auto movieBytes = Read(root / "fixture.3mm"), vxpBytes = Read(root / "fixture.vxp");
+    PrivateWorkspaceTest(root, *retainedPackage, movieBytes);
     Check(Read(root / "retained-inner.3mm") == movieBytes);
     const auto nativeMovieReader = mm_vmm_source_range_reader(&nativeMovie);
     const auto nativeArchiveReader = mm_vmm_source_range_reader(&nativeArchive);
@@ -614,6 +645,15 @@ void Tests(const fs::path &root)
     Write(root / "crc.vxp", damaged);
     fs::create_directory(root / "crc-extract");
     Reject([&] { V::Materialize(V::WholeFile(root / "crc.vxp"), root / "crc-extract"); });
+    Check(fs::is_empty(root / "crc-extract"));
+    {
+        auto damagedDependencies = V::CreateDependencies();
+        V::AppendDependency(*damagedDependencies, package.name, V::WholeFile(root / "crc.vxp"));
+        auto damagedPackage = V::ReadRetainedPackage(*mm_vmm_dependency_list_at(damagedDependencies.get(), 0));
+        auto work = V::CreateWorkingFiles(root / "crc-extract", "package-test-");
+        Check(mm_vmm_work_stage_package(work.get(), 0, damagedPackage.get(), nullptr, nullptr) == MM_VXP_OUTPUT_EXTRACT &&
+              fs::is_empty(fs::u8path(mm_vmm_work_directory(work.get()))));
+    }
     Check(fs::is_empty(root / "crc-extract"));
     StudioV3dmm::Store crcStore(root / "crc-store");
     Reject([&] { crcStore.Install(V::WholeFile(root / "crc.vxp")); });

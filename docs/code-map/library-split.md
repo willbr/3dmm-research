@@ -3503,7 +3503,14 @@ It resolves enabled defaults in catalogue order and keeps authored rows in
 the order declared by the VMM. The default mount transaction retains archive
 handles, stages the dependency list and rolls back its additions if retention
 or mounting fails. The Studio pack store provides the catalogue snapshot and
-the host callbacks for reading and extracting archives.
+installed archive paths.
+
+The native VMM file library keeps a validated ZIP open over each embedded
+dependency's retained source range while the resolver matches its name and
+short name. For private packages, its workspace reserves the authored slot,
+tracks the extracted members and releases them with the movie's file lease.
+Failed extraction or reporting removes that slot's files and lets the slot
+be retried. Studio's writable catalogue still persists installed packages.
 
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
