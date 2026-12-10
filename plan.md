@@ -6217,9 +6217,15 @@ Failure cleanup removes the attempted files and the private directory.
 Studio and Marcus supply the native file services and use the existing
 verification before generation publication.
 
-Next, move managed expansion preference parsing, generation validation
-and settings JSON writing into C89. Preserve the stock defaults, exact
-stored fields and existing settings size limit.
+Managed expansion preferences now read and write compact JSON in C89.
+The codec supplies stock keys and defaults, applies the settings size
+limit, and retains the legacy source-ID conversions. The store uses the
+same C89 generation format for settings, pending paths and installed
+paths. The host supplies entropy, settings I/O and error reporting.
+
+Next, move managed pack edit commit and startup removal sequencing into
+C89. Preserve the publication, preference save and stage retirement
+order and the existing retry behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

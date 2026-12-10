@@ -3,38 +3,29 @@
 #include "pack_archive.h"
 #include "pack_hash.h"
 #include "mm/managed_pack.h"
+#include "mm/managed_preferences.h"
 #include "mm/nick_sources.h"
 #include "mm/stock_content.h"
-#include <nlohmann/json.hpp>
 #include <algorithm>
-#include <cstdint>
 #include <exception>
 #include <fstream>
-#include <iomanip>
 #include <memory>
 #include <random>
-#include <sstream>
 #include <stdexcept>
 namespace StudioPacks
 {
 namespace
 {
 namespace fs = std::filesystem;
-using Json = nlohmann::json;
-bool Generation(const std::string &value)
-{
-    return value.size() == 34 && value.substr(0, 2) == "g-" && std::all_of(value.begin() + 2, value.end(), [](char c) {
-               return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-           });
-}
 std::string NewGeneration()
 {
     std::random_device random;
-    std::ostringstream text;
-    text << "g-" << std::hex << std::setfill('0');
-    for (unsigned i = 0; i < 4; ++i)
-        text << std::setw(8) << std::uint32_t(random());
-    return text.str();
+    MMU32 words[4];
+    for (auto &word : words)
+        word = static_cast<MMU32>(random());
+    char text[MM_MANAGED_GENERATION_BYTES];
+    mm_managed_generation_format(words, text);
+    return text;
 }
 const Definition &Def(Id id)
 {
@@ -42,7 +33,7 @@ const Definition &Def(Id id)
 }
 fs::path Checked(const fs::path &root, const std::string &folder, const std::string &generation)
 {
-    if (!Generation(generation))
+    if (!mm_managed_generation_valid(generation.data(), generation.size()))
         throw std::runtime_error("Invalid managed pack generation");
     auto parent = root / folder;
     auto path = parent / generation;
@@ -324,31 +315,86 @@ std::vector<std::string> NickOutputFiles()
         files.emplace_back(mm_nick_output_name(index));
     return files;
 }
+void CheckPreferences(MMManagedPreferenceResult result, const char *detail = nullptr)
+{
+    switch (result)
+    {
+    case MM_MANAGED_PREF_OK:
+        return;
+    case MM_MANAGED_PREF_MEMORY:
+        throw std::bad_alloc();
+    case MM_MANAGED_PREF_LIMIT:
+        throw std::runtime_error("Expansion settings are too large");
+    case MM_MANAGED_PREF_INVALID:
+        throw std::runtime_error("Invalid expansion settings");
+    case MM_MANAGED_PREF_ROW:
+        throw std::runtime_error("Invalid managed pack settings");
+    case MM_MANAGED_PREF_MISSING_KEY:
+        throw std::runtime_error(std::string("[json.exception.out_of_range.403] key '") + detail + "' not found");
+    case MM_MANAGED_PREF_EXPECTED_OBJECT:
+        throw std::runtime_error(std::string("[json.exception.type_error.304] cannot use at() with ") + detail);
+    case MM_MANAGED_PREF_EXPECTED_STRING:
+    case MM_MANAGED_PREF_EXPECTED_BOOLEAN:
+    case MM_MANAGED_PREF_EXPECTED_NUMBER:
+    {
+        const auto expected = result == MM_MANAGED_PREF_EXPECTED_STRING ? "string"
+                              : result == MM_MANAGED_PREF_EXPECTED_BOOLEAN ? "boolean"
+                                                                           : "number";
+        throw std::runtime_error(std::string("[json.exception.type_error.302] type must be ") + expected + ", but is " +
+                                 detail);
+    }
+    case MM_MANAGED_PREF_INVALID_TEXT:
+        throw std::runtime_error("Invalid UTF-8 in expansion generation");
+    case MM_MANAGED_PREF_WRITE_FAILED:
+        throw std::runtime_error("Cannot write expansion settings");
+    }
+}
+
+struct PreferenceOutput
+{
+    std::string text;
+    std::exception_ptr failure;
+
+    static int Write(void *context, const char *text, std::size_t size)
+    {
+        auto &buffer = *static_cast<PreferenceOutput *>(context);
+        try
+        {
+            buffer.text.assign(text, size);
+            return 1;
+        }
+        catch (...)
+        {
+            buffer.failure = std::current_exception();
+            return 0;
+        }
+    }
+};
 } // namespace
 const std::array<Definition, 3> &Definitions()
 {
     static const std::array<Definition, 3> definitions = {
         {{Id::Nickelodeon,
-          "nickelodeon",
+          mm_managed_pack_key(MM_STOCK_NICK),
           "Nickelodeon",
           "N3DMM EXPANSION",
           "N3DMMExp",
-          3,
+          mm_managed_pack_default_source(MM_STOCK_NICK),
           NickOutputFiles()},
          {Id::Doraemon,
-          "doraemon",
+          mm_managed_pack_key(MM_STOCK_DORAEMON),
           "Doraemon",
           "Doraemon Character Kit",
           "DORAEMON",
-          4,
+          mm_managed_pack_default_source(MM_STOCK_DORAEMON),
           {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN", "DORAPROP.3TH", "DORASNDS.3CN",
            "DORASNDS.3TH", "DORATMPL.3CN"}},
          {Id::Frankie,
-          "frankie",
+          mm_managed_pack_key(MM_STOCK_FRANKIE),
           "Frankie's Expansion",
           "Expansions",
           "EXPANSIONS",
-          5,
+          mm_managed_pack_default_source(MM_STOCK_FRANKIE),
           {"3DFONTPACK1.3CN", "3DFONTPACK1.3TH", "MTRLPACK1-2.3CN", "MTRLPACK1.3CN", "MTRLPACK1.3TH",
            "MTRLPACK1old.3CN", "SCENEPACK1.3CN", "SCENEPACK1.3TH", "SOLIDMTRLPACK.3CN", "SOLIDMTRLPACK.3TH",
            "SOUNDPACK1.3CN", "SOUNDPACK1.3TH", "TMPLPACK1.3CN", "TMPLPACK1actors.3TH", "WACKYDINGS.3CN",
@@ -363,37 +409,29 @@ int Identify(const std::string &sourceName)
 }
 std::string Serialize(const Preferences &preferences)
 {
-    Json json = Json::object();
-    for (std::size_t i = 0; i < 3; ++i)
-        json[Definitions()[i].key] = {{"generation", preferences[i].generation},
-                                      {"enabled", preferences[i].enabled},
-                                      {"remove", preferences[i].remove},
-                                      {"source", preferences[i].sourceId}};
-    return json.dump();
+    static_assert(std::tuple_size<Preferences>::value == MM_STOCK_EXPANSION_COUNT);
+    MMManagedPreferenceView values[MM_STOCK_EXPANSION_COUNT];
+    for (std::size_t i = 0; i < preferences.size(); ++i)
+    {
+        const auto &row = preferences[i];
+        values[i] = {row.generation.data(), row.generation.size(), row.enabled, row.remove, row.sourceId};
+    }
+    PreferenceOutput buffer;
+    const auto result = mm_managed_preferences_write(values, PreferenceOutput::Write, &buffer);
+    if (buffer.failure)
+        std::rethrow_exception(buffer.failure);
+    CheckPreferences(result);
+    return std::move(buffer.text);
 }
 Preferences Parse(const std::string &text)
 {
+    MMManagedPreference values[MM_STOCK_EXPANSION_COUNT];
+    const char *detail = nullptr;
+    const auto decoded = mm_managed_preferences_read(text.data(), text.size(), values, &detail);
+    CheckPreferences(decoded, detail);
     Preferences result;
-    for (std::size_t i = 0; i < 3; ++i)
-        result[i].sourceId = Definitions()[i].sourceId;
-    if (text.empty())
-        return result;
-    if (text.size() > 16384)
-        throw std::runtime_error("Expansion settings are too large");
-    auto json = Json::parse(text);
-    if (!json.is_object())
-        throw std::runtime_error("Invalid expansion settings");
-    for (std::size_t i = 0; i < 3; ++i)
-        if (json.contains(Definitions()[i].key))
-        {
-            const auto &row = json.at(Definitions()[i].key);
-            result[i].generation = row.at("generation").get<std::string>();
-            result[i].enabled = row.at("enabled").get<bool>();
-            result[i].remove = row.at("remove").get<bool>();
-            result[i].sourceId = row.at("source").get<int>();
-            if ((!result[i].generation.empty() && !Generation(result[i].generation)) || result[i].sourceId <= 0)
-                throw std::runtime_error("Invalid managed pack settings");
-        }
+    for (std::size_t i = 0; i < result.size(); ++i)
+        result[i] = {values[i].generation, values[i].enabled != 0, values[i].remove != 0, values[i].source_id};
     return result;
 }
 Store::Store(fs::path directory) : root(fs::absolute(directory).lexically_normal())

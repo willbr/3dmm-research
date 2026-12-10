@@ -24,21 +24,6 @@ typedef struct JsonObject
     int length;
 } JsonObject;
 
-static const char *display_type(const char *type)
-{
-    if (!strcmp(type, "text"))
-        return "string";
-    if (!strcmp(type, "integer") || !strcmp(type, "real"))
-        return "number";
-    if (!strcmp(type, "true") || !strcmp(type, "false"))
-        return "boolean";
-    if (!strcmp(type, "object"))
-        return "object";
-    if (!strcmp(type, "array"))
-        return "array";
-    return "null";
-}
-
 static const char *column_text(sqlite3_stmt *row, int index)
 {
     return (const char *)sqlite3_column_text(row, index);
@@ -49,16 +34,6 @@ static MMManagedResult json_failure(sqlite3 *db)
     return sqlite3_errcode(db) == SQLITE_NOMEM ? MM_MANAGED_MEMORY : MM_MANAGED_INVALID_JSON;
 }
 
-static int prepare_field_reader(sqlite3 *db, sqlite3_stmt **stmt)
-{
-    /* Preserve input order for the exact numeric token and last-key precedence. */
-    return sqlite3_prepare_v2(db,
-                              "SELECT type,value,ordinal FROM (SELECT key,type,value,"
-                              "row_number() OVER (ORDER BY id) AS ordinal FROM json_each(?1)) "
-                              "WHERE key=?2 COLLATE BINARY ORDER BY ordinal DESC LIMIT 1",
-                              -1, stmt, NULL) == SQLITE_OK;
-}
-
 static MMManagedResult read_field(const JsonObject *object, const char *key, const char *required_type,
                                   const char **detail)
 {
@@ -67,15 +42,10 @@ static MMManagedResult read_field(const JsonObject *object, const char *key, con
     int status;
     if (strcmp(object->type, "object"))
     {
-        *detail = display_type(object->type);
+        *detail = mm_package_json_type_name(object->type);
         return MM_MANAGED_EXPECTED_OBJECT;
     }
-    sqlite3_reset(field);
-    sqlite3_clear_bindings(field);
-    if (sqlite3_bind_text(field, 1, object->text, object->length, SQLITE_STATIC) != SQLITE_OK ||
-        sqlite3_bind_text(field, 2, key, -1, SQLITE_STATIC) != SQLITE_OK)
-        return json_failure(sqlite3_db_handle(field));
-    status = sqlite3_step(field);
+    status = mm_package_json_find_field(field, object->text, object->length, key);
     if (status == SQLITE_DONE)
     {
         *detail = key;
@@ -88,7 +58,7 @@ static MMManagedResult read_field(const JsonObject *object, const char *key, con
         return MM_MANAGED_OK;
     if (!strcmp(required_type, "text"))
     {
-        *detail = display_type(type);
+        *detail = mm_package_json_type_name(type);
         return MM_MANAGED_EXPECTED_STRING;
     }
     return MM_MANAGED_WRONG_PACK;
@@ -116,57 +86,6 @@ static MMManagedResult read_header(const JsonObject *root, const char *pack, con
             return MM_MANAGED_WRONG_PACK;
     }
     return read_field(root, "files", "array", detail);
-}
-
-/* Find a value by its one-based ordinal in an already validated object.
- * SQLite exposes large JSON integers as doubles, so read the original digits. */
-static const char *raw_value(const char *text, int ordinal)
-{
-    size_t depth = 0;
-    while (*text)
-    {
-        const char token = *text++;
-        if (token == '"')
-        {
-            while (*text != '"')
-            {
-                if (*text == '\\')
-                    ++text;
-                ++text;
-            }
-            ++text;
-        }
-        else if (token == '{' || token == '[')
-            ++depth;
-        else if (token == '}' || token == ']')
-            --depth;
-        else if (token == ':' && depth == 1 && --ordinal == 0)
-            return text + strspn(text, " \t\n\r");
-    }
-    return "";
-}
-
-static int read_size(const char *text, int ordinal, MMWide *size)
-{
-    const char *number = raw_value(text, ordinal);
-    MMWide value = {0, 0};
-    if (*number < '0' || *number > '9')
-        return 0;
-    do
-    {
-        const MMI32 digit = (MMI32)(*number++ - '0');
-        const MMU32 high = (MMU32)value.high;
-        MMWide twice, four_times;
-        /* UINT64_MAX / 10 is 0x1999999999999999 with remainder 5. */
-        if (high > 0x19999999UL ||
-            (high == 0x19999999UL && (value.low > 0x99999999UL || (value.low == 0x99999999UL && digit > 5))))
-            return 0;
-        twice = mm_wide_add(value, value);
-        four_times = mm_wide_add(twice, twice);
-        value = mm_wide_add(mm_wide_add(mm_wide_add(four_times, four_times), twice), mm_wide_i32(digit));
-    } while (*number >= '0' && *number <= '9');
-    *size = value;
-    return 1;
 }
 
 static MMManagedResult read_file(const JsonObject *row, const char *const *names, MMManagedManifest *manifest,
@@ -197,7 +116,8 @@ static MMManagedResult read_file(const JsonObject *row, const char *const *names
     if (result != MM_MANAGED_OK)
         return result;
     return !strcmp(column_text(row->field, 0), "integer") &&
-                   read_size(row->text, sqlite3_column_int(row->field, 2), &file->size)
+                   mm_package_json_unsigned(mm_package_json_raw_value(row->text, sqlite3_column_int(row->field, 2)),
+                                            &file->size)
                ? MM_MANAGED_OK
                : MM_MANAGED_BAD_RECORD;
 }
@@ -220,7 +140,7 @@ static MMManagedResult read_files(sqlite3 *db, const char *array, int length, co
     if (result != MM_MANAGED_OK)
         return result;
     if (!mm_package_json_prepare(db, "SELECT type,value FROM json_each(?1) ORDER BY key", array, length, &items) ||
-        !prepare_field_reader(db, &row.field))
+        !mm_package_json_prepare_fields(db, &row.field))
         result = json_failure(db);
     for (index = 0; result == MM_MANAGED_OK && index < manifest->count; ++index)
     {
@@ -272,7 +192,7 @@ MMManagedResult mm_managed_manifest_read(const char *json, size_t json_size, con
     root.length = (int)json_size - skip;
     if (!mm_package_json_prepare(db, "SELECT json_type(?1)", root.text, root.length, &type_query) ||
         sqlite3_step(type_query) != SQLITE_ROW || !(root.type = column_text(type_query, 0)) ||
-        !prepare_field_reader(db, &root.field))
+        !mm_package_json_prepare_fields(db, &root.field))
     {
         result = json_failure(db);
         goto done;

@@ -549,10 +549,11 @@ set_target_properties(mm-package-json PROPERTIES C_STANDARD 90 C_STANDARD_REQUIR
 target_include_directories(mm-package-json PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src")
 target_link_libraries(mm-package-json PUBLIC package-sqlite PRIVATE mm-engine-c89)
 
-add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c libraries/expansion/src/managed_stage.c)
+add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c libraries/expansion/src/managed_stage.c
+  libraries/expansion/src/managed_preferences.c)
 set_target_properties(mm-managed-pack PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-managed-pack PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
-target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 PRIVATE mm-package-json)
+target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json)
 
 add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
@@ -568,10 +569,12 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
   add_test(NAME managed-pack-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+      -I "${PROJECT_SOURCE_DIR}/libraries/content/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/expansion/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src" -isystem "${package_sqlite_SOURCE_DIR}"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_pack.c"
-        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c")
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_preferences.c")
   add_test(NAME nick-expansion-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
@@ -624,8 +627,7 @@ target_link_libraries(studio-pack-store PUBLIC mm-v3dmm)
 target_link_libraries(studio-pack-store PUBLIC mm-content)
 target_compile_features(studio-pack-store PUBLIC cxx_std_17)
 target_include_directories(studio-pack-store PUBLIC "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/src/studio")
-target_link_libraries(studio-pack-store PRIVATE mm-expansion mm-managed-pack studio-iso-cache
-  nlohmann_json::nlohmann_json mm-movie-content)
+target_link_libraries(studio-pack-store PRIVATE mm-expansion mm-managed-pack studio-iso-cache mm-movie-content)
 add_executable(studio-packs-test EXCLUDE_FROM_ALL tests/studio_packs_test.cpp)
 target_link_libraries(studio-packs-test PRIVATE studio-pack-store mm-expansion engine-core studio-iso-cache)
 add_executable(v3dmm-test EXCLUDE_FROM_ALL tests/v3dmm_test.cpp)

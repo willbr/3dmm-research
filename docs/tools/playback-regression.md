@@ -49362,3 +49362,26 @@ for Windows x86 and Linux x64. Both hosts reproduced the prior storyboard
 VMM seek image and matched the 32 retained retail scene-cut frame
 positions. Studio matched all four retail sound requests. Marcus was
 relaunched. Evidence is in `tmp/c89-managed-staging`.
+
+### Read and write managed expansion preferences in C89 (10 December 2026)
+
+A standalone C consumer matched the previous C++ reader and writer on 170
+settings inputs. It compared exit status and exact JSON bytes or field
+diagnostics. The inputs covered stock defaults, escaped and repeated
+keys, the UTF-8 BOM, raw NUL termination, the 16,384-byte limit, and legacy
+source-ID conversion from Booleans, real numbers and wide integers. It
+also checked generation formatting and verified that failed reads left
+the caller's existing values intact.
+
+Seven malformed documents were rejected by both readers. The shared
+reader reports `Invalid expansion settings` for invalid documents and
+uses SQLite's JSON nesting limit. The writer reports invalid UTF-8 in a
+generation with an expansion settings diagnostic.
+
+Twenty-five selected x64 tests, nineteen x86 tests and nine Studio
+package workflow checks passed. Five VMM exports kept the same dependency
+names, order and archive hashes. The codec compiled in strict C89 mode
+for Windows x86 and Linux x64. Both hosts reproduced the storyboard VMM
+seek image and matched the 32 retained retail scene-cut frame positions.
+Studio matched all four retail sound requests. Marcus was relaunched.
+Evidence is in `tmp/c89-managed-preferences`.

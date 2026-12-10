@@ -12,7 +12,7 @@ static int accept_scalar(void *context, const unsigned short *units, size_t coun
     return 1;
 }
 
-static int valid_utf8(const char *text, size_t bytes)
+int mm_package_json_valid_utf8(const char *text, size_t bytes)
 {
     return text && mm_text_decode_utf8(text, bytes, NULL, accept_scalar) == 1;
 }
@@ -23,7 +23,7 @@ static int valid_text_column(sqlite3_stmt *row, int column)
     if (sqlite3_column_type(row, column) != SQLITE_TEXT)
         return 1;
     text = sqlite3_column_text(row, column);
-    return valid_utf8((const char *)text, (size_t)sqlite3_column_bytes(row, column));
+    return mm_package_json_valid_utf8((const char *)text, (size_t)sqlite3_column_bytes(row, column));
 }
 
 int mm_package_json_skip_bom(const char *text, int size)
@@ -77,7 +77,7 @@ int mm_package_json_open(const char *text, int size, const char *type, sqlite3 *
     sqlite3 *db = NULL;
     int status;
     *out = NULL;
-    if (!text || size <= 0 || memchr(text, 0, (size_t)size) || !valid_utf8(text, (size_t)size))
+    if (!text || size <= 0 || memchr(text, 0, (size_t)size) || !mm_package_json_valid_utf8(text, (size_t)size))
         return SQLITE_ERROR;
     status =
         sqlite3_open_v2(":memory:", &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_PRIVATECACHE, NULL);
@@ -93,4 +93,133 @@ int mm_package_json_open(const char *text, int size, const char *type, sqlite3 *
     }
     sqlite3_close(db);
     return status;
+}
+
+int mm_package_json_prepare_fields(sqlite3 *db, sqlite3_stmt **stmt)
+{
+    return sqlite3_prepare_v2(db,
+                              "SELECT type,value,ordinal FROM (SELECT key,type,value,"
+                              "row_number() OVER (ORDER BY id) AS ordinal FROM json_each(?1)) "
+                              "WHERE key=?2 COLLATE BINARY ORDER BY ordinal DESC LIMIT 1",
+                              -1, stmt, NULL) == SQLITE_OK;
+}
+
+int mm_package_json_find_field(sqlite3_stmt *field, const char *object, int size, const char *key)
+{
+    int status;
+    sqlite3_reset(field);
+    sqlite3_clear_bindings(field);
+    status = sqlite3_bind_text(field, 1, object, size, SQLITE_STATIC);
+    if (status == SQLITE_OK)
+        status = sqlite3_bind_text(field, 2, key, -1, SQLITE_STATIC);
+    return status == SQLITE_OK ? sqlite3_step(field) : status;
+}
+
+const char *mm_package_json_type_name(const char *type)
+{
+    if (!strcmp(type, "text"))
+        return "string";
+    if (!strcmp(type, "integer") || !strcmp(type, "real"))
+        return "number";
+    if (!strcmp(type, "true") || !strcmp(type, "false"))
+        return "boolean";
+    if (!strcmp(type, "object"))
+        return "object";
+    if (!strcmp(type, "array"))
+        return "array";
+    return "null";
+}
+
+const char *mm_package_json_raw_value(const char *text, int ordinal)
+{
+    size_t depth = 0;
+    while (*text)
+    {
+        const char token = *text++;
+        if (token == '"')
+        {
+            while (*text != '"')
+            {
+                if (*text == '\\')
+                    ++text;
+                ++text;
+            }
+            ++text;
+        }
+        else if (token == '{' || token == '[')
+            ++depth;
+        else if (token == '}' || token == ']')
+            --depth;
+        else if (token == ':' && depth == 1 && --ordinal == 0)
+            return text + strspn(text, " \t\n\r");
+    }
+    return "";
+}
+
+int mm_package_json_unsigned(const char *number, MMWide *out)
+{
+    MMWide value = {0, 0};
+    if (*number < '0' || *number > '9')
+        return 0;
+    do
+    {
+        const MMI32 digit = (MMI32)(*number++ - '0');
+        const MMU32 high = (MMU32)value.high;
+        MMWide twice, four_times;
+        /* UINT64_MAX / 10 is 0x1999999999999999 with remainder 5. */
+        if (high > 0x19999999UL ||
+            (high == 0x19999999UL && (value.low > 0x99999999UL || (value.low == 0x99999999UL && digit > 5))))
+            return 0;
+        twice = mm_wide_add(value, value);
+        four_times = mm_wide_add(twice, twice);
+        value = mm_wide_add(mm_wide_add(mm_wide_add(four_times, four_times), twice), mm_wide_i32(digit));
+    } while (*number >= '0' && *number <= '9');
+    *out = value;
+    return 1;
+}
+
+void mm_package_json_append_string(sqlite3_str *out, const char *text, size_t bytes)
+{
+    static const char digits[] = "0123456789abcdef";
+    size_t index;
+    sqlite3_str_appendchar(out, 1, '"');
+    for (index = 0; index < bytes; ++index)
+    {
+        const unsigned char ch = (unsigned char)text[index];
+        switch (ch)
+        {
+        case '"':
+            sqlite3_str_appendall(out, "\\\"");
+            break;
+        case '\\':
+            sqlite3_str_appendall(out, "\\\\");
+            break;
+        case '\b':
+            sqlite3_str_appendall(out, "\\b");
+            break;
+        case '\f':
+            sqlite3_str_appendall(out, "\\f");
+            break;
+        case '\n':
+            sqlite3_str_appendall(out, "\\n");
+            break;
+        case '\r':
+            sqlite3_str_appendall(out, "\\r");
+            break;
+        case '\t':
+            sqlite3_str_appendall(out, "\\t");
+            break;
+        default:
+            if (ch < 32)
+            {
+                sqlite3_str_appendall(out, "\\u00");
+                sqlite3_str_appendchar(out, 1, digits[ch >> 4]);
+                sqlite3_str_appendchar(out, 1, digits[ch & 15]);
+            }
+            else
+                sqlite3_str_appendchar(out, 1, (char)ch);
+            break;
+        }
+    }
+    sqlite3_str_appendchar(out, 1, '"');
 }

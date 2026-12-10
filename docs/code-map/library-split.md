@@ -568,6 +568,10 @@ Studio and Marcus store supplies file metadata, digests and removals.
 failure cleanup, and writes the ownership manifest in the existing JSON
 layout. The shared store enumerates native paths, reserves the generation,
 copies and opens the archives, and writes the completed manifest bytes.
+`managed_preferences.c` owns the stock setting keys and source defaults,
+generation identifiers, and compact settings JSON. The ownership manifest
+and preferences share counted-string quoting, exact key lookup and numeric
+token decoding through `mm-package-json`.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

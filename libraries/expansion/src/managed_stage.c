@@ -1,8 +1,9 @@
 /* Licensed under the MIT License. */
 #include "mm/iso9660.h"
 #include "mm/managed_pack.h"
-#include <sqlite3.h>
+#include "package_json.h"
 #include <stdlib.h>
+#include <string.h>
 
 #define SOURCE_LIMIT (256UL * 1024 * 1024)
 #define ARCHIVE_LIMIT (128UL * 1024 * 1024)
@@ -78,51 +79,6 @@ done:
     return result;
 }
 
-static void append_string(sqlite3_str *out, const char *text)
-{
-    static const char digits[] = "0123456789abcdef";
-    const unsigned char *p = (const unsigned char *)text;
-    sqlite3_str_appendchar(out, 1, '"');
-    for (; *p; ++p)
-    {
-        switch (*p)
-        {
-        case '"':
-            sqlite3_str_appendall(out, "\\\"");
-            break;
-        case '\\':
-            sqlite3_str_appendall(out, "\\\\");
-            break;
-        case '\b':
-            sqlite3_str_appendall(out, "\\b");
-            break;
-        case '\f':
-            sqlite3_str_appendall(out, "\\f");
-            break;
-        case '\n':
-            sqlite3_str_appendall(out, "\\n");
-            break;
-        case '\r':
-            sqlite3_str_appendall(out, "\\r");
-            break;
-        case '\t':
-            sqlite3_str_appendall(out, "\\t");
-            break;
-        default:
-            if (*p < 32)
-            {
-                sqlite3_str_appendall(out, "\\u00");
-                sqlite3_str_appendchar(out, 1, digits[*p >> 4]);
-                sqlite3_str_appendchar(out, 1, digits[*p & 15]);
-            }
-            else
-                sqlite3_str_appendchar(out, 1, (char)*p);
-            break;
-        }
-    }
-    sqlite3_str_appendchar(out, 1, '"');
-}
-
 static void append_size(sqlite3_str *out, MMWide size)
 {
     char decimal[20];
@@ -161,9 +117,9 @@ static MMManagedResult save_manifest(const char *pack, const char *const *names,
         if (index)
             sqlite3_str_appendchar(out, 1, ',');
         sqlite3_str_appendall(out, "\n    {\n      \"name\": ");
-        append_string(out, names[index]);
+        mm_package_json_append_string(out, names[index], strlen(names[index]));
         sqlite3_str_appendall(out, ",\n      \"sha256\": ");
-        append_string(out, files[index].digest);
+        mm_package_json_append_string(out, files[index].digest, strlen(files[index].digest));
         sqlite3_str_appendall(out, ",\n      \"size\": ");
         append_size(out, files[index].size);
         sqlite3_str_appendall(out, "\n    }");
@@ -171,7 +127,7 @@ static MMManagedResult save_manifest(const char *pack, const char *const *names,
     if (count)
         sqlite3_str_appendall(out, "\n  ");
     sqlite3_str_appendall(out, "],\n  \"pack\": ");
-    append_string(out, pack);
+    mm_package_json_append_string(out, pack, strlen(pack));
     sqlite3_str_appendall(out, ",\n  \"schema\": \"3dmm-managed-pack-1\"\n}\n");
     status = sqlite3_str_errcode(out);
     length = sqlite3_str_length(out);

@@ -116,6 +116,38 @@ void ManifestBytes(const Definition &def, const fs::path &pending)
     expected += "\n  ],\n  \"pack\": \"" + std::string(def.key) + "\",\n  \"schema\": \"3dmm-managed-pack-1\"\n}\n";
     Check(Read(pending / "pack.json") == expected);
 }
+void PreferenceSettings()
+{
+    const std::string defaults =
+        "{\"doraemon\":{\"enabled\":true,\"generation\":\"\",\"remove\":false,\"source\":4},"
+        "\"frankie\":{\"enabled\":true,\"generation\":\"\",\"remove\":false,\"source\":5},"
+        "\"nickelodeon\":{\"enabled\":true,\"generation\":\"\",\"remove\":false,\"source\":3}}";
+    Check(Serialize(Parse("")) == defaults && Serialize(Parse(defaults)) == defaults);
+    Check(Serialize(Parse("{\n" + std::string(16381, ' ') + "}")) == defaults);
+    Reject([] { Parse("{" + std::string(16383, ' ') + "}"); });
+    const std::string escaped = "\xef\xbb\xbf"
+                                "{\"doraemon\":false,\"dor\\u0061emon\":{\"generation\":\"\",\"enabled\":false,"
+                                "\"remove\":true,\"source\":0,\"s\\u006furce\":4294967297},\"ignored\":[null]}";
+    const auto saved = Parse(escaped + std::string("\0trailing", 9));
+    Check(saved[0].sourceId == 3 && saved[1].sourceId == 1 && !saved[1].enabled && saved[1].remove &&
+          saved[2].sourceId == 5);
+
+    const std::string row = "{\"frankie\":{\"generation\":\"g-0123456789abcdef0123456789abcdef\","
+                            "\"enabled\":true,\"remove\":false,\"source\":";
+    for (const auto *source : {"true", "1.9", "-4294967295", "9223372036854775809"})
+        Check(Parse(row + source + "}}")[2].sourceId == 1);
+    for (const auto *source : {"false", "0.9", "\"7\"", "2147483648.0", "18446744073709551616"})
+        Reject([&] { Parse(row + source + "}}"); });
+    Reject([] {
+        Parse("{\"nickelodeon\":{\"generation\":\"../../bad\",\"enabled\":true,\"remove\":false,\"source\":3}}");
+    });
+    Reject([] { Parse("{\"doraemon\":{\"generation\":\"\",\"enabled\":1,\"remove\":false,\"source\":4}}"); });
+    Reject([] { Parse("{\"doraemon\":{\"generation\":\"\\u0000\",\"enabled\":true,\"remove\":false,\"source\":4}}"); });
+
+    auto arbitrary = Parse("");
+    arbitrary[0].generation = std::string("\"\n\0", 3) + "\xc3\xa9";
+    Check(Serialize(arbitrary).find("\"generation\":\"\\\"\\n\\u0000\xc3\xa9\"") != std::string::npos);
+}
 void Lifecycle(const fs::path &root)
 {
     Check(Hash(nullptr, 0) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -126,11 +158,7 @@ void Lifecycle(const fs::path &root)
     Check(HashFile(root / "hash.bin") == Hash(million.data(), million.size()));
     Check(Identify("N3DMMExp") == 0 && Identify("DORAEMON") == 1 && Identify("Expansions") == 2 &&
           Identify("unknown") == -1);
-    auto preferences = Parse("");
-    Check(Serialize(Parse(Serialize(preferences))) == Serialize(preferences));
-    Reject([] {
-        Parse("{\"nickelodeon\":{\"generation\":\"../../bad\",\"enabled\":true,\"remove\":false,\"source\":3}}");
-    });
+    PreferenceSettings();
     Fixture(root / "fixture.3cn");
     Store store(root / "store");
     for (const auto &def : Definitions())
