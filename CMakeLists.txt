@@ -543,14 +543,20 @@ target_sources(inspect-chunks PRIVATE "${PROJECT_SOURCE_DIR}/src/tools/inspect_c
 target_include_directories(inspect-chunks PRIVATE "${PROJECT_SOURCE_DIR}/inc")
 target_link_libraries(inspect-chunks PRIVATE kauai-core)
 
+include(SQLiteDependency)
+add_library(mm-package-json STATIC libraries/v3dmm/src/package_json.c)
+set_target_properties(mm-package-json PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_include_directories(mm-package-json PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src")
+target_link_libraries(mm-package-json PUBLIC package-sqlite PRIVATE mm-engine-c89)
+
 add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
   libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_sources.c
   libraries/expansion/src/nick_fixup_manifest.c libraries/expansion/src/nick_fixup_apply.c
-  libraries/expansion/src/nick_import.c libraries/expansion/src/nick_fixup_zip.c)
+  libraries/expansion/src/nick_import.c libraries/expansion/src/nick_fixup_zip.c libraries/expansion/src/nick_fixup_json.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(mm-expansion PUBLIC mm-engine-c89 PRIVATE mm-native-archive-file mm-zip)
+target_link_libraries(mm-expansion PUBLIC mm-engine-c89 PRIVATE mm-native-archive-file mm-zip mm-package-json)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
 set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
@@ -559,6 +565,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/expansion/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include"
+      -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src" -isystem "${package_sqlite_SOURCE_DIR}"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_images.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_metadata.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_reconstruct.c"
@@ -566,7 +573,8 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_manifest.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_apply.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_import.c"
-        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_zip.c")
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_zip.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_json.c")
 endif()
 add_executable(nick-expansion EXCLUDE_FROM_ALL src/tools/nick_expansion.cpp)
 target_link_libraries(nick-expansion PRIVATE mm-expansion)
@@ -592,9 +600,8 @@ add_library(mm-v3dmm-native STATIC
   libraries/v3dmm/src/vxp_install.c libraries/v3dmm/src/vxp_json.c)
 set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
-include(SQLiteDependency)
 target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89 mm-zip
-  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-movie-content package-sqlite)
+  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-movie-content mm-package-json)
 add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
 target_link_libraries(mm-v3dmm PUBLIC mm-v3dmm-native PRIVATE mm-native-movie-publish)
@@ -2248,6 +2255,7 @@ if(BUILD_TESTING)
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/content/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include" -isystem "${package_sqlite_SOURCE_DIR}"
+      "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/package_json.c"
       "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/vxp_install.c"
       "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src/vxp_json.c")
   endif()

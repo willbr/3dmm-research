@@ -308,6 +308,53 @@ class ReconstructionTests(unittest.TestCase):
         self.rewrite_fixups(oversized)
         self.studio_rejects("Unexpected or oversized image fixup members")
 
+    def test_studio_fixup_manifest_preserves_json_field_semantics(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Build studio-packs-test")
+        self.build()
+
+        def edit(members):
+            manifest = members["manifest.json"].rstrip()
+            manifest = manifest.replace(b'"schema":', b'"schema": false, "sch\\u0065ma":', 1)
+            manifest = manifest.replace(b'"ACTOR.NTH":', b'"ACTOR.NTH": {}, "\\u0041CTOR.NTH":', 1)
+            manifest = manifest.replace(b'"size":', b'"size": 1.0, "s\\u0069ze":', 1)
+            manifest = manifest[:-1] + br', "ignored": "\u0000\ud834\udd1e"}'
+            members["manifest.json"] = b"\xef\xbb\xbf" + manifest + b"\0trailing bytes"
+
+        self.rewrite_fixups(edit)
+        studio = self.import_studio_pack()
+        self.assertEqual(studio.returncode, 0, studio.stderr)
+
+    def test_studio_fixup_manifest_diagnostics(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Build studio-packs-test")
+        self.build()
+        original = self.fixups.read_bytes()
+        invalid_image = "Invalid image chunk identity, size or digest"
+        wrong_source = "The selected discs do not match these image fixups"
+        cases = [
+            (lambda doc: doc.pop("schema"), "key 'schema' not found"),
+            (lambda doc: doc.update(rules=False), "Unsupported image fixup package"),
+            (lambda doc: doc.pop("images"), "key 'images' not found"),
+            (lambda doc: doc["images"].__setitem__(0, []), "cannot use at() with array"),
+            (lambda doc: doc["images"][0].update(name=None), "type must be string, but is null"),
+            (lambda doc: doc["images"][0].pop("size"), "key 'size' not found"),
+            (lambda doc: doc["images"][0].update(mode=None), "Invalid image residual"),
+            (lambda doc: doc["inputs"].update({"ACTOR.NTH\0": doc["inputs"]["ACTOR.NTH"]}), wrong_source),
+            (lambda doc: doc.update(inputs=[], images=[None]), wrong_source),
+        ]
+        cases.extend((lambda doc, size=size: doc["images"][0].update(size=size), invalid_image)
+                     for size in (False, -1, 0, 4.0, 2**32, 2**64 - 1, 2**64))
+        for modify, diagnostic in cases:
+            self.fixups.write_bytes(original)
+            self.modify_manifest(modify)
+            self.studio_rejects(diagnostic)
+
+        for raw in (b'{"schema":', br'{"ignored":"\ud800"}', b'{"ignored":1e400}', b'{"ignored":"\xff"}'):
+            self.fixups.write_bytes(original)
+            self.rewrite_fixups(lambda members: members.update({"manifest.json": raw}))
+            self.studio_rejects("Invalid image fixup manifest JSON")
+
     def test_studio_fixup_zip_diagnostics(self):
         if not STUDIO_PACKS:
             self.skipTest("Studio pack importer unavailable")

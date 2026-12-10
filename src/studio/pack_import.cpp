@@ -3,14 +3,12 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
-#include "mm/nick_fixup_zip.h"
+#include "mm/nick_fixup_json.h"
 #include "mm/nick_import.h"
 #include <array>
 #include <cstring>
 #include <exception>
-#include <nlohmann/json.hpp>
 #include <fstream>
-#include <map>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -20,7 +18,6 @@ namespace
 {
 namespace fs = std::filesystem;
 using Bytes = std::vector<unsigned char>;
-using Json = nlohmann::json;
 Bytes Read(const fs::path &path, std::uintmax_t limit = 128 * 1024 * 1024)
 {
     auto length = fs::file_size(path);
@@ -151,78 +148,37 @@ template <class Host, class Callback> int WithHost(void *context, Callback callb
     }
 }
 
-struct ManifestReader
+void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
 {
-    const Json &manifest;
-    std::exception_ptr failure;
-
-    static int Text(void *context, std::size_t index, MMNickFixupField field, MMNickFixupText *out)
+    switch (result)
     {
-        return WithHost<ManifestReader>(context, [&](const ManifestReader &reader) {
-            static constexpr const char *keys[] = {"schema", "rules", "non_image_state_sha256", "name", "sha256",
-                                                   "mode", "source_sha256", "delta_sha256"};
-            const auto &manifest = reader.manifest;
-            const auto &parent = field <= MM_NICK_FIXUP_STATE_DIGEST ? manifest : manifest.at("images").at(index);
-            if (field == MM_NICK_FIXUP_MODE && !parent.contains(keys[field]))
-                return 0;
-            const auto &value = parent.at(keys[field]);
-            if (!value.is_string())
-            {
-                if (field == MM_NICK_FIXUP_NAME)
-                    (void)value.get<std::string>(); // Retain the required JSON string diagnostic.
-                *out = {};
-                return field == MM_NICK_FIXUP_MODE ? 1 : 0;
-            }
-            const auto &text = value.get_ref<const std::string &>();
-            *out = {text.data(), text.size()};
-            return 1;
-        });
+    case MM_NICK_FIXUP_OK:
+        return;
+    case MM_NICK_FIXUP_MEMORY:
+        throw std::bad_alloc();
+    case MM_NICK_FIXUP_JSON_ERROR:
+        throw std::runtime_error("Invalid image fixup manifest JSON");
+    case MM_NICK_FIXUP_FIELD_ERROR:
+        if (error.missing_key)
+            throw std::runtime_error(std::string("[json.exception.out_of_range.403] key '") + error.missing_key +
+                                     "' not found");
+        if (error.object_type)
+            throw std::runtime_error(std::string("[json.exception.type_error.304] cannot use at() with ") +
+                                     error.object_type);
+        throw std::runtime_error(std::string("[json.exception.type_error.302] type must be string, but is ") +
+                                 error.name_type);
+    case MM_NICK_FIXUP_HEADER_ERROR:
+        throw std::runtime_error("Unsupported image fixup package");
+    case MM_NICK_FIXUP_SOURCES_ERROR:
+        throw std::runtime_error("The selected discs do not match these image fixups");
+    case MM_NICK_FIXUP_IMAGE_ERROR:
+        throw std::runtime_error("Invalid image chunk identity, size or digest");
+    case MM_NICK_FIXUP_RESIDUAL_ERROR:
+        throw std::runtime_error("Invalid image residual");
+    case MM_NICK_FIXUP_MEMBERS_ERROR:
+        throw std::runtime_error("Unexpected or oversized image fixup members");
     }
-
-    static int Count(void *context, std::size_t *out)
-    {
-        return WithHost<ManifestReader>(context, [&](const ManifestReader &reader) {
-            const auto &images = reader.manifest.at("images");
-            if (!images.is_array())
-                return false;
-            *out = images.size();
-            return true;
-        });
-    }
-
-    static int Size(void *context, std::size_t index, MMU32 *out)
-    {
-        return WithHost<ManifestReader>(context, [&](const ManifestReader &reader) {
-            const auto &size = reader.manifest.at("images").at(index).at("size");
-            if (!size.is_number_unsigned())
-                return false;
-            const auto bytes = size.get<std::uint64_t>();
-            *out = bytes > UINT32_MAX ? UINT32_MAX : static_cast<MMU32>(bytes);
-            return true;
-        });
-    }
-
-    void Check(MMNickFixupResult result) const
-    {
-        switch (result)
-        {
-        case MM_NICK_FIXUP_OK:
-            return;
-        case MM_NICK_FIXUP_HOST_ERROR:
-            std::rethrow_exception(failure);
-        case MM_NICK_FIXUP_MEMORY:
-            throw std::bad_alloc();
-        case MM_NICK_FIXUP_HEADER_ERROR:
-            throw std::runtime_error("Unsupported image fixup package");
-        case MM_NICK_FIXUP_IMAGE_ERROR:
-            throw std::runtime_error("Invalid image chunk identity, size or digest");
-        case MM_NICK_FIXUP_RESIDUAL_ERROR:
-            throw std::runtime_error("Invalid image residual");
-        case MM_NICK_FIXUP_MEMBERS_ERROR:
-            throw std::runtime_error("Unexpected or oversized image fixup members");
-        }
-    }
-};
+}
 
 struct NickImportFiles
 {
@@ -396,22 +352,6 @@ struct NickImportFiles
     }
 };
 
-bool MatchesInputs(const Json &inputs, const MMNickSourceBytes *sources)
-{
-    std::array<MMNickSourceDigest, MM_NICK_INPUT_COUNT> manifest;
-    if (!inputs.is_object() || inputs.size() > manifest.size())
-        return false;
-    std::size_t count = 0;
-    for (auto item = inputs.begin(); item != inputs.end(); ++item)
-    {
-        if (!item.value().is_string())
-            return false;
-        const auto &key = item.key();
-        const auto &digest = item.value().get_ref<const std::string &>();
-        manifest[count++] = {key.data(), digest.data(), key.size(), digest.size()};
-    }
-    return mm_nick_verify_sources(sources, manifest.data(), count) != 0;
-}
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
@@ -436,13 +376,7 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     const auto baseInput = mm_nick_input(MM_NICK_BASE_INPUT);
     auto base = StudioISO::ReadFiles(baseISO, baseInput.directory, {baseInput.leaf}).at(baseInput.leaf);
     FixupZip zip(fixups);
-    auto rawManifest = zip.Get("manifest.json", 8 * 1024 * 1024);
-    auto manifest = Json::parse(rawManifest.begin(), rawManifest.end());
-    ManifestReader reader{manifest, {}};
-    const MMNickFixupFields fields{&reader, ManifestReader::Text, ManifestReader::Count, ManifestReader::Size};
-    MMNickFixupPlan *decoded = nullptr;
-    reader.Check(mm_nick_fixup_plan_open(&fields, &decoded));
-    const std::unique_ptr<MMNickFixupPlan, decltype(&mm_nick_fixup_plan_destroy)> plan(decoded, mm_nick_fixup_plan_destroy);
+    auto rawManifest = zip.Get("manifest.json", MM_NICK_FIXUP_MAX_MANIFEST_BYTES);
     std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> inputs;
     for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
     {
@@ -450,10 +384,12 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
         inputs[index] = {file.data(), file.size()};
     }
     inputs[MM_NICK_BASE_INPUT] = {base.data(), base.size()};
-    if (!MatchesInputs(manifest.at("inputs"), inputs.data()))
-        throw std::runtime_error("The selected discs do not match these image fixups");
-    reader.Check(mm_nick_fixup_plan_read(plan.get(), &fields, mm_nick_fixup_zip_count(zip.archive.get()),
-                                       mm_nick_fixup_zip_contains, zip.archive.get()));
+    MMNickFixupPlan *decoded = nullptr;
+    MMNickFixupFieldError error{};
+    const auto result = mm_nick_fixup_read_json(rawManifest.data(), rawManifest.size(), inputs.data(), zip.archive.get(),
+                                               &decoded, &error);
+    CheckManifest(result, error);
+    const std::unique_ptr<MMNickFixupPlan, decltype(&mm_nick_fixup_plan_destroy)> plan(decoded, mm_nick_fixup_plan_destroy);
     Workspace workspace(output);
     NickImportFiles files{workspace.path, output, zip, {}, {}, {}};
     files.Import(plan.get(), inputs.data());

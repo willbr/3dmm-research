@@ -1,10 +1,8 @@
 /* Licensed under the MIT License. */
 #include "vxp_json.h"
+#include "package_json.h"
 #include "mm/native_input.h"
-#include "mm/text.h"
 #include "mm/vxp_package.h"
-#include <float.h>
-#include <sqlite3.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -34,64 +32,9 @@ static MMVxpJsonStatus sql_status(sqlite3 *db, MMVxpJsonStatus fallback)
     return sqlite3_errcode(db) == SQLITE_NOMEM ? MM_VXP_JSON_MEMORY : fallback;
 }
 
-static int validate_scalar(void *context, const unsigned short *units, size_t count)
-{
-    (void)context;
-    (void)units;
-    (void)count;
-    return 1;
-}
-
-static int valid_utf8(const char *text, size_t bytes)
-{
-    return text && mm_text_decode_utf8(text, bytes, NULL, validate_scalar) == 1;
-}
-
-static int valid_text_column(sqlite3_stmt *row, int column)
-{
-    const char *text;
-    if (sqlite3_column_type(row, column) != SQLITE_TEXT)
-        return 1;
-    text = (const char *)sqlite3_column_text(row, column);
-    return valid_utf8(text, (size_t)sqlite3_column_bytes(row, column));
-}
-
 static int prepare_json(const JsonDocument *doc, const char *sql, sqlite3_stmt **stmt)
 {
-    return sqlite3_prepare_v2(doc->db, sql, -1, stmt, NULL) == SQLITE_OK &&
-           sqlite3_bind_text(*stmt, 1, doc->bytes + doc->skip, doc->size - doc->skip, SQLITE_STATIC) == SQLITE_OK;
-}
-
-static int valid_document(const JsonDocument *doc, const char *type)
-{
-    sqlite3_stmt *stmt = NULL;
-    int ok = prepare_json(doc, "SELECT CASE WHEN json_valid(?1) THEN json_type(?1) END", &stmt);
-    const unsigned char *actual = ok && sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_text(stmt, 0) : NULL;
-    ok = actual && !strcmp((const char *)actual, type);
-    sqlite3_finalize(stmt);
-    if (!ok)
-        return 0;
-
-    if (!prepare_json(doc, "SELECT key,atom FROM json_tree(?1)", &stmt))
-    {
-        sqlite3_finalize(stmt);
-        return 0;
-    }
-    /* SQLite's JSON grammar accepts isolated surrogate escapes and out-of-range
-     * real numbers. Check the decoded tokens as the previous reader did. */
-    while ((ok = sqlite3_step(stmt)) == SQLITE_ROW)
-    {
-        if (!valid_text_column(stmt, 0) || !valid_text_column(stmt, 1))
-            break;
-        if (sqlite3_column_type(stmt, 1) == SQLITE_FLOAT)
-        {
-            const double value = sqlite3_column_double(stmt, 1);
-            if (!(value >= -DBL_MAX && value <= DBL_MAX))
-                break;
-        }
-    }
-    sqlite3_finalize(stmt);
-    return ok == SQLITE_DONE;
+    return mm_package_json_prepare(doc->db, sql, doc->bytes + doc->skip, doc->size - doc->skip, stmt);
 }
 
 static MMVxpJsonStatus open_document(const char *path, const char *type, JsonDocument *doc)
@@ -101,6 +44,7 @@ static MMVxpJsonStatus open_document(const char *path, const char *type, JsonDoc
     MMNativeInputRange range;
     const MMNativeInputStatus status = mm_native_input_open_nofollow_status(&input, path);
     MMVxpJsonStatus result = MM_VXP_JSON_INVALID;
+    int opened;
     if (status == MM_NATIVE_INPUT_MISSING)
         return MM_VXP_JSON_MISSING;
     if (status != MM_NATIVE_INPUT_FOUND)
@@ -118,14 +62,12 @@ static MMVxpJsonStatus open_document(const char *path, const char *type, JsonDoc
         !mm_native_input_read_at(&range, start, doc->bytes, (size_t)doc->size))
         goto done;
     doc->bytes[doc->size] = 0;
-    if (memchr(doc->bytes, 0, (size_t)doc->size) || !valid_utf8(doc->bytes, (size_t)doc->size))
-        goto done;
-    doc->skip = doc->size >= 3 && !memcmp(doc->bytes, "\xef\xbb\xbf", 3) ? 3 : 0;
-    if (sqlite3_open_v2(":memory:", &doc->db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_PRIVATECACHE,
-                        NULL) == SQLITE_OK && valid_document(doc, type))
+    doc->skip = mm_package_json_skip_bom(doc->bytes, doc->size);
+    opened = mm_package_json_open(doc->bytes, doc->size, type, &doc->db);
+    if (opened == SQLITE_OK)
         result = MM_VXP_JSON_OK;
-    else
-        result = sql_status(doc->db, MM_VXP_JSON_INVALID);
+    else if (opened == SQLITE_NOMEM)
+        result = MM_VXP_JSON_MEMORY;
 done:
     mm_native_input_close(&input);
     return result;

@@ -1,6 +1,5 @@
 /* Licensed under the MIT License. */
-#include "mm/nick_fixup_manifest.h"
-#include "mm/nick_sources.h"
+#include "nick_fixup_fields.h"
 #include "nick_images.h"
 #include <stdlib.h>
 #include <string.h>
@@ -64,16 +63,16 @@ MMNickFixupResult mm_nick_fixup_plan_open(const MMNickFixupFields *fields, MMNic
     void *context = fields->context;
     int status = fields->text(context, 0, MM_NICK_FIXUP_SCHEMA, &text);
     if (status <= 0 || !equals(text, "3dmm-nick-image-fixups-1"))
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
     status = fields->text(context, 0, MM_NICK_FIXUP_RULES, &text);
     if (status <= 0 || !equals(text, "nick-chunk-rules-1-pencil-palette"))
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
     status = fields->image_count(context, &count);
     if (status <= 0 || !count || count > MM_NICK_FIXUP_MAX_IMAGES)
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
     status = fields->text(context, 0, MM_NICK_FIXUP_STATE_DIGEST, &text);
     if (status <= 0 || !mm_sha256_text_valid(text.text, text.length))
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_HEADER_ERROR;
     plan = (MMNickFixupPlan *)calloc(1, sizeof(*plan));
     if (!plan)
         return MM_NICK_FIXUP_MEMORY;
@@ -107,23 +106,23 @@ static MMNickFixupResult load_image(MMNickFixupPlan *plan, const MMNickFixupFiel
     int status, found;
     status = fields->text(context, index, MM_NICK_FIXUP_NAME, &text);
     if (status <= 0 || !valid_name(text))
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_IMAGE_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_IMAGE_ERROR;
     copy_text(image->name, text);
     position = image_position(plan, image->name, index, &found);
     if (found)
         return MM_NICK_FIXUP_IMAGE_ERROR;
     status = fields->image_size(context, index, &image->size);
     if (status <= 0 || !image->size || image->size > MM_NICK_FIXUP_MAX_IMAGE_BYTES)
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_IMAGE_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_IMAGE_ERROR;
     status = fields->text(context, index, MM_NICK_FIXUP_IMAGE_DIGEST, &text);
     if (status <= 0 || !mm_sha256_text_valid(text.text, text.length))
-        return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_IMAGE_ERROR;
+        return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_IMAGE_ERROR;
     copy_text(image->digest, text);
     image->mode = MM_NICK_FIXUP_NO_RESIDUAL;
     image->source_digest[0] = image->delta_digest[0] = '\0';
     status = fields->text(context, index, MM_NICK_FIXUP_MODE, &text);
     if (status < 0)
-        return MM_NICK_FIXUP_HOST_ERROR;
+        return MM_NICK_FIXUP_FIELD_ERROR;
     if (status)
     {
         if (equals(text, "xor"))
@@ -134,11 +133,11 @@ static MMNickFixupResult load_image(MMNickFixupPlan *plan, const MMNickFixupFiel
             return MM_NICK_FIXUP_RESIDUAL_ERROR;
         status = fields->text(context, index, MM_NICK_FIXUP_SOURCE_DIGEST, &text);
         if (status <= 0 || !mm_sha256_text_valid(text.text, text.length))
-            return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_RESIDUAL_ERROR;
+            return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_RESIDUAL_ERROR;
         copy_text(image->source_digest, text);
         status = fields->text(context, index, MM_NICK_FIXUP_DELTA_DIGEST, &text);
         if (status <= 0 || !mm_sha256_text_valid(text.text, text.length))
-            return status < 0 ? MM_NICK_FIXUP_HOST_ERROR : MM_NICK_FIXUP_RESIDUAL_ERROR;
+            return status < 0 ? MM_NICK_FIXUP_FIELD_ERROR : MM_NICK_FIXUP_RESIDUAL_ERROR;
         copy_text(image->delta_digest, text);
     }
     memmove(plan->ordered + position + 1, plan->ordered + position, (index - position) * sizeof(*plan->ordered));
@@ -146,8 +145,7 @@ static MMNickFixupResult load_image(MMNickFixupPlan *plan, const MMNickFixupFiel
     return MM_NICK_FIXUP_OK;
 }
 
-MMNickFixupResult mm_nick_fixup_plan_read(MMNickFixupPlan *plan, const MMNickFixupFields *fields, size_t zip_count,
-                                          int (*has_member)(void *, const char *), void *zip)
+MMNickFixupResult mm_nick_fixup_plan_read(MMNickFixupPlan *plan, const MMNickFixupFields *fields, MMNickFixupZip *zip)
 {
     size_t index, expected_members = 1;
     MMU32 remaining = MM_NICK_FIXUP_MAX_RESIDUAL_BYTES;
@@ -161,7 +159,7 @@ MMNickFixupResult mm_nick_fixup_plan_read(MMNickFixupPlan *plan, const MMNickFix
         if (result != MM_NICK_FIXUP_OK)
             return result;
     }
-    if (!has_member(zip, "manifest.json"))
+    if (!mm_nick_fixup_zip_contains(zip, "manifest.json"))
         return MM_NICK_FIXUP_MEMBERS_ERROR;
     for (index = 0; index < plan->count; ++index)
     {
@@ -170,12 +168,12 @@ MMNickFixupResult mm_nick_fixup_plan_read(MMNickFixupPlan *plan, const MMNickFix
         if (image->mode == MM_NICK_FIXUP_NO_RESIDUAL)
             continue;
         mm_nick_fixup_member_name(image, member);
-        if (image->size > remaining || !has_member(zip, member))
+        if (image->size > remaining || !mm_nick_fixup_zip_contains(zip, member))
             return MM_NICK_FIXUP_MEMBERS_ERROR;
         remaining -= image->size;
         ++expected_members;
     }
-    return expected_members == zip_count ? MM_NICK_FIXUP_OK : MM_NICK_FIXUP_MEMBERS_ERROR;
+    return expected_members == mm_nick_fixup_zip_count(zip) ? MM_NICK_FIXUP_OK : MM_NICK_FIXUP_MEMBERS_ERROR;
 }
 
 void mm_nick_fixup_plan_destroy(MMNickFixupPlan *plan)

@@ -554,6 +554,11 @@ after the reopened images pass verification.
 and verify exact byte counts and CRCs. The same reader serves VMM, VXP
 and Marcus movie ZIPs. The host retains the fixup archive bytes and
 allocates the destination buffers.
+`nick_fixup_json.c` uses `mm-package-json` to validate and decode the
+bounded manifest member. VXP's install and legacy index readers use the
+same UTF-8, surrogate and number validation. C89 publishes a fixup plan
+only after checking the header, the twelve source digests and the image
+rows and their ZIP members.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

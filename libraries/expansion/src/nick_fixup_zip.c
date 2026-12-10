@@ -129,9 +129,9 @@ size_t mm_nick_fixup_zip_count(const MMNickFixupZip *zip)
     return zip->count;
 }
 
-int mm_nick_fixup_zip_contains(void *context, const char *name)
+int mm_nick_fixup_zip_contains(const MMNickFixupZip *archive, const char *name)
 {
-    return find_entry((const MMNickFixupZip *)context, name) != NULL;
+    return find_entry(archive, name) != NULL;
 }
 
 static int append_bytes(void *context, const void *bytes, size_t count)

@@ -6194,9 +6194,17 @@ entries, and checks the declared length and CRC before returning each
 member to the importer. Studio and Marcus supply the archive bytes and
 destination buffers.
 
-Next, move image fixup JSON field decoding into C89. Reuse the bounded
-JSON services where they preserve the current key, type and numeric
-checks and importer diagnostics.
+The image fixup manifest now decodes in C89 using the JSON validation
+shared with VXP. C89 checks the header, verifies the disc inputs and
+admits the image rows in that order. It compares counted UTF-8 keys and
+values, applies the last value for repeated keys, and distinguishes
+integer image sizes from real and Boolean values. The host supplies the
+ZIP member and source bytes and reports the typed admission errors.
+
+Next, move managed expansion ownership manifest admission into C89.
+Preserve the `pack.json` schema, the owned-file checks and the cleanup
+rules used by both Studio and Marcus. The host supplies path and file
+services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -32,7 +32,7 @@ extern "C"
     MMNickFixupZipResult mm_nick_fixup_zip_open(const void *bytes, size_t count, MMNickFixupZip **);
     void mm_nick_fixup_zip_close(MMNickFixupZip *);
     size_t mm_nick_fixup_zip_count(const MMNickFixupZip *);
-    int mm_nick_fixup_zip_contains(void *, const char *name);
+    int mm_nick_fixup_zip_contains(const MMNickFixupZip *, const char *name);
 
     /* Only call the buffer provider for an admitted member within the limit.
      * It makes size writable bytes available through extraction, which may

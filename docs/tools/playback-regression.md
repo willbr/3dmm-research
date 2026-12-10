@@ -49293,3 +49293,27 @@ strict C89 mode for Windows x86 and Linux x64. Both hosts reproduced the
 prior VMM seek images and matched all 32 frame positions in the retained
 retail scene-cut trace. Studio matched all four retail sound requests.
 Marcus was relaunched. Evidence is in `tmp/c89-nick-fixup-zip`.
+
+### Decode Nickelodeon fixup manifest JSON in C89 (10 December 2026)
+
+A standalone C reader opened the retail fixup ZIP, verified all twelve
+input digests against the Nickelodeon and base-game ISOs, and matched the
+decoded state digest and all 1,015 ordered image records against Python.
+
+The synthetic Studio import retained duplicate-key precedence, escaped
+keys, the UTF-8 BOM and the original raw NUL end-of-input behavior. It
+rejected missing and wrongly typed fields, signed, real and out-of-range
+image sizes, and invalid disc keys with the existing field diagnostics.
+Twenty-six synthetic cases produced the same exit status and complete
+diagnostic in the previous and current importer. Malformed documents now
+use the importer message `Invalid image fixup manifest JSON`. The bounded
+reader uses SQLite's JSON nesting limit.
+
+Twenty-four selected x64 tests, eighteen x86 tests and nine Studio package
+workflow checks passed. Five VMM exports kept the same dependency names,
+order and archive hashes. The new sources compiled in strict C89 mode for
+Windows x86 and Linux x64.
+Both hosts reproduced the prior storyboard VMM seek image and matched all
+32 frame positions in the retained retail scene-cut trace. Studio matched
+all four retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-nick-fixup-json`.
