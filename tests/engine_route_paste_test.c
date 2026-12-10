@@ -1,4 +1,5 @@
 #include "mm/actor_effect.h"
+#include "mm/movie_save.h"
 #include "mm/actor_route_paste.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,10 +10,12 @@
 
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorOwner actor;
     MMActorPath *clipboard;
     MMActorRoutePasteServices services;
-    int tag_refs, dirty, invalidated, located;
+    int tag_refs, invalidated, located;
     int fail_growth, failed_allocations, point_inserts, fail_point_at, event_inserts, fail_event_at;
     int reserves, fail_reserve_at, applied, fail_apply, flag_queries, fail_flags, flags, zero_distance, diagnostics;
 } Fixture;
@@ -84,7 +87,6 @@ static const MMTagServices tags = {
 static void publish(void *context, const MMActorState *state) { ((Fixture *)context)->actor.runtime.state = *state; }
 static void life_dirty(void *context) { ((Fixture *)context)->actor.runtime.life_dirty = 1; }
 static void invalidate(void *context) { ++((Fixture *)context)->invalidated; }
-static void dirty(void *context) { ++((Fixture *)context)->dirty; }
 
 static void get_range(void *context, MMActorEditRange *range)
 {
@@ -181,6 +183,7 @@ static void init(Fixture *f, int clipboard_rows)
     MMActorEditServices *edits;
 
     memset(f, 0, sizeof(*f));
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     allocator.context = f;
     mm_actor_owner_init(&f->actor);
     CHECK(mm_actor_track_create(&f->actor.track, &allocator, 0, &tags));
@@ -207,7 +210,7 @@ static void init(Fixture *f, int clipboard_rows)
     edits->context = f;
     edits->publish = publish;
     edits->apply_event = apply_event;
-    edits->dirty = dirty;
+    edits->scene_owner = &f->scene_owner;
     edits->invalidate_range = invalidate;
     edits->get_range = get_range;
     mm_actor_route_edit_bind_tables(&s->route);
@@ -271,7 +274,7 @@ static void test_routes(void)
     init(&f, 3);
     CHECK(paste(&f, 0) && mm_actor_path_count(f.actor.track.route) == 5 && later_node(&f) == 3);
     CHECK(f.tag_refs == 1 && f.actor.runtime.state.step == -ONE && f.actor.runtime.life_dirty);
-    CHECK(f.dirty == 2 && f.invalidated == 1 && f.located == 1);
+    CHECK(f.save_state.autosaveDirty && f.invalidated == 1 && f.located == 1);
     CHECK(point_at(f.actor.track.route, 0).xyz.dxr == 0 && point_at(f.actor.track.route, 0).dwr == 4 * ONE);
     CHECK(point_at(f.actor.track.route, 1).xyz.dxr == 4 * ONE && point_at(f.actor.track.route, 2).xyz.dxr == 8 * ONE);
     CHECK(mm_actor_path_count(f.clipboard) == 3);
@@ -353,7 +356,7 @@ static void test_failures(void)
     {
         init(&f, 3);
         f.fail_event_at = i;
-        CHECK(!paste(&f, 0) && f.dirty == (i > 1));
+        CHECK(!paste(&f, 0) && f.save_state.autosaveDirty == (i > 1));
         CHECK(f.tag_refs == 1 && !f.located && !f.actor.runtime.life_dirty && !f.invalidated);
         CHECK(mm_actor_path_count(f.actor.track.route) == 5);
         dispose(&f);
@@ -378,7 +381,7 @@ static void test_static(void)
 
     init(&f, 3);
     f.flags = 0;
-    CHECK(paste(&f, 1) && f.flag_queries == 1 && !f.actor.runtime.state.step && f.event_inserts == 2 && f.dirty == 1);
+    CHECK(paste(&f, 1) && f.flag_queries == 1 && !f.actor.runtime.state.step && f.event_inserts == 2 && f.save_state.autosaveDirty == 1);
     dispose(&f);
 
     init(&f, 3);

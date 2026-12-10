@@ -1,4 +1,5 @@
 #include "mm/actor_effect.h"
+#include "mm/movie_save.h"
 #include "mm/actor_paste.h"
 #include "chunk_seed_fixture.h"
 #include "tag_copy_fixture.h"
@@ -20,6 +21,8 @@ typedef struct PasteScene { Fixture *owner; } PasteScene;
 
 struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorOwner actor;
     MMActorPasteServices services;
     int old_template, new_template, body;
@@ -27,7 +30,7 @@ struct Fixture
     PasteCache source, target;
     MMTagServices tags;
     int fail, same_cache, text, new_text, old_refs, new_refs, released;
-    int ensured, saved, fetched, bound, placed, dirty, exists, sounds, children, yaw, sound_updates;
+    int ensured, saved, fetched, bound, placed, exists, sounds, children, yaw, sound_updates;
     int diagnostics[4];
 };
 
@@ -225,13 +228,6 @@ static unsigned short camera_yaw(void *context, void *scene)
     return 0x1234;
 }
 
-static void dirty(void *context, void *scene)
-{
-    Fixture *f = (Fixture *)context;
-    CHECK(scene == &f->scene && f->placed);
-    ++f->dirty;
-}
-
 static void diagnostic(void *context, int which)
 {
     Fixture *f = (Fixture *)context;
@@ -256,6 +252,7 @@ static void init(Fixture *f)
     MMActorEntrance entrance = {0};
 
     memset(f, 0, sizeof(*f));
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     s = &f->services;
     s->context = s->edits.context = s->create.owner.context = f;
     f->tags.retain = retain_cache;
@@ -292,7 +289,6 @@ static void init(Fixture *f)
     s->placement = placement;
     s->movie_sound = movie_sound;
     s->camera_yaw = camera_yaw;
-    s->dirty = dirty;
     s->diagnostic = diagnostic;
 
     mm_actor_owner_init(&f->actor);
@@ -343,7 +339,7 @@ static void add_sound(Fixture *f, MMU32 number, MMI32 sid)
 static int paste(Fixture *f, MMI32 frame, int migrate)
 {
     f->services.migrate_text = migrate;
-    return mm_actor_paste(&f->actor, frame, &f->scene, &f->services);
+    return mm_actor_paste(&f->actor, frame, &f->scene, &f->scene_owner, &f->services);
 }
 
 static MMActorEvent event_at(Fixture *f, MMU32 index)
@@ -397,7 +393,7 @@ static void test_templates(void)
         CHECK(f.old_refs == !transfer && f.new_refs == transfer);
         CHECK(f.yaw == (transfer ? f.new_text : f.text));
         CHECK(entrance_at(&f).y == (f.yaw ? 0x1234 : 321));
-        CHECK(entrance_at(&f).reserved == 0xabcd && f.dirty == 1);
+        CHECK(entrance_at(&f).reserved == 0xabcd && f.save_state.autosaveDirty == 1);
         dispose(&f);
     }
 
@@ -406,7 +402,7 @@ static void test_templates(void)
         init(&f);
         f.text = 1;
         f.fail = fail;
-        CHECK(!paste(&f, 20, 1) && !f.bound && !f.placed && !f.dirty);
+        CHECK(!paste(&f, 20, 1) && !f.bound && !f.placed && !f.save_state.autosaveDirty);
         CHECK(f.actor.runtime.first == 10 && f.actor.runtime.state.frame == 33);
         CHECK(f.source.refs == 1 && !f.target.refs && f.old_refs == 1 && !f.new_refs);
         CHECK(f.actor.runtime.template_object == &f.old_template && f.actor.runtime.template_tag.cache == &f.source);
@@ -421,7 +417,7 @@ static void test_frames(void)
 
     init(&f);
     f.fail = 4;
-    CHECK(!paste(&f, 20, 1) && !f.actor.runtime.body && !f.bound && !f.placed && !f.dirty);
+    CHECK(!paste(&f, 20, 1) && !f.actor.runtime.body && !f.bound && !f.placed && !f.save_state.autosaveDirty);
     CHECK(event_at(&f, 0).nfrm == 10);
     dispose(&f);
 
@@ -429,18 +425,18 @@ static void test_frames(void)
     event = event_at(&f, 0);
     event.aet = MM_ACTOR_REMOVE;
     CHECK(mm_actor_events_set_fixed(f.actor.track.events, 0, &event));
-    CHECK(!paste(&f, 20, 1) && f.bound == 1 && f.placed == 1 && !f.dirty);
+    CHECK(!paste(&f, 20, 1) && f.bound == 1 && f.placed == 1 && !f.save_state.autosaveDirty);
     CHECK(f.actor.runtime.first == 20 && f.actor.runtime.state.frame == 19 && f.actor.runtime.origin.dxr == 777);
     CHECK(event_at(&f, 0).nfrm == 10);
     dispose(&f);
 
     init(&f);
     CHECK(mm_actor_events_delete(f.actor.track.events, 0));
-    CHECK(!paste(&f, 20, 1) && f.diagnostics[MM_PASTE_EMPTY] == 1 && f.bound && !f.dirty);
+    CHECK(!paste(&f, 20, 1) && f.diagnostics[MM_PASTE_EMPTY] == 1 && f.bound && !f.save_state.autosaveDirty);
     dispose(&f);
 
     init(&f);
-    CHECK(paste(&f, 10, 1) && event_at(&f, 0).nfrm == 10 && f.dirty == 1);
+    CHECK(paste(&f, 10, 1) && event_at(&f, 0).nfrm == 10 && f.save_state.autosaveDirty == 1);
     dispose(&f);
 
     init(&f);
@@ -487,7 +483,7 @@ static void test_sounds(void)
     add_sound(&f, 1, 0);
     add_sound(&f, 4, 0);
     add_sound(&f, 1, 0);
-    CHECK(!paste(&f, 20, 1) && !f.dirty && !f.yaw && !f.sound_updates);
+    CHECK(!paste(&f, 20, 1) && !f.save_state.autosaveDirty && !f.yaw && !f.sound_updates);
     positioned(&f.actor.runtime);
     CHECK(event_at(&f, 1).nfrm == 21 && event_at(&f, 2).nfrm == 22 && event_at(&f, 3).nfrm == 13);
     CHECK(sound_at(&f, 1).tag.number == 0 && sound_at(&f, 2).tag.number == 4);

@@ -1,6 +1,7 @@
 /* Actor edit transactions converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_transaction.h"
+#include "mm/scene_owner.h"
 #include "mm/frame_sound.h"
 #include <stddef.h>
 static void *capture(void *actor,const MMActorTransactionServices *s)
@@ -262,7 +263,7 @@ int mm_actor_transaction_sound_levels(MMActorOwner *owner, const MMSoundLevelEdi
     /* Defer notifications until the entire batch has been accepted. */
     edit.edits.publish = NULL;
     edit.edits.scene_frame = NULL;
-    edit.dirty = NULL;
+    edit.edits.scene_owner = NULL;
     for (i = 0; i < count; ++i)
     {
         const MMSoundLevelEdit *change = &changes[i];
@@ -284,7 +285,7 @@ int mm_actor_transaction_sound_levels(MMActorOwner *owner, const MMSoundLevelEdi
         owner->runtime.state = state;
         if (removed && sound->edits.update_sound_frame)
             sound->edits.update_sound_frame(sound->edits.context);
-        sound->dirty(sound->context);
+        mm_scene_owner_mark_edit(sound->edits.scene_owner);
     }
     else
     {

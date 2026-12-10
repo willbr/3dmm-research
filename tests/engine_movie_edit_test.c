@@ -145,7 +145,7 @@ struct Test
     MMI32 actorSeekFrame;
     int sceneSoundFrames, movieSoundBindings, camera, cameraCloses;
     MMU32 sceneInputNumber;
-    int actorSoundDirty, invalidates, bars, nuked, error, diagnostics, entire, restore, placeCalls, undoCount;
+    int invalidates, bars, nuked, error, diagnostics, entire, restore, placeCalls, undoCount;
     int lastUndoCalls, notify, commits, clears, rowChanges;
     int begin, end, cacheBackground, defaults, newScene, removeScene, removedIndex;
     int archiveSaves, backgroundAttempts, selectedFrame;
@@ -325,7 +325,6 @@ static void actor_sound_info(void *p, MMU32 number, MMSoundState *info)
     info->resource.volume = 73;
 }
 static void set_actor_sound_frame(void *p) { ++((Actor *)p)->test->actorSoundFrames; }
-static void actor_sound_dirty(void *p) { ++((Actor *)p)->test->actorSoundDirty; }
 static void actor_sound_indicator(void *p) { ++actor_test(p)->actorSoundFrames; }
 static MMActorSoundEditServices bind_actor_sound(void *p)
 {
@@ -336,7 +335,7 @@ static MMActorSoundEditServices bind_actor_sound(void *p)
     s.edits = bind_actor_edit(p).route.edits;
     s.edits.apply_event = apply_actor_resource;
     s.edits.update_sound_frame = actor_sound_indicator;
-    s.dirty = actor_sound_dirty;
+    s.edits.scene_owner = &((Actor *)p)->test->scene_owner;
     s.sounds_suppressed = flag_true;
     s.set_sound_frame = set_actor_sound_frame;
     return s;
@@ -874,6 +873,7 @@ static void init(Test *t)
 {
     MMMovieEditServices *s;
     memset(t, 0, sizeof(*t));
+    mm_scene_owner_set_movie(&t->scene_owner, t, &t->save_state);
     t->actor.test = t->fresh.test = t->copy.test = t;
     t->actor.id = 5;
     t->actor.refs = 1;
@@ -1141,7 +1141,7 @@ static int listener_actor_edits(void)
         CHECK(mm_movie_edit_listener(&request, &t.s) == !failure);
         CHECK(t.actorBindings == 2 && !t.sceneBindings && t.clears == !failure && !t.commits);
         CHECK(t.sceneScopes == 2 && t.contentBindings == 2 && !active.contentBindings && !active.actorBindings);
-        CHECK(t.actorSoundDirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
+        CHECK(t.save_state.autosaveDirty == !failure && t.actorSoundFrames == !failure && !t.invalidates);
         CHECK(owner->track.route == original.route && (owner->track.events == original.events) == failure);
         CHECK(owner->runtime.state.nextEvent == 2 + failure && mm_actor_events_count(owner->track.events) == 2 + failure);
         CHECK(mm_actor_events_get_payload(owner->track.events, 1, &changed));
@@ -1262,8 +1262,8 @@ static int actor_edits(void)
             else
                 CHECK(mm_movie_edit_actor(kind, &q, &t.s) == !fail);
             CHECK(t.sceneScopes == 1 && t.contentBindings == 1);
-            CHECK(t.save_state.autosaveDirty == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND));
-            CHECK(t.invalidates == t.save_state.autosaveDirty && !t.nuked);
+            CHECK(t.save_state.autosaveDirty == !fail);
+            CHECK(t.invalidates == (!fail && kind != MM_MOVIE_EDIT_ACTOR_SOUND) && !t.nuked);
             if (t.invalidates)
                 CHECK(t.bars == (kind == MM_MOVIE_EDIT_SCALE));
             CHECK(t.restore == (has_undo && fail) && t.commits == (has_undo && !fail));
@@ -1775,12 +1775,13 @@ static int pasting(void)
 
 typedef struct ClipboardTest
 {
+    MMMovieSaveState save_state;
     MMMovieClipboardServices services;
     StageOwnerFixture stage;
     int has_scene, text_mode, route_only, formats, refs, paste_refs, text_success;
     int late_text, text_reads;
     int pasted, enabled_text, tool, text_queued, generic, diagnosis, cues;
-    int sounds, dirty, invalidated;
+    int sounds, invalidated;
 } ClipboardTest;
 
 static void *clip_scene(void *p)
@@ -1888,7 +1889,6 @@ static int clip_delete_survivor(void *p, int through_end)
     const MMActorStageEditServices stage = stage_fixture_services(&t->stage);
     return !t->sounds && !through_end && mm_actor_owner_stage_edit(&t->stage.owner, 0, &stage);
 }
-static void clip_dirty(void *p) { ++((ClipboardTest *)p)->dirty; }
 static void clip_invalidate(void *p) { ++((ClipboardTest *)p)->invalidated; }
 static void clip_init(ClipboardTest *t)
 {
@@ -1911,7 +1911,7 @@ static void clip_init(ClipboardTest *t)
     s->scene_sounds_enabled = clip_sounds_enabled;
     s->scene_sounds = clip_sounds;
     s->delete_actor = clip_delete_survivor;
-    s->dirty = clip_dirty;
+    s->save_state = &t->save_state;
     s->invalidate = clip_invalidate;
     s->paste_actor = clip_paste_actor;
     s->with_text_paste = clip_with_text_paste;
@@ -1999,7 +1999,7 @@ static int clipboard(void)
     t.sounds = 1;
     mm_movie_clipboard_click(MM_MOVIE_CLIP_CUT, 1, &t.services);
     CHECK(t.sounds && t.stage.exits == 1 && !t.stage.owner.runtime.state.onStage);
-    CHECK(t.dirty == 1 && t.invalidated == 1 && t.refs == 1);
+    CHECK(t.save_state.autosaveDirty && t.invalidated == 1 && t.refs == 1);
     clip_release(&t);
     stage_fixture_dispose(&t.stage);
     return 0;

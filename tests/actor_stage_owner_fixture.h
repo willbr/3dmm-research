@@ -108,7 +108,7 @@ static MMActorStageEditServices stage_fixture_services(StageOwnerFixture *f)
     edit->apply_event = stage_fixture_apply;
     edit->get_range = stage_fixture_range;
     edit->publish_range = stage_fixture_publish_range;
-    edit->dirty = edit->invalidate_range = stage_fixture_effect;
+    edit->invalidate_range = stage_fixture_effect;
     s.subroute.action.context = f;
     s.subroute.action.sounds.edits = *edit;
     s.subroute.action.action_flags = stage_fixture_flags;

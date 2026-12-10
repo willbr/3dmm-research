@@ -1,4 +1,5 @@
 #include "mm/actor_costume_edit.h"
+#include "mm/movie_save.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,10 +8,12 @@ static void check(int ok,int line) { if (!ok) { fprintf(stderr,"costume edit fai
 typedef struct Resource { int id,custom,refs; } Resource;
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorEvent event[8]; MMActorCostume value[8]; int count;
     MMActorState state; MMActorSounds sounds;
     Resource resource[2][3]; void *current; int custom;
-    int trace[100],traces,fetches,fail_fetch,reserves,fail_reserve,fail_insert,fail_apply,applied,dirty;
+    int trace[100],traces,fetches,fail_fetch,reserves,fail_reserve,fail_insert,fail_apply,applied;
 } Fixture;
 static void record(Fixture *f,int code) { CHECK(f->traces<100); f->trace[f->traces++]=code; }
 static MMI32 count(void *p) { return ((Fixture *)p)->count; }
@@ -52,12 +55,12 @@ static int insert(void *p,MMI32 i,MMU32 bytes,const void *value,const MMActorEve
 static void duplicate(void *p,MMI32 i, const MMTagServices *tags) { (void)tags; (void)p; (void)i; }
 static int apply(void *p,MMActorState *state,MMI32 i)
 { Fixture *f=(Fixture *)p; CHECK(f->event[i].aet==MM_ACTOR_COSTUME); record(f,1000); ++f->applied; state->cel=99; return !f->fail_apply; }
-static void dirty(void *p) { ++((Fixture *)p)->dirty; }
 static void range(void *p,MMActorEditRange *out) { (void)p; out->first=1; out->last=20; }
 static MMActorCostumeEditServices init(Fixture *f)
 {
     MMActorCostumeEditServices s; int type,id;
     memset(f,0,sizeof(*f)); memset(&s,0,sizeof(s)); mm_actor_state_init(&f->state);
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     CHECK(mm_actor_sounds_init(&f->sounds,NULL)); f->state.onStage=1; f->state.frame=2;
     f->state.nextEvent=f->state.firstEventInFrame=1; f->state.actionEvent=-1; f->state.addEvent=0;
     f->count=1; f->event[0].aet=MM_ACTOR_ADD;
@@ -67,7 +70,7 @@ static MMActorCostumeEditServices init(Fixture *f)
     s.context=f; s.current=current; s.fetch_material=material; s.fetch_custom=custom; s.release=release;
     s.body_set=body_set; s.edits.tables.reserve_events=reserve; s.edits.context=f; s.edits.tables.context=f; s.edits.tables.close_event_tag=close_tag;
     s.edits.tables.delete_event=remove_event; s.edits.scene_frame=scene; s.edits.tables.insert_event=insert;
-    s.edits.tables.duplicate_event_tag=duplicate; s.edits.apply_event=apply; s.edits.dirty=dirty; s.edits.get_range=range;
+    s.edits.tables.duplicate_event_tag=duplicate; s.edits.apply_event=apply; s.edits.scene_owner=&f->scene_owner; s.edits.get_range=range;
     return s;
 }
 static MMActorCostume costume(int custom,int id,int set)
@@ -115,10 +118,10 @@ static void setter_tests(void)
         CHECK(ok==(mode==0));
         if (mode==1) CHECK(f.traces==4 && !memcmp(f.trace,failed_reserve,sizeof(failed_reserve)));
         if (mode==0 || mode==3) CHECK(f.value[1].custom==2 && f.value[1].body_set==1 && f.state.cel==99);
-        CHECK(f.dirty==(mode==0)); done(&f);
+        CHECK(f.save_state.autosaveDirty==(mode==0)); done(&f);
     }
     s=init(&f); append(&f,0,0,0); incoming=costume(0,1,0); f.fail_insert=1;
     CHECK(!mm_actor_edit_set_costume(&f.state,&f.sounds,&f,7,0,&incoming.tag,1,0,&tables,&s));
-    CHECK(f.count==1 && f.applied==0 && !f.dirty); done(&f);
+    CHECK(f.count==1 && f.applied==0 && !f.save_state.autosaveDirty); done(&f);
 }
 int main(void) { fill_tests(); setter_tests(); puts("actor costume editing passed"); return 0; }

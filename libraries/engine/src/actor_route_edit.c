@@ -1,6 +1,7 @@
 /* Actor route editing converted from engine actor.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_route_edit.h"
+#include "mm/scene_owner.h"
 #include "mm/actor_action_edit.h"
 #include "mm/actor_path.h"
 #include "mm/actor_timeline.h"
@@ -211,7 +212,9 @@ void mm_actor_route_edit_delete_forward_core(MMActorState *state,void *route,voi
         { m->route_point(route,state->location.irpt,&point); point.dwr=0; s->write_point(route,state->location.irpt,&point); }
     }
 done:
-    publish(state,s); s->edits.dirty(s->edits.context); s->edits.get_range(s->edits.context,&range);
+    publish(state,s);
+    mm_scene_owner_mark_edit(s->edits.scene_owner);
+    s->edits.get_range(s->edits.context,&range);
     if (state->frame<range.first)
     {
         if (all)

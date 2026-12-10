@@ -48,7 +48,7 @@ struct Test
     MMSceneTrack *starts;
     Undo *active;
     Obj *seek_failure_exempt;
-    int live, undo_live, next_id, dirty, invalid, indicator, updated, placement, bind_fail, seek_actor_fail,
+    int live, undo_live, next_id, invalid, indicator, updated, placement, bind_fail, seek_actor_fail,
         seek_text_fail, insert_fail, roll_fail, roll_calls;
     int paste_diagnostics, new_fail, commit_fail, clears, not_undoable, dup_fail, dups, switched, switch_fail,
         seek_calls, seek_fail, flushes, history_notices, capture_fail, rebuild_fail, issues[7];
@@ -275,16 +275,6 @@ static void paste_diagnostic(void *p, int fault)
     CHECK(fault == MM_PASTE_EMPTY);
     ++t->paste_diagnostics;
 }
-static void dirty(void *p)
-{
-    ++((Test *)p)->dirty;
-    note((Test *)p, 15);
-}
-static void paste_dirty(void *p, void *scene)
-{
-    CHECK(p == scene);
-    dirty(scene);
-}
 static MMActorPasteServices bind_paste(void *p)
 {
     Obj *actor = p;
@@ -295,7 +285,6 @@ static MMActorPasteServices bind_paste(void *p)
     s.create.bind_body = paste_bind_body;
     s.is_text = paste_is_text;
     s.placement = paste_placement;
-    s.dirty = paste_dirty;
     s.diagnostic = paste_diagnostic;
     s.migrate_text = actor->test->paste_text;
     return s;
@@ -791,7 +780,7 @@ static void test_movie_actor_membership(void)
     CHECK(mm_rollcall_table_add(&movie.actors, "Neighbor", 8, &row));
     t.roll_fail = 1;
     CHECK(!mm_movie_actor_command(&insert, &edit) && !t.live && !t.starts->rows.count && !t.owner.selected_actor);
-    CHECK(!t.save_state.autosaveDirty && !t.dirty && !t.invalid && t.actor_cache_ops == 2);
+    CHECK(!t.save_state.autosaveDirty && !t.invalid && t.actor_cache_ops == 2);
     t.roll_fail = 0;
     CHECK(mm_movie_actor_command(&insert, &edit) && t.live == 1 && t.actor_cache_ops == 4 &&
           t.save_state.autosaveDirty);
@@ -892,7 +881,7 @@ static void test_actor_clipboard(void)
         CHECK(t.movie_edit_binds == 1 && t.clipboard_save_attempts == (outcome == SAVE_FAILED));
         CHECK(t.placement == (outcome == PASTE_OK ? 1 : outcome == RENAME_FAILED ? 2 : 0));
         CHECK(t.live == (outcome == PASTE_OK) && t.starts->rows.count == (outcome == PASTE_OK));
-        CHECK(t.save_state.autosaveDirty == (outcome == PASTE_OK || outcome == RENAME_FAILED));
+        CHECK(t.save_state.autosaveDirty == (outcome == PASTE_OK || outcome == RENAME_FAILED || outcome == ROLL_FAILED));
         CHECK(mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) == (outcome == PASTE_OK));
         CHECK((t.owner.selected_actor != NULL) == (outcome == PASTE_OK));
         CHECK(mm_actor_events_count(clipboard.payload.track.events) == 1);
@@ -1044,7 +1033,7 @@ static void test_actor(void)
         t.bind_fail = failure == 4;
         CHECK(!mm_scene_actor_add(a, &t.s) && a->refs == 1 && !t.starts->rows.count &&
               !mm_scene_member_count(&t.owner, MM_SCENE_ACTORS) && !a->roll &&
-              !t.dirty);
+              !t.save_state.autosaveDirty);
         release(&t, a);
         clean(&t);
     }
@@ -1083,10 +1072,10 @@ static void test_actor(void)
         CHECK(a->stage.owner.runtime.scene == &t && a->stage.owner.runtime.body == &t.owner &&
               a->stage.owner.runtime.state.frame == t.owner.data.currentFrame - failure);
         if (failure)
-            CHECK(t.paste_diagnostics == 1 && !t.dirty && !t.starts->rows.count);
+            CHECK(t.paste_diagnostics == 1 && !t.save_state.autosaveDirty && !t.starts->rows.count);
         else
         {
-            CHECK(t.updated == 1 && t.invalid == 2 && t.indicator == 2 && t.dirty == 1 && t.save_state.autosaveDirty);
+            CHECK(t.updated == 1 && t.invalid == 2 && t.indicator == 2 && t.save_state.autosaveDirty);
             CHECK(mm_actor_events_get_fixed(a->stage.owner.track.events, 0, &event) && event.nfrm == 1);
         }
         release(&t, a);

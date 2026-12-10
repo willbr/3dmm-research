@@ -1,6 +1,7 @@
 #ifndef ENGINE_ROUTE_EDIT_FIXTURE_H
 #define ENGINE_ROUTE_EDIT_FIXTURE_H
 #include "mm/actor_route_edit.h"
+#include "mm/movie_save.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,9 +10,11 @@ static void check(int ok,int line) { if (!ok) { fprintf(stderr,"route edit faile
 #define CHECK(x) check((x),__LINE__)
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorRoutePoint point[8]; MMActorEvent event[16]; MMI32 payload[16][12]; MMU32 bytes[16];
     MMI32 nodes,events; MMActorState state,view; MMActorSounds sounds; MMActorEditRange range;
-    int fail_insert,fail_reserve,fail_apply,reserves,applied,dirty,lives,hidden,defaults,recording,invalidated,swaps,diagnostics;
+    int fail_insert,fail_reserve,fail_apply,reserves,applied,lives,hidden,defaults,recording,invalidated,swaps,diagnostics;
     int *alive_observer,reset_seen,dirty_node;
 } Fixture;
 static MMU32 route_width(void *p) { (void)p; return 16; }
@@ -61,7 +64,6 @@ static void tag(void *p,MMI32 i, const MMTagServices *tags) { (void)tags; (void)
 static int scene(void *p,MMI32 *frame) { (void)p; (void)frame; return 0; }
 static void publish(void *p,const MMActorState *state) { ((Fixture *)p)->view=*state; }
 static void life(void *p) { ++((Fixture *)p)->lives; }
-static void dirty(void *p) { Fixture *f=(Fixture *)p; ++f->dirty; f->dirty_node=f->view.location.irpt; }
 static void hidden(void *p) { Fixture *f=(Fixture *)p; CHECK(f->view.onStage); ++f->hidden; }
 static void defaults(void *p)
 {
@@ -69,11 +71,17 @@ static void defaults(void *p)
     if (f->alive_observer) { CHECK(!*f->alive_observer); ++f->reset_seen; }
 }
 static void recording(void *p,int enabled) { Fixture *f=(Fixture *)p; CHECK(!enabled); f->recording=0; }
-static void range(void *p,MMActorEditRange *out) { *out=((Fixture *)p)->range; }
+static void range(void *p,MMActorEditRange *out)
+{
+    Fixture *f = p;
+    if (f->save_state.autosaveDirty)
+        f->dirty_node = f->view.location.irpt;
+    *out = f->range;
+}
 static void publish_range(void *p,const MMActorEditRange *value) { ((Fixture *)p)->range=*value; }
 static void invalidate(void *p) { ++((Fixture *)p)->invalidated; }
 static int reserve(void *p,MMU32 count,MMU32 bytes)
-{ Fixture *f=(Fixture *)p; CHECK(f->dirty && ((count==2 && bytes==8) || (count==1 && bytes==4))); return ++f->reserves!=f->fail_reserve; }
+{ Fixture *f=(Fixture *)p; CHECK(f->save_state.autosaveDirty && ((count==2 && bytes==8) || (count==1 && bytes==4))); return ++f->reserves!=f->fail_reserve; }
 static void diagnostic(void *p,int fault) { ((Fixture *)p)->diagnostics|=1<<fault; }
 static int apply(void *p,MMActorState *state,MMI32 i)
 {
@@ -91,6 +99,7 @@ static MMActorRouteEditServices init(Fixture *f)
 {
     MMActorRouteEditServices s; MMActorEditServices *e;
     memset(f,0,sizeof(*f)); memset(&s,0,sizeof(s)); mm_actor_state_init(&f->state);
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     CHECK(mm_actor_sounds_init(&f->sounds,NULL)); f->nodes=3;
     f->point[0].dwr=4*ONE; f->point[1].xyz.dxr=4*ONE; f->point[2].xyz.dxr=10*ONE;
     append(f,MM_ACTOR_ADD,0,0,1); append(f,MM_ACTOR_TWEAK,0,2,2);
@@ -100,7 +109,7 @@ static MMActorRouteEditServices init(Fixture *f)
     f->view=f->state; f->range.first=1; f->range.last=8; f->recording=1;
     e=&s.edits; e->context=f; e->tables.context=f; e->tables.close_event_tag=tag; e->tables.delete_event=remove_event; e->scene_frame=scene;
     e->publish=publish; e->tables.insert_event=insert_event; e->tables.duplicate_event_tag=tag; e->tables.write_payload=write_payload;
-    e->tables.copy_payload=copy_payload; e->apply_event=apply; e->dirty=dirty; e->get_range=range;
+    e->tables.copy_payload=copy_payload; e->apply_event=apply; e->scene_owner=&f->scene_owner; e->get_range=range;
     e->publish_range=publish_range; e->invalidate_range=invalidate;
     s.insert_point=insert_point; s.write_point=write_point; s.delete_points=delete_points; s.clear_route=clear_route;
     s.write_event=write_event; s.swap_events=swap; e->tables.reserve_events=reserve; s.life_dirty=life;

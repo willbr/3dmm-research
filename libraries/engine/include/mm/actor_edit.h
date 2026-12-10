@@ -22,6 +22,7 @@ typedef struct MMActorEditTables
 } MMActorEditTables;
 /* Borrow the event table and its tag services for the duration of the edit. */
 MMActorEditTables mm_actor_edit_tables(MMActorEventTable *, const MMTagServices *);
+struct MMSceneOwner;
 typedef struct MMActorEditServices
 {
     void *context;
@@ -32,7 +33,8 @@ typedef struct MMActorEditServices
     void (*publish)(void *, const MMActorState *);
     /* Apply may update state, including on failure. Other callbacks observe it. */
     int (*apply_event)(void *, MMActorState *, MMI32 index);
-    void (*dirty)(void *);
+    /* NULL for detached actors and edits staged by a larger transaction. */
+    const struct MMSceneOwner *scene_owner;
     void (*get_range)(void *, MMActorEditRange *);
     void (*invalidate_range)(void *);
     void (*publish_range)(void *, const MMActorEditRange *);

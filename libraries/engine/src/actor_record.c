@@ -1,6 +1,7 @@
 /* Actor recording converted from engine actor.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_record.h"
+#include "mm/scene_owner.h"
 #include "mm/actor_owner.h"
 #include "mm/actor_transaction.h"
 #include "mm/preview_actor.h"
@@ -251,7 +252,10 @@ int mm_actor_record_end(MMActorState *state,MMActorRecording *record,MMActorSoun
     if (!replace && !record->rejoining && (!freeze(state,sounds,events,actor,1,m,s) || !step(state,sounds,events,actor,0,m,s))) goto fail;
 finished:
     *s->subroute.lifetime.dirty=1; record->rejoining=record->recording=0;
-    publish(state,record,s); e->dirty(e->context); e->invalidate_range(e->context); return 1;
+    publish(state,record,s);
+    mm_scene_owner_mark_edit(e->scene_owner);
+    e->invalidate_range(e->context);
+    return 1;
 fail:
     restore(state,record,undo,s); record->rejoining=record->recording=0; publish(state,record,s); return 0;
 }

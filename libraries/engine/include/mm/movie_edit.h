@@ -1090,7 +1090,8 @@ extern "C"
         int (*scene_sounds_enabled)(void *scene);
         void (*scene_sounds)(void *scene, int enabled);
         int (*delete_actor)(void *actor, int through_scene_end);
-        void (*dirty)(void *scene), (*invalidate)(void *);
+        struct MMMovieSaveState *save_state;
+        void (*invalidate)(void *);
         void (*paste_actor)(void *, void *document);
         int (*with_text_paste)(void *, void *scene, void *document, MMTextBoxPasteApply);
         void (*enable_text)(void *);

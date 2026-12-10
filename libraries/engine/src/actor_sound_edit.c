@@ -1,6 +1,7 @@
 /* Actor sound editing converted from engine actrsnd.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_sound_edit.h"
+#include "mm/scene_owner.h"
 #include <string.h>
 static int cel(const MMActorState *state, MMI32 *out, const MMActorSoundEditServices *s)
 {
@@ -78,8 +79,7 @@ int mm_actor_sound_volume(MMActorState *state, MMActorSounds *list, void *events
             record.sound.volume = volume;
             mm_actor_sounds_put(list, j, &record);
         }
-    if (s->dirty)
-        s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->edits.scene_owner);
     return 1;
 }
 static int append(const MMActorSound *sound, MMSoundQuery *out, const MMActorSoundEditServices *s)
@@ -175,8 +175,7 @@ int mm_actor_sound_delete(MMActorState *state, MMActorSounds *list, void *events
             else ++j;
         }
     }
-    if (s->dirty)
-        s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->edits.scene_owner);
     return 1;
 }
 int mm_actor_sound_in_frame(const MMActorState *state, void *events, MMI32 scene_frame,

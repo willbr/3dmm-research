@@ -70,6 +70,7 @@ typedef struct Body
 struct Test
 {
     MMMovieSaveState save_state;
+    MMSceneOwner costume_scene;
     MMMovieContentServices s;
     MMTagServices tags;
     MMMovieState data;
@@ -435,11 +436,6 @@ static void text_range(void *p, MMActorEditRange *range)
     range->first = range->last = actor->owner.runtime.state.frame;
 }
 
-static void costume_dirty(void *p)
-{
-    (void)p;
-}
-
 static MMActorCostumeEditServices bind_costume(void *p)
 {
     Actor *actor = p;
@@ -448,7 +444,7 @@ static MMActorCostumeEditServices bind_costume(void *p)
     edit.current = current_costume;
     edit.edits.apply_event = apply_costume;
     edit.edits.get_range = text_range;
-    edit.edits.dirty = costume_dirty;
+    edit.edits.scene_owner = &actor->test->costume_scene;
     edit.edits.tables = mm_actor_edit_tables(actor->owner.track.events, &actor->test->tags);
     return edit;
 }
@@ -541,6 +537,7 @@ static void init(Test *t)
     MMMovieContentServices *s = &t->s;
     MMMovieEditServices *e = &s->edit;
     memset(t, 0, sizeof(*t));
+    mm_scene_owner_set_movie(&t->costume_scene, t, &t->save_state);
     t->before.test = t;
     t->after.test = t;
     t->before.cache.file = &t->before;

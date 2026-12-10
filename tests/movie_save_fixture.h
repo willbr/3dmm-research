@@ -13,13 +13,13 @@ class MovieSaveProbe
     }
     static void Container(PMovie movie, MMMovieContainer container)
     {
-        movie->_save.container = container;
+        movie->_document.save.container = container;
     }
     static MMMovieState *Data(PMovie movie)
     {
-        return &movie->_data;
+        return &movie->_document.movie;
     }
-    static bool AutosaveDirty(PMovie movie) { return movie->_save.autosaveDirty != 0; }
+    static bool AutosaveDirty(PMovie movie) { return movie->_document.save.autosaveDirty != 0; }
     static void Record(PMovie movie, std::vector<LegacyLong> &trace, int operation, bool result)
     {
         Filename path;
@@ -31,15 +31,16 @@ class MovieSaveProbe
         const auto temp = storage && mm_block_file_get_flags(storage->block_files, storage->owner->files.main_file, &flags)
                               ? LegacyLong((flags & MM_FILE_TEMP) != 0)
                               : -1;
+        const auto &save = movie->_document.save;
         LegacyLong row[] = {operation,
                             result,
-                            movie->_save.autosaveDirty,
-                            movie->_fDirty,
-                            movie->_save.closing,
-                            movie->_save.nameValid,
-                            movie->_save.readOnly,
-                            movie->_save.containerNamed,
-                            movie->_save.file != nullptr,
+                            save.autosaveDirty,
+                            save.documentDirty,
+                            save.closing,
+                            save.nameValid,
+                            save.readOnly,
+                            save.containerNamed,
+                            save.file != nullptr,
                             named,
                             named ? LegacyLong(path.Ftg()) : 0,
                             LegacyLong(movie->Iscen()),

@@ -5821,9 +5821,16 @@ and property edits, caption bounds and visibility, and actor track replay
 mark it at their existing publication points. Thumbnail refresh reads
 both native dirty flags.
 
-Next, connect actor-specific route, sound, costume and clipboard edits to
-the scene owner's save state. Keep commit and rollback ordering for staged
-actor edits, including the costume batch used by 3D Words.
+Studio actor event, route, recording, transform, sound and costume edits
+now publish through the C89 scene owner. Actor copy/paste marks the
+receiving scene, and actor cuts mark the movie's native save state.
+Sound-level batches and staged 3D Words costumes defer the mark until
+the batch is accepted. The native edits keep their original publication
+points, including earlier changes retained after some failures.
+
+Next, move actor-group tag edits and movie-view document commands off the
+remaining Studio save-state callbacks. Retire the legacy scene dirty
+method and keep view and history notifications in their current order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

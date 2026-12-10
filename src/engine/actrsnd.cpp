@@ -31,7 +31,6 @@ MMActorSoundEditServices Actor::_SoundEditServices()
     s.runtime = _SoundServices();
     s.edits = _EventEditServices();
     s.frame_queue = s.runtime.queue;
-    s.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
     s.sounds_suppressed = [](void *p) { return int((static_cast<Actor *>(p)->_Scene()->GrfScen() & fscenSounds) != 0); };
     s.set_sound_frame = [](void *p) { static_cast<Actor *>(p)->Pscen()->Pmvie()->Pmcc()->SetSndFrame(fTrue); };
     s.midi_error = [](void *) { PushErc(ercSocNoActrMidi); };

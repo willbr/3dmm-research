@@ -114,7 +114,7 @@ static void rotate_normalize_test(void)
     s=init_transform(&f); CHECK(rotate(&f,1,0x4000,&s) && f.normalises==1 && f.reserve_count==1 && f.reserve_bytes==48);
     memcpy(&matrix,f.sub.base.payload[2],sizeof(matrix)); CHECK(matrix.m[3][1]==1234); done(&f.sub);
     s=init_transform(&f); f.fail_event=1;
-    CHECK(rotate(&f,0,0x4000,&s) && f.sub.diagnostic_count==1 && f.sub.locates==1 && !f.sub.base.dirty && f.sub.base.events==2); done(&f.sub);
+    CHECK(rotate(&f,0,0x4000,&s) && f.sub.diagnostic_count==1 && f.sub.locates==1 && !f.sub.base.save_state.autosaveDirty && f.sub.base.events==2); done(&f.sub);
     s=init_transform(&f); f.sub.base.fail_reserve=1; CHECK(!rotate(&f,0,1,&s) && !f.sub.locates); done(&f.sub);
     s=init_transform(&f); f.sub.base.state.transform.rScaleStep=2*ONE;
     CHECK(mm_actor_transform_normalize(&f.sub.base.state,&f.sub.base.sounds,&f,&f,7,3,&tables,&s));
@@ -122,7 +122,7 @@ static void rotate_normalize_test(void)
     CHECK(f.sub.base.state.transform.aevpull.rScaleX==ONE && f.sub.base.state.transform.aevpull.rScaleY==ONE && !f.locks); done(&f.sub);
     s=init_transform(&f);
     CHECK(mm_actor_transform_normalize(&f.sub.base.state,&f.sub.base.sounds,&f,&f,7,0,&tables,&s));
-    CHECK(f.reserve_count==3 && !f.reserve_bytes && f.sub.locates==1 && !f.sub.base.dirty); done(&f.sub);
+    CHECK(f.reserve_count==3 && !f.reserve_bytes && f.sub.locates==1 && !f.sub.base.save_state.autosaveDirty); done(&f.sub);
 }
 static void movement_test(void)
 {
@@ -130,9 +130,9 @@ static void movement_test(void)
     MMActorEntrance entrance; MMActorMatrix matrix; int scope;
     s=init_transform(&f); CHECK(move_route(&f,&delta,0,&s) && f.outputs==1 && !f.output_value && !f.sub.base.reserves); done(&f.sub);
     s=init_transform(&f); delta.dxr=ONE; f.sub.base.fail_reserve=1; f.require_output=1;
-    CHECK(!move_route(&f,&delta,0,&s) && f.output_value && !f.sub.base.dirty && !f.sub.locates); done(&f.sub);
+    CHECK(!move_route(&f,&delta,0,&s) && f.output_value && !f.sub.base.save_state.autosaveDirty && !f.sub.locates); done(&f.sub);
     s=init_transform(&f); delta.dxr=0; delta.dyr=-ONE;
-    CHECK(move_route(&f,&delta,MM_MOVE_GROUND,&s) && f.output_value && !f.sub.locates && f.sub.base.dirty==2);
+    CHECK(move_route(&f,&delta,MM_MOVE_GROUND,&s) && f.output_value && !f.sub.locates && f.sub.base.save_state.autosaveDirty);
     CHECK(!f.sub.base.state.subrouteTranslation.dyr && f.reserve_count==2 && f.reserve_bytes==60); done(&f.sub);
     delta.dxr=ONE; delta.dyr=0;
     for (scope=0;scope<3;++scope)
@@ -145,7 +145,7 @@ static void movement_test(void)
         done(&f.sub);
     }
     s=init_transform(&f); f.sub.base.state.addEvent=-1;
-    CHECK(!move_route(&f,&delta,0,&s) && f.output_value && !f.sub.base.dirty && !f.sub.locates); done(&f.sub);
+    CHECK(!move_route(&f,&delta,0,&s) && f.output_value && !f.sub.base.save_state.autosaveDirty && !f.sub.locates); done(&f.sub);
     s=init_transform(&f); f.sub.text=1;
     CHECK(move_route(&f,&delta,MM_MOVE_ORIENT|MM_MOVE_SUBROUTE,&s) && !f.distances); done(&f.sub);
     s=init_transform(&f); f.sub.base.state.actionFlags=MM_ACTOR_ROTATE_Y;

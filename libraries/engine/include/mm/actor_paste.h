@@ -25,7 +25,6 @@ typedef struct MMActorPasteServices
     void (*placement)(void *,MMActorPoint *);
     MMMovieSoundServices (*movie_sound)(void *scene);
     unsigned short (*camera_yaw)(void *,void *scene);
-    void (*dirty)(void *,void *scene);
     void (*diagnostic)(void *,int);
     const struct MMMovieSaveServices *working_save;
 } MMActorPasteServices;
@@ -50,7 +49,8 @@ typedef struct MMActorPasteServices
  * old tag in the row and releases the newly adopted reference. Dirty and final
  * route-translation publication happen only on success.
  */
-int mm_actor_paste(MMActorOwner *, MMI32 frame, void *scene, const MMActorPasteServices *);
+int mm_actor_paste(MMActorOwner *, MMI32 frame, void *scene, const struct MMSceneOwner *destination,
+                   const MMActorPasteServices *);
 #ifdef __cplusplus
 }
 #endif

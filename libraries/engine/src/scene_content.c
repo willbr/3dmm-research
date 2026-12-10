@@ -247,7 +247,7 @@ int mm_scene_actor_paste(void *actor, const MMSceneContentServices *s)
     MMActorPasteServices paste = s->actor_paste(actor);
     if (s->working_save)
         paste.working_save = s->working_save;
-    if (!mm_actor_paste(owner, s->events.owner->data.currentFrame, s->context, &paste) ||
+    if (!mm_actor_paste(owner, s->events.owner->data.currentFrame, s->context, s->events.owner, &paste) ||
         !mm_scene_actor_add(actor, s))
         return 0;
     s->invalidate(s->context);

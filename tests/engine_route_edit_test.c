@@ -18,7 +18,7 @@ static void forward_test(void)
     Fixture f; MMActorRouteEditServices s; int alive,mode;
     s=init(&f); mm_actor_route_edit_delete_forward_core(&f.state,&f,&f,0,&alive,-1,&tables,&s);
     CHECK(alive && f.nodes==3 && f.events==3 && f.state.location.irpt==1 && !f.state.location.dwrOffset);
-    CHECK(f.point[1].xyz.dxr==4*ONE && f.point[0].dwr==2*ONE && !f.invalidated && f.lives==1 && f.dirty==1);
+    CHECK(f.point[1].xyz.dxr==4*ONE && f.point[0].dwr==2*ONE && !f.invalidated && f.lives==1 && f.save_state.autosaveDirty);
     CHECK(f.event[1].rtel.irpt==1 && !f.event[1].rtel.dwrOffset); mm_actor_sounds_dispose(&f.sounds);
     for (mode=0;mode<5;++mode)
     {
@@ -34,7 +34,7 @@ static void forward_test(void)
     }
     s=init(&f); f.state.frame=0; f.state.nextEvent=f.state.firstEventInFrame=0; alive=1; f.alive_observer=&alive;
     mm_actor_route_edit_delete_forward_core(&f.state,&f,&f,1,&alive,-1,&tables,&s);
-    CHECK(!alive && !f.nodes && !f.events && f.dirty_node==-1 && f.reset_seen==1 && !f.recording);
+    CHECK(!alive && !f.nodes && !f.events && f.save_state.autosaveDirty && f.dirty_node==-1 && f.reset_seen==1 && !f.recording);
     CHECK(f.hidden==1 && f.defaults==1 && !f.state.onStage && f.state.addEvent==-1 && f.state.location.irpt==0);
     CHECK(!f.invalidated && f.range.first==1 && f.range.last==8); mm_actor_sounds_dispose(&f.sounds);
 }

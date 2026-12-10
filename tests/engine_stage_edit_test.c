@@ -106,7 +106,7 @@ static void reservation_test(void)
         CHECK(!enter(&f,&s));
         CHECK(f.counts[0]==(nonempty?8U:4U));
         CHECK(f.sizes[0]==(nonempty?36+sizeof(MMActorCostume)+48+4+12:36));
-        CHECK(f.point_reserves==failure && !f.placements && !f.sub.base.dirty && !f.sub.base.invalidated);
+        CHECK(f.point_reserves==failure && !f.placements && !f.sub.base.save_state.autosaveDirty && !f.sub.base.invalidated);
         CHECK(!memcmp(&before,&f.sub.base.state,sizeof(before)));
         done(&f.sub);
     }

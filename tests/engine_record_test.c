@@ -381,7 +381,7 @@ static MMActorRecordGestureServices gesture_init(GestureFixture *f)
     edit->context = f;
     edit->tables = mm_actor_edit_tables(f->owner.track.events, NULL);
     edit->scene_frame = gesture_scene_frame; edit->apply_event = gesture_apply;
-    edit->dirty = edit->invalidate_range = edit->update_sound_frame = gesture_noop;
+    edit->invalidate_range = edit->update_sound_frame = gesture_noop;
     edit->get_range = gesture_range; edit->publish_range = gesture_publish_range;
     act = &f->record.subroute.action;
     act->context = f; act->action_flags = gesture_action_flags; act->mark_life_dirty = gesture_life;

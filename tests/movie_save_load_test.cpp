@@ -487,7 +487,9 @@ class TrackTestActor : public Actor
             const auto &paste = *static_cast<const Paste *>(p);
             auto services = paste.services;
             services.working_save = scenes->working_save;
-            return mm_actor_paste(paste.actor, paste.frame, paste.scene, &services);
+            MMSceneRuntimeServices runtime;
+            Scene::BindRuntime(paste.scene, &runtime);
+            return mm_actor_paste(paste.actor, paste.frame, paste.scene, runtime.events.owner, &services);
         }, &request) > 0;
         vpers->Clear();
         auto record=[&](const void *p,size_t n) { return !snapshot || std::fwrite(p,1,n,snapshot)==n; };

@@ -6343,7 +6343,8 @@ detection and bulk scene-tag resolution. It preserves partial query outputs afte
 each successful append, output-table ownership on failure, earlier motion-binding
 lookup, action/frame stopping rules and the second metadata query after deleting
 motion events. Failure at that second query retains prior event deletions and
-leaves the motion list and dirty notification untouched.
+leaves the motion list and save state untouched. Accepted sound-level batches
+mark the movie through the scene owner after state and indicator publication.
 
 Actor sound insertion and bulk resolution call the C89 movie sound controller
 to adopt local sound links and resolve their scene slots. Studio supplies the
@@ -6482,10 +6483,11 @@ implementations and final C++ facade removal remain unfinished.
 `actor_route_edit.c` owns route-point insertion, event relocation after node
 insertion/deletion, forward/backward event searches, reachable-subroute lookup,
 single-frame Add deletion, truncation, and private/public forward deletion.
-Hide/reset/rewind ordering now also executes in C. Native adapters supply table
-primitives, body visibility/default-costume operations, owner flags, scene dirty
-notifications and diagnostics; project-owned table/body/resource implementations
-remain temporary C++ dependencies.
+Hide/reset/rewind ordering now also executes in C. Route edits mark the
+attached scene owner's save state directly. Native adapters supply table
+primitives, body visibility and default-costume operations, owner flags and
+diagnostics. Project-owned table, body and resource implementations remain
+temporary C++ dependencies.
 
 Insertion preserves terminal zero-distance nodes and one-unit epsilon clamping,
 including updates to the caller's point. Failure leaves it unchanged. Event
@@ -7054,6 +7056,13 @@ registration and local snapshot release/optional transfer. Native callbacks
 adapt fixed operation arguments and call the already migrated C core edits.
 Action snapshot outputs are assigned only after successful undo registration;
 failure leaves them untouched. Failed core/undo registration restores first.
+
+The actor edit services lend the active C89 scene owner. Actor events,
+recording, transforms and costumes mark its native save state. The 3D Words
+costume stage omits the scene binding during the provisional batch and
+publishes the accepted change through the live scene. Actor paste receives
+the destination scene owner independently of the source actor. Clipboard
+cuts publish to the movie that owns the current Studio view.
 
 Deletion keeps its special case for a subroute's Add frame. Otherwise it saves
 the event cursor, seeks back, deletes forward, publishes alive, reads back the

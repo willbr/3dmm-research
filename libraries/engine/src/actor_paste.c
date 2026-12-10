@@ -1,6 +1,7 @@
 /* Actor paste policy converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_paste.h"
+#include "mm/scene_owner.h"
 #include "mm/actor_effect.h"
 #include "mm/movie_save.h"
 #include "mm/text_resource.h"
@@ -49,7 +50,8 @@ static int transfer_template(MMActorRuntime *r, void *scene, const MMActorPasteS
     return 1;
 }
 
-int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMActorPasteServices *s)
+int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMSceneOwner *destination,
+                   const MMActorPasteServices *s)
 {
     MMActorRuntime *r = &actor->runtime;
     MMActorEventTable *events = actor->track.events;
@@ -141,6 +143,6 @@ int mm_actor_paste(MMActorOwner *actor, MMI32 frame, void *scene, const MMActorP
         mm_actor_events_set_payload(events, 0, &entrance);
     }
     mm_actor_state_origin(&r->state, &r->origin);
-    s->dirty(s->context, r->scene);
+    mm_scene_owner_mark_edit(destination);
     return 1;
 }

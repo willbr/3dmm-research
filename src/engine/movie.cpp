@@ -4102,7 +4102,7 @@ MMMovieClipboardServices MovieView::_ClipboardServices(ClipboardHost *host)
     s.delete_actor = [](void *actor, int throughEnd) -> int {
         return static_cast<PActor>(actor)->FDelete(throughEnd != 0);
     };
-    s.dirty = [](void *scene) { static_cast<PScene>(scene)->MarkDirty(); };
+    s.save_state = &host->view->Pmvie()->_document.save;
     s.invalidate = [](void *p) { static_cast<ClipboardHost *>(p)->view->Pmvie()->InvalViews(); };
     s.paste_actor = [](void *p, void *document) {
         auto actor = static_cast<PActorClipboard>(static_cast<PDocumentBase>(document));

@@ -1,6 +1,7 @@
 /* Actor event editing converted from engine actor.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_edit.h"
+#include "mm/scene_owner.h"
 #include "mm/actor_track.h"
 #include <string.h>
 
@@ -215,7 +216,7 @@ int mm_actor_edit_add_apply(MMActorState *state, MMActorSounds *list, void *even
     }
     if (state->nextEvent==added) ++state->nextEvent;
     publish(s,state);
-    s->dirty(s->context);
+    mm_scene_owner_mark_edit(s->scene_owner);
     s->get_range(s->context,&range);
     if (state->frame<range.first)
     {

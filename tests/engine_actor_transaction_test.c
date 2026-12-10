@@ -1,4 +1,5 @@
 #include "mm/actor_transaction.h"
+#include "mm/movie_save.h"
 #include "mm/actor_effect.h"
 #include "mm/frame_sound.h"
 #include "engine_sound_lookup_fixture.h"
@@ -16,6 +17,8 @@ typedef struct Actor
 
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorTransactionServices transaction;
     MMActorDeleteServices deletion;
     void *snapshot;
@@ -24,7 +27,7 @@ typedef struct Fixture
     MMActorUndoState undo;
     MMMovieUndoContext undo_context;
     int body_refs, template_refs, track_blocks, undo_refs;
-    int edited, registered, restored, detached, trash, alive_writes;
+    int registered, restored, detached, trash, alive_writes;
     int fail_duplicate, fail_apply, fail_undo_create, fail_undo, fail_seek, fail_lifetime;
     int has_output, seeks, frames[2], sounds, faults, last_fault, hidden;
     int second_subroute, keep_original, detach_on_seek, expect_sound;
@@ -155,7 +158,6 @@ static void restored(void *p,void *scene)
     mark(f,'R');
     CHECK(scene==f);
     CHECK(f->live.owner.runtime.state.frame==10 && f->live.owner.runtime.state.nextEvent==3);
-    f->edited=0;
     ++f->restored;
 }
 
@@ -224,13 +226,6 @@ static void publish_alive(void *p,int value,int trashed)
 static void publish_edit(void *p,const MMActorState *state)
 {
     ((Fixture *)p)->live.owner.runtime.state=*state;
-}
-
-static void dirty_edit(void *p)
-{
-    Fixture *f=(Fixture *)p;
-    mark(f,'F');
-    ++f->edited;
 }
 
 static void get_range(void *p,MMActorEditRange *range)
@@ -333,6 +328,7 @@ static void init(Fixture *f)
     MMActorUndoCreateServices *undo;
     MMActorSubrouteEditServices *edit;
     memset(f,0,sizeof(*f));
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     actors=&f->transaction.actors;
     actors->context=f;
     actors->owner=owner;
@@ -361,7 +357,7 @@ static void init(Fixture *f)
     edit->timeline=mm_actor_track_timeline_services();
     edit->route.edits.context=f;
     edit->route.edits.publish=publish_edit;
-    edit->route.edits.dirty=dirty_edit;
+    edit->route.edits.scene_owner=&f->scene_owner;
     edit->route.edits.get_range=get_range;
     edit->route.edits.publish_range=publish_range;
     edit->route.life_dirty=dirty_life;
@@ -565,7 +561,7 @@ static void release_pending(void *sound) { --*(int *)sound; }
 
 static void sound_edits(void)
 {
-    static const char *traces[] = {"UAPFVJGW", "U", "UW", "UAPVRW", "UAPFVJRW"};
+    static const char *traces[] = {"UAPVJGW", "U", "UW", "UAPVRW", "UAPVJRW"};
     const MMActorEvent earlier_cue = {MM_ACTOR_SOUND, 9, {0, 0, 0}};
     Fixture f;
     MMActorEvent event;
@@ -601,10 +597,10 @@ static void sound_edits(void)
         CHECK(cue.sound.tag.number == (fail ? 33 : 44));
         CHECK(f.live.owner.runtime.state.frame == 10 && !f.live.owner.runtime.state.cel);
         if (fail)
-            CHECK(!f.registered && !f.edited && f.live.owner.track.events == f.original_events);
+            CHECK(!f.registered && f.save_state.autosaveDirty == (fail == 4) && f.live.owner.track.events == f.original_events);
         else
         {
-            CHECK(f.registered && f.edited && f.undo_context.frame == 10 && f.undo.track.track.events == f.original_events);
+            CHECK(f.registered && f.save_state.autosaveDirty && f.undo_context.frame == 10 && f.undo.track.track.events == f.original_events);
             CHECK(mm_actor_events_get_fixed(f.live.owner.track.events, 3, &event) && event.aet == MM_ACTOR_SOUND);
         }
         mm_frame_sound_queue_dispose(&f.pending_audio);
@@ -631,7 +627,7 @@ static void edits(void)
         CHECK(mm_actor_events_get_fixed(f.live.owner.track.events,0,&event));
         if (!fail)
         {
-            CHECK(f.registered==1 && f.detached && f.edited);
+            CHECK(f.registered==1 && f.detached && f.save_state.autosaveDirty);
             CHECK(f.snapshot==(mode==2?(void *)&f.copy:(void *)&f));
             CHECK(f.copy.refs==(mode==2?2:1) && f.body_refs==1 && f.template_refs==2);
             CHECK(f.live.owner.runtime.state.cel==3 && f.live.owner.runtime.state.frozen);
@@ -640,7 +636,7 @@ static void edits(void)
         }
         else
         {
-            CHECK(f.snapshot==&f && !f.registered && !f.edited);
+            CHECK(f.snapshot==&f && !f.registered && f.save_state.autosaveDirty == (fail >= 4));
             if (fail<=2) CHECK(!strcmp(f.trace,duplicate_fail_traces[fail-1]));
             CHECK(!f.copy.refs && f.body_refs==1 && f.template_refs==1);
             CHECK(event.nfrm==f.add_frame && f.live.owner.runtime.state.frame==10);
@@ -673,7 +669,7 @@ static int transform_appearance(void *p, void *actor)
 
 static void transforms(void)
 {
-    static const char *traces[] = {"FFUJW", "", "FFR", "FFUJWR", "FFUR"};
+    static const char *traces[] = {"UJW", "", "R", "UJWR", "UR"};
     Fixture f;
     MMActorTransformEditServices edit = {0};
     MMActorTransformRequest request = {0};
@@ -811,8 +807,8 @@ static void deletion(void)
     Fixture f;
     int fail;
     init(&f); CHECK(delete_actor(&f,0,1));
-    CHECK(!strcmp(f.trace,"DSFOSHUJWZL") && f.frames[0]==9 && f.frames[1]==10);
-    CHECK(f.alive.alive==1 && f.copy.refs==1 && f.edited==1);
+    CHECK(!strcmp(f.trace,"DSOSHUJWZL") && f.frames[0]==9 && f.frames[1]==10);
+    CHECK(f.alive.alive==1 && f.copy.refs==1 && f.save_state.autosaveDirty==1);
     CHECK(mm_actor_events_count(f.live.owner.track.events)==2);
     CHECK(f.live.owner.runtime.last==9 && !f.live.owner.runtime.life_dirty);
     done(&f);
@@ -821,10 +817,10 @@ static void deletion(void)
     CHECK(mm_actor_events_count(f.live.owner.track.events)==3 && mm_actor_path_count(f.live.owner.track.route)==1);
     done(&f);
     init(&f); f.add_frame=10; CHECK(delete_actor(&f,0,1));
-    CHECK(!strcmp(f.trace,"DFEOUJWZL") && !f.seeks && !f.sounds && !f.alive.alive);
+    CHECK(!strcmp(f.trace,"DEOUJWZL") && !f.seeks && !f.sounds && !f.alive.alive);
     done(&f);
     init(&f); f.add_frame=10; f.second_subroute=1; CHECK(delete_actor(&f,0,1));
-    CHECK(!strcmp(f.trace,"DFESOUJWZL") && f.seeks==1 && f.frames[0]==10 && f.alive.alive);
+    CHECK(!strcmp(f.trace,"DESOUJWZL") && f.seeks==1 && f.frames[0]==10 && f.alive.alive);
     CHECK(mm_actor_events_count(f.live.owner.track.events)==3 && f.live.owner.runtime.first==20);
     done(&f);
     init(&f); f.add_frame=10; CHECK(delete_actor(&f,0,0) && !f.alive_writes && f.alive.alive==7);
@@ -842,14 +838,14 @@ static void deletion(void)
     init(&f); f.fail_duplicate=1; CHECK(!delete_actor(&f,0,0) && !strcmp(f.trace,"D") && !f.trash);
     done(&f);
     init(&f); f.add_frame=10; f.second_subroute=1; f.fail_seek=1; CHECK(!delete_actor(&f,0,1));
-    CHECK(!strcmp(f.trace,"DFESXL") && f.edited==1 && !f.restored && !f.copy.refs && f.alive.alive==7);
+    CHECK(!strcmp(f.trace,"DESXL") && f.save_state.autosaveDirty==1 && !f.restored && !f.copy.refs && f.alive.alive==7);
     CHECK(mm_actor_events_count(f.live.owner.track.events)==3 && f.live.owner.runtime.first==20);
     done(&f);
     for (fail=1;fail<=2;++fail)
     {
         init(&f); f.fail_seek=fail; CHECK(!delete_actor(&f,0,1));
         CHECK(f.seeks==fail && !f.restored && !f.registered && !f.copy.refs && f.last_fault==MM_TRANSACTION_SEEK_FAILED);
-        CHECK(f.alive_writes==(fail==2) && f.edited==(fail==2) && f.frames[0]==9);
+        CHECK(f.alive_writes==(fail==2) && f.save_state.autosaveDirty==(fail==2) && f.frames[0]==9);
         done(&f);
     }
     init(&f); f.fail_lifetime=1; CHECK(delete_actor(&f,0,1));
@@ -857,7 +853,7 @@ static void deletion(void)
     CHECK(f.live.owner.runtime.last==2147483647L && f.live.owner.runtime.life_dirty);
     done(&f);
     init(&f); f.fail_undo=1; CHECK(!delete_actor(&f,0,1));
-    CHECK(f.restored==1 && f.alive.alive==1 && f.alive_writes==1 && !f.edited && !f.copy.refs && !f.faults);
+    CHECK(f.restored==1 && f.alive.alive==1 && f.alive_writes==1 && f.save_state.autosaveDirty && !f.copy.refs && !f.faults);
     done(&f);
 }
 

@@ -1192,7 +1192,8 @@ MMActorEditServices Actor::_EventEditServices()
         *state=actor->_owner.runtime.state;
         return int(ok);
     };
-    services.dirty = [](void *p) { static_cast<Actor *>(p)->_Scene()->MarkDirty(); };
+    if (const auto scene = _Scene())
+        services.scene_owner = &scene->_owner;
     services.get_range = [](void *p, MMActorEditRange *range) {
         auto actor=static_cast<Actor *>(p); range->first=actor->_owner.runtime.first; range->last=actor->_owner.runtime.last;
     };

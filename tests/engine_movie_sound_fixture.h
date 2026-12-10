@@ -33,7 +33,11 @@ static bool TestClassicWaveCache(std::vector<byte> &wave)
 class MovieSoundFixtureAccess : public Movie
 {
   public:
-    static MMMovieState *Data(PMovie movie) { auto member=&MovieSoundFixtureAccess::_data; return &(movie->*member); }
+    static MMMovieState *Data(PMovie movie)
+    {
+        auto member = &MovieSoundFixtureAccess::_document;
+        return &(movie->*member).movie;
+    }
 };
 static bool CopyFixtureSound(PMovie movie, MMResourceCache *source, MMU32 number, MMU32 *output)
 {

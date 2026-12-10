@@ -1,4 +1,5 @@
 #include "mm/actor_sound_edit.h"
+#include "mm/movie_save.h"
 #include "chunk_seed_fixture.h"
 #include "engine_sound_lookup_fixture.h"
 #include <stdio.h>
@@ -10,10 +11,12 @@ typedef union Payload { MMActorSound sound; MMI32 action[2]; } Payload;
 typedef struct QueryCache { ChunkIndexFixture *archive; int references; } QueryCache;
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorState state, view;
     MMActorSounds list;
     MMActorEvent event[20]; Payload data[20]; int count;
-    int calls, fail_count, dirty, closed, deleted, indicator, query_live, query_fail;
+    int calls, fail_count, closed, deleted, indicator, query_live, query_fail;
     int resolve_fail, fetches, fetch_fail, reserve_fail, insert_fail, suppressed, set_frame, midi;
     QueryCache resolved_cache;
     MMSoundTags *query_output;
@@ -50,7 +53,6 @@ static void indicator(void *p)
 { Fixture *f=(Fixture *)p; ++f->indicator; CHECK(f->view.nextEvent==f->state.nextEvent); }
 static int cel_count(void *p, MMI32 action, MMI32 *out)
 { Fixture *f=(Fixture *)p; (void)action; *out=4; return ++f->calls!=f->fail_count; }
-static void dirty(void *p) { ++((Fixture *)p)->dirty; }
 static void *resize_query(void *p, void *data, MMU32 old_bytes, MMU32 bytes, int priority)
 {
     Fixture *f = p;
@@ -187,6 +189,7 @@ static MMActorSoundEditServices init(Fixture *f)
 {
     MMActorSoundEditServices s;
     memset(f,0,sizeof(*f)); memset(&s,0,sizeof(s));
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     mm_actor_state_init(&f->state); CHECK(mm_actor_sounds_init(&f->list,NULL));
     f->state.action=0; f->state.cel=5; f->state.frame=4; f->state.actionEvent=0;
     f->info.style=2; f->info.volume=222; f->suppressed=1;
@@ -200,8 +203,7 @@ static MMActorSoundEditServices init(Fixture *f)
     s.edits.scene_frame=scene; s.edits.publish=publish; s.edits.update_sound_frame=indicator;
     s.edits.tables.insert_event=insert_event; s.edits.tables.duplicate_event_tag=duplicate_tag;
     s.edits.tables.write_payload=write_payload; s.edits.tables.copy_payload=copy_payload; s.edits.apply_event=apply_event;
-    s.edits.dirty=dirty; s.edits.get_range=get_range; s.edits.invalidate_range=invalidate;
-    s.dirty=dirty;
+    s.edits.scene_owner=&f->scene_owner; s.edits.get_range=get_range; s.edits.invalidate_range=invalidate;
     s.edits.tables.reserve_events=reserve;
     s.sounds_suppressed=suppressed; s.set_sound_frame=set_frame; s.midi_error=midi;
     s.default_sound=default_sound;
@@ -304,7 +306,7 @@ static void edit_tests(void)
     CHECK(mm_actor_sounds_get(&f.list,0,&record) && record.sound.volume==333);
     f.fail_count=f.calls+2;
     CHECK(!mm_actor_sound_delete(&f.state,&f.list,&f,2,1,&tables,&s));
-    CHECK(f.count==3 && f.deleted==1 && f.list.count==1 && f.dirty==1 && f.state.nextEvent==3);
+    CHECK(f.count==3 && f.deleted==1 && f.list.count==1 && f.save_state.autosaveDirty==1 && f.state.nextEvent==3);
     f.state.frame=4; f.state.firstEventInFrame=2;
     CHECK(mm_actor_sound_in_frame(&f.state,&f,4,&tables));
     CHECK(!mm_actor_sound_in_frame(&f.state,&f,5,&tables));

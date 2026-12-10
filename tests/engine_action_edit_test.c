@@ -1,4 +1,5 @@
 #include "mm/actor_action_edit.h"
+#include "mm/movie_save.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,9 +8,11 @@ static void check(int ok,int line) { if (!ok) { fprintf(stderr,"action edit fail
 #define CHECK(x) check((x),__LINE__)
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorEvent event[24]; MMI32 data[24][12]; MMU32 bytes[24]; int count;
     MMActorState state; MMActorSounds sounds; MMActorEditRange range;
-    int locked,locks,unlocks,removed,applied,dirty,life,invalidated,reserves,metadata,defaults,text_queries;
+    int locked,locks,unlocks,removed,applied,life,invalidated,reserves,metadata,defaults,text_queries;
     int fail_reserve,fail_metadata,fail_apply,fail_defaults,text; MMU32 flags;
 } Fixture;
 static MMI32 count(void *p) { return ((Fixture *)p)->count; }
@@ -54,7 +57,6 @@ static int metadata(void *p,MMI32 action,MMU32 *flags)
 static int defaults(void *p,MMI32 action,MMI32 *count)
 { Fixture *f=(Fixture *)p; CHECK(action==2); ++f->defaults; *count=0; return !f->fail_defaults; }
 static int text(void *p) { Fixture *f=(Fixture *)p; ++f->text_queries; return f->text; }
-static void dirty(void *p) { ++((Fixture *)p)->dirty; }
 static void life(void *p) { ++((Fixture *)p)->life; }
 static void invalidate(void *p) { ++((Fixture *)p)->invalidated; }
 static void range(void *p,MMActorEditRange *out) { *out=((Fixture *)p)->range; }
@@ -65,6 +67,7 @@ static MMActorActionEditServices init(Fixture *f)
 {
     MMActorActionEditServices s; MMActorEditServices *e;
     memset(f,0,sizeof(*f)); memset(&s,0,sizeof(s)); mm_actor_state_init(&f->state);
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     CHECK(mm_actor_sounds_init(&f->sounds,NULL)); f->state.action=1; f->state.actionEvent=1;
     f->state.onStage=1; f->state.frame=3; f->state.location.dwrOffset=2*65536L;
     f->state.nextEvent=f->state.firstEventInFrame=2; f->state.addEvent=0; f->range.first=1; f->range.last=20;
@@ -72,7 +75,7 @@ static MMActorActionEditServices init(Fixture *f)
     s.sounds.context=f; s.sounds.edits.tables.reserve_events=reserve; s.sounds.runtime.context=f; s.sounds.runtime.cel_count=defaults;
     e=&s.sounds.edits; e->context=f; e->tables.context=f; e->tables.close_event_tag=tag; e->tables.delete_event=remove_event; e->scene_frame=scene;
     e->tables.insert_event=insert; e->tables.duplicate_event_tag=tag; e->tables.write_payload=write; e->tables.copy_payload=copy;
-    e->apply_event=apply; e->dirty=dirty; e->get_range=range; e->invalidate_range=invalidate;
+    e->apply_event=apply; e->scene_owner=&f->scene_owner; e->get_range=range; e->invalidate_range=invalidate;
     return s;
 }
 static void append(Fixture *f,int kind,MMI32 value,int offset)
@@ -95,7 +98,7 @@ static void action_test(void)
         CHECK(ok && f.state.action==2 && f.state.cel==3 && f.state.frozen==((mode&40)!=0));
         want_step=!(mode&7) && !(mode&8);
         CHECK(f.applied==2+want_step && f.reserves==1+want_step && f.life==1 && f.invalidated==1);
-        CHECK(f.defaults==((mode&16)?0:1) && f.metadata==1 && f.dirty==2+want_step);
+        CHECK(f.defaults==((mode&16)?0:1) && f.metadata==1 && f.save_state.autosaveDirty);
         if (want_step) CHECK(f.state.step==-65536L);
         mm_actor_sounds_dispose(&f.sounds);
     }
@@ -110,7 +113,7 @@ static void action_test(void)
         if (mode==5) f.fail_reserve=2;
         if (mode==6) f.fail_apply=3;
         CHECK(!mm_actor_edit_set_action(&f.state,&f.sounds,&f,7,2,3,0,0,&tables,&s));
-        CHECK(f.life==(mode>=4) && f.dirty==(mode<3?0:mode<5?1:2));
+        CHECK(f.life==(mode>=4) && f.save_state.autosaveDirty==(mode>=3));
         if (mode>=2) CHECK(f.state.action==2 && f.state.cel==3);
         if (mode>=4) CHECK(f.state.frozen==0);
         mm_actor_sounds_dispose(&f.sounds);

@@ -1,4 +1,5 @@
 #include "mm/actor_edit.h"
+#include "mm/movie_save.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,10 +10,12 @@ typedef union Payload { MMActorSound sound; MMActorCostume costume; MMActorPoint
     MMActorMatrix matrix; MMI32 scalar; } Payload;
 typedef struct Fixture
 {
+    MMSceneOwner scene_owner;
+    MMMovieSaveState save_state;
     MMActorEvent event[16]; Payload payload[16]; MMU32 bytes[16]; int count;
     MMActorState state,view; MMActorSounds sounds; MMActorEditRange range,seen[2];
     MMI32 result;
-    int refs[2],closed,duplicated,published,applied,dirty,invalidated,fail_insert,fail_apply,observe_result;
+    int refs[2],closed,duplicated,published,applied,invalidated,fail_insert,fail_apply,observe_result;
 } Fixture;
 static MMU32 width(void *p) { (void)p; return 20; }
 static MMI32 count(void *p) { return ((Fixture *)p)->count; }
@@ -68,7 +71,6 @@ static void copy_payload(void *p,MMI32 dst,MMI32 src)
 { Fixture *f=(Fixture *)p; CHECK(f->bytes[dst]==f->bytes[src]); f->payload[dst]=f->payload[src]; }
 static int apply(void *p,MMActorState *state,MMI32 i)
 { Fixture *f=(Fixture *)p; CHECK(i>=0 && i<f->count); ++f->applied; state->cel=99; return !f->fail_apply; }
-static void dirty(void *p) { ++((Fixture *)p)->dirty; }
 static void range(void *p,MMActorEditRange *out) { *out=((Fixture *)p)->range; }
 static void invalidate(void *p)
 { Fixture *f=(Fixture *)p; CHECK(f->invalidated<2); f->seen[f->invalidated++]=f->range; }
@@ -77,12 +79,13 @@ static MMActorEditServices init(Fixture *f)
 {
     MMActorEditServices s;
     memset(f,0,sizeof(*f)); memset(&s,0,sizeof(s)); mm_actor_state_init(&f->state);
+    mm_scene_owner_set_movie(&f->scene_owner, f, &f->save_state);
     CHECK(mm_actor_sounds_init(&f->sounds,NULL)); f->state.onStage=1; f->state.frame=4;
     f->state.addEvent=0; f->state.firstEventInFrame=1; f->state.nextEvent=2; f->result=-99;
     f->range.first=1; f->range.last=30;
     s.context=f; s.tables.context=f; s.tables.close_event_tag=close_tag; s.tables.delete_event=remove_event; s.scene_frame=scene;
     s.update_sound_frame=notify; s.publish=publish; s.tables.insert_event=insert; s.tables.duplicate_event_tag=duplicate;
-    s.tables.write_payload=write_payload; s.tables.copy_payload=copy_payload; s.apply_event=apply; s.dirty=dirty;
+    s.tables.write_payload=write_payload; s.tables.copy_payload=copy_payload; s.apply_event=apply; s.scene_owner=&f->scene_owner;
     s.get_range=range; s.invalidate_range=invalidate; s.publish_range=publish_range;
     return s;
 }
@@ -127,13 +130,13 @@ static void apply_test(void)
     f.range.first=10; f.range.last=-10;
     CHECK(mm_actor_edit_add_apply(&f.state,&f.sounds,&f,23,MM_ACTOR_MOVE,sizeof(fresh),&fresh,&tables,&s));
     CHECK(f.count==2 && f.payload[1].point.dxr==5*ONE && f.state.subrouteTranslation.dxr==9*ONE);
-    CHECK(f.state.routeTranslation.dxr==42*ONE && f.applied==0 && f.dirty==1);
+    CHECK(f.state.routeTranslation.dxr==42*ONE && f.applied==0 && f.save_state.autosaveDirty);
     CHECK(f.invalidated==2 && f.seen[0].first==10 && f.seen[1].first==4 && f.range.first==4 && f.range.last==4);
     mm_actor_sounds_dispose(&f.sounds);
     s=init(&f); append(&f,MM_ACTOR_ADD,0,NULL,1); append(&f,MM_ACTOR_FREEZE,4,&value,4);
     f.fail_apply=1;
     CHECK(!mm_actor_edit_add_apply(&f.state,&f.sounds,&f,23,MM_ACTOR_FREEZE,4,&value,&tables,&s));
-    CHECK(f.count==2 && f.applied==1 && f.state.cel==99 && f.view.cel==99 && !f.dirty && !f.invalidated);
+    CHECK(f.count==2 && f.applied==1 && f.state.cel==99 && f.view.cel==99 && !f.save_state.autosaveDirty && !f.invalidated);
     mm_actor_sounds_dispose(&f.sounds);
 }
 static void rotation_test(void)

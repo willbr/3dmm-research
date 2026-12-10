@@ -47662,3 +47662,38 @@ fresh Studio and Marcus captures. All 136 seek results and 54 comparison
 statuses matched `20261210T131515Z-6a47a976`.
 
 Evidence is in `tmp/c89-native-scene-save-state`.
+
+## C89 save publication for Studio actor edits (10 December 2026)
+
+Studio's actor event, route, recording, transform, costume and sound edits
+now mark the attached C89 scene owner's save state. Actor paste marks its
+destination, and cutting an actor marks the view's movie. Sound level
+batches and 3D Words costume staging defer the mark until acceptance.
+Tests cover early failure, publication before late failure, and the
+rollback and undo paths.
+
+The x64 configuration passed all 51 selected checks, including the
+headless Movie save/load fixture and 34 syntax checks. The x86
+configuration passed 17 checks. All twelve changed C files compiled
+in strict C89 for Linux. The headless save and sound fixtures now read
+the document fields from their C89 owner. Marcus rebuilt and relaunched.
+
+Studio repeated track editing, costume changes and rename, staging and
+cut, queued and motion sound edits, actor and route clipboard workflows,
+and the 3D Words easel workflow. Sixteen saved `.3MM` files matched the
+previous build byte for byte. Reopen observations and all seven easel
+captures matched. The nine VMM workflow checks passed and six VMM
+outputs matched byte for byte.
+
+The general retail corpus `20261210T134000Z-02006461` completed 18 runs
+with fresh Studio and Marcus captures. All 136 seek results and 54
+comparison statuses matched `20261210T132609Z-60e6a1a4`.
+
+The authored costume, queued-sound and route-paste suite
+`20261210T134112Z-b01d805c` also completed 18 fresh runs. All 54 seek
+results and 54 comparison statuses matched the pre-change Studio suite
+`20261210T134259Z-f103f0fe`. Each port matched all nine retail route-paste
+images and seven of nine images in each of the costume and queued-sound
+movies. The existing pixel, timing and mixed-audio differences persisted.
+
+Evidence is in `tmp/c89-native-actor-save-state`.

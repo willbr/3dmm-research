@@ -1,6 +1,7 @@
 /* Actor transform/time editing converted from engine actor.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_transform_edit.h"
+#include "mm/scene_owner.h"
 #include "mm/actor_effect.h"
 #include "mm/actor_math.h"
 #include "mm/actor_owner.h"
@@ -195,7 +196,9 @@ int mm_actor_transform_move(MMActorState *state,MMActorSounds *sounds,void *rout
             e->tables.write_payload(e->tables.context,state->addEvent,&entrance);
         }
     }
-    mm_actor_state_origin(state,origin); publish(state,s); e->dirty(e->context);
+    mm_actor_state_origin(state,origin);
+    publish(state,s);
+    mm_scene_owner_mark_edit(e->scene_owner);
     if (movement.dxr || movement.dyr || movement.dzr) position(state,route,events,&state->position,m,s);
     return 1;
 }

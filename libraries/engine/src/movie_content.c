@@ -178,7 +178,7 @@ static int stage_text_costumes(void *actor, MMActorOwner *owner, const MMActorCo
     if (!batch || !batch->count)
         return 1;
     edit = s->costume(actor);
-    edit.edits.dirty = defer_text_notification;
+    edit.edits.scene_owner = NULL;
     edit.edits.invalidate_range = defer_text_notification;
     for (i = 0; i < batch->count; ++i)
     {
@@ -242,7 +242,7 @@ static int change_text(void *actor, const MMStringValue *name, MMI32 shape, cons
         if (changed_costume)
         {
             const MMActorCostumeEditServices edit = s->edit.costume(actor);
-            edit.edits.dirty(edit.edits.context);
+            mm_scene_owner_mark_edit(edit.edits.scene_owner);
             if (owner->runtime.first != previous.first || owner->runtime.last != previous.last)
                 edit.edits.invalidate_range(edit.edits.context);
         }

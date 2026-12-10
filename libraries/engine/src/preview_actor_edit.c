@@ -72,7 +72,7 @@ static MMActorEditServices event_edits(DraftEdit *edit)
     s.scene_frame = scene_frame;
     s.update_sound_frame = ignore;
     s.apply_event = apply_event;
-    s.dirty = s.invalidate_range = ignore;
+    s.invalidate_range = ignore;
     s.get_range = get_range;
     s.publish_range = publish_range;
     return s;

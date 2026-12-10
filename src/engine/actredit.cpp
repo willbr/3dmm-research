@@ -155,7 +155,6 @@ MMActorPasteServices Actor::_PasteServices()
     };
     s.movie_sound = ActorSceneSoundServices;
     s.camera_yaw=[](void *,void *p) { return mm_background_owner_camera(static_cast<PScene>(p)->Pbkgd())->yaw; };
-    s.dirty=[](void *,void *p) { static_cast<PScene>(p)->MarkDirty(); };
     s.diagnostic=[](void *,int fault) {
         switch (fault)
         {

@@ -1,6 +1,7 @@
 /* Actor route paste converted from engine actredit.cpp.
  * Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/actor_route_paste.h"
+#include "mm/scene_owner.h"
 
 static void publish(const MMActorState *state, const MMActorEditServices *edits)
 {
@@ -117,7 +118,7 @@ static int paste_route(MMActorOwner *actor, MMActorState *state, const MMActorPa
     publish(state, edits);
     route_edits->life_dirty(edits->context);
     edits->invalidate_range(edits->context);
-    edits->dirty(edits->context);
+    mm_scene_owner_mark_edit(edits->scene_owner);
     position = state->position;
     mm_actor_subroute_position_body(state, route, events, &position, &motion, &s->subroute);
     return 1;

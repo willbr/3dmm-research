@@ -3657,7 +3657,8 @@ static void clipboard_clear_selection(const MMMovieClipboardServices *s)
         s->scene_sounds(s->scene(s->context), 1);
     if (!deleted)
         return;
-    s->dirty(s->scene(s->context));
+    if (s->scene(s->context))
+        mm_movie_save_mark_edit(s->save_state, 1);
     s->invalidate(s->context);
 }
 
