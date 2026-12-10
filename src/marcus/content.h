@@ -14,12 +14,13 @@ class MarcusContent
 
   public:
     MM::Content::Vfs files;
-    std::filesystem::path movie;
-    bool bundled = false;
     MarcusContent(const std::string &input, const std::string &baseDirectory);
     MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::string &baseDirectory);
     MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory);
     ~MarcusContent();
+    MarcusFileLease *Selected() const noexcept;
+    const MarcusFileLease *Archive() const noexcept;
+    bool IsBundled() const noexcept;
     void PrepareSource(std::string_view name);
     bool HasEmbeddedDependencies() const;
     const MMVmmDependencyList &Dependencies() const;

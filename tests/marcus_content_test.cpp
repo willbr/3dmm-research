@@ -1,5 +1,6 @@
 #include "content.h"
 #include "movie_input.h"
+#include "movie_open.h"
 #include "studio_packs.h"
 #include "studio_vxp_store.h"
 #include "studio_settings_reader.h"
@@ -94,10 +95,12 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
           const fs::path &installed = {})
 {
     const auto before = Read(movie);
-    fs::path work;
+    fs::path extracted, package;
+    MarcusFileRef worker(nullptr, marcus_file_lease_release);
     {
         MarcusContent content(movie.u8string(), {});
-        Check(content.bundled);
+        Check(content.IsBundled() && content.Selected() != content.Archive());
+        Check(fs::u8path(marcus_file_lease_path(content.Selected())) == movie);
         content.PrepareSource("N3DMM Expansion");
         content.PrepareSource("Virtual3DMM");
         const auto &dependencies = content.Dependencies();
@@ -112,14 +115,15 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
                 dependency.archive.offset == expected.archive.offset &&
                 dependency.archive.length == expected.archive.length);
         }
-        work = content.movie.parent_path();
-        const auto copied = work / "comparison.vmm";
-        V::WriteBundle(V::WholeFile(content.movie), dependencies, copied);
+        extracted = fs::u8path(marcus_file_lease_path(content.Archive()));
+        const auto copied = extracted.parent_path() / "comparison.vmm";
+        V::WriteBundle(V::WholeFile(extracted), dependencies, copied);
         Check(Read(copied) == before && fs::remove(copied));
-        Check(Read(content.movie) == "CHN2fixture");
+        Check(Read(extracted) == "CHN2fixture");
         Check(content.files.Files("v3dmm", ".3cn").size() == 3);
         Check(Read(content.files.Resolve("v3dmm", "pkabj_stage.3cn")) == Read(first));
-        Check(Read(content.files.Resolve("v3dmm", "Stage.3cn")) == Read(second));
+        package = content.files.Resolve("v3dmm", "Stage.3cn");
+        Check(Read(package) == Read(second));
         Check(Read(content.files.Resolve("v3dmm", "shared.3cn")) == shared);
         if (!installed.empty())
             Check(content.files.Resolve("v3dmm", "pkabj_stage.3cn") == installed);
@@ -129,11 +133,43 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         Write(edited->path, "CHN2edited");
         edited->contentOrigin = movie;
         MarcusContent working(edited, {});
-        Check(working.bundled && working.movie == edited->path && Read(working.movie) == "CHN2edited");
+        const auto workingPath = fs::u8path(marcus_file_lease_path(working.Archive()));
+        Check(working.IsBundled() && workingPath == edited->path && Read(workingPath) == "CHN2edited");
         Check(Read(working.files.Resolve("v3dmm", "pkabj_stage.3cn")) == Read(first));
         Check(Read(working.files.Resolve("v3dmm", "Stage.3cn")) == Read(second));
+        worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(content.Archive())));
     }
-    Check(!fs::exists(work) && Read(movie) == before);
+    Check(Read(extracted) == "CHN2fixture" && Read(package) == Read(second));
+    worker.reset();
+    Check(!fs::exists(extracted.parent_path()) && Read(movie) == before);
+}
+
+void RejectBundleMount(const fs::path &movie)
+{
+    struct Host
+    {
+        std::string parent, workspace;
+    } host{movie.parent_path().u8string(), {}};
+    const MarcusMovieInputServices services{&host,
+        [](void *p) -> const char * { return static_cast<Host *>(p)->parent.c_str(); },
+        [](void *p, const MMVmmDependencyList *, MMVmmWork *work) noexcept -> int {
+            try { static_cast<Host *>(p)->workspace = mm_vmm_work_directory(work); }
+            catch (...) {}
+            return 0;
+        }};
+    struct Input : MarcusMovieOpenInput
+    {
+        Input() : MarcusMovieOpenInput{} {}
+        ~Input() { marcus_movie_open_input_close(this); }
+    } previous;
+    Check(marcus_movie_open_input(&previous, nullptr, &services) == MM_VMM_OK);
+    const auto *dependencies = previous.dependencies;
+    const auto path = movie.u8string();
+    MarcusFileRef selected(marcus_file_lease_create_path(nullptr, nullptr, path.c_str()), marcus_file_lease_release);
+    Check(bool(selected));
+    Check(marcus_movie_open_input(&previous, selected.get(), &services) == MM_VMM_READ_FAILED);
+    Check(!previous.selected && !previous.archive && previous.dependencies == dependencies);
+    Check(!host.workspace.empty() && !fs::exists(fs::u8path(host.workspace)));
 }
 
 void DeferredDependencies()
@@ -335,6 +371,7 @@ void Tests(const fs::path &root)
          installed.members.at("pkabj_stage.3cn"));
     V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"sTaGe", second}, {"Stage", first}}, root / "reverse.vmm");
     Open(root / "reverse.vmm", root / "first.3cn", root / "second.3cn", Read(root / "second.3cn"));
+    RejectBundleMount(root / "movie.vmm");
     Check(Read(root / "packs/v3dmm/catalog.sqlite3") == catalog && Read(installed.archive) == archived);
     Check(fs::exists(installed.members.at("pkabj_stage.3cn")));
     Check(Read(root / "first.vxp") == Read(installed.archive));

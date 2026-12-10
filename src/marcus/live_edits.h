@@ -41,16 +41,6 @@ struct MarcusEditFile
             throw std::bad_alloc();
         return {lease, marcus_file_lease_release};
     }
-    template <class T> static Lease HoldPath(const std::shared_ptr<T> &owner, const std::filesystem::path &path)
-    {
-        const auto name = path.u8string();
-        using Reference = std::shared_ptr<T>;
-        auto *lease = marcus_file_lease_create_path(new Reference(owner),
-            [](void *p) noexcept { delete static_cast<Reference *>(p); }, name.c_str());
-        if (!lease)
-            throw std::bad_alloc();
-        return {lease, marcus_file_lease_release};
-    }
     static Lease Retain(const MarcusFileLease *lease)
     {
         return {static_cast<MarcusFileLease *>(marcus_file_lease_pin(lease)), marcus_file_lease_release};

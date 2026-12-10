@@ -339,7 +339,7 @@ MarcusFileLease *marcus_file_lease_create(void *payload, void (*release)(void *)
     return marcus_file_lease_create_path(payload, release, NULL);
 }
 
-MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
+MarcusFileLease *marcus_file_lease_take_movie_work(MMVmmWork *work, const char *path, const MarcusFileLease *selected)
 {
     MarcusFileLease *lease = allocate_file_lease(0);
     if (!lease)
@@ -349,7 +349,14 @@ MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
     }
     lease->work = work;
     lease->paths.path = path;
+    lease->payload = marcus_file_lease_pin(selected);
+    lease->release = marcus_file_lease_release;
     return lease;
+}
+
+MarcusFileLease *marcus_file_lease_take_work(MMVmmWork *work, const char *path)
+{
+    return marcus_file_lease_take_movie_work(work, path, NULL);
 }
 
 const char *marcus_file_lease_path(const void *value)

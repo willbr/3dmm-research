@@ -5679,9 +5679,17 @@ origin and bundled fonts. A separate retained content lease supplies
 the resolved inner archive. C89 binds the paths for live snapshots,
 frame preview and timing and writes preview drafts by UTF-8 path.
 
-Next, move Marcus's plain and bundled movie admission into the C89
-movie-open transaction. Keep the selected input and its resolved
-archive together through source mounting, reload and failure recovery.
+The C89 movie-open transaction now probes plain and bundled inputs,
+owns their retained dependencies and workspaces, and supplies the
+resolved archive for preview. An edited inner movie mounts the
+original VMM's packages and opens the edited archive. Failed bundle
+admission releases its staging, and a worker can keep the extracted
+movie and packages alive after document replacement.
+
+Next, bind the mounted content VFS directly to the C89 movie admission
+step and use the same native source mounting operation for initial
+open, reload and generated drafts. Then move the remaining movie input
+ownership and selection policy used by the browser and direct open into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

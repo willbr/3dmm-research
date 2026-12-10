@@ -1,6 +1,7 @@
 #include "content.h"
 #include "live_edits.h"
 #include "movie_input.h"
+#include "movie_open.h"
 #include "studio_packs.h"
 #include "studio_settings_reader.h"
 #include "studio_vmm_content.h"
@@ -60,19 +61,12 @@ struct StockMountHost
 
 struct MarcusContent::Impl
 {
-    MarcusFileRef input{nullptr, marcus_file_lease_release};
+    MarcusMovieOpenInput input{};
     fs::path root;
-    V::WorkingFiles work{nullptr, mm_vmm_work_close};
     std::unique_ptr<StudioV3dmm::Store> packages;
-    V::DependencyList dependencies{nullptr, mm_vmm_dependency_list_close};
     bool catalogRead = false;
     int defaultsLoaded = 0;
-    MMVmmWork &Working()
-    {
-        if (!work)
-            work = V::CreateWorkingFiles(fs::temp_directory_path(), "marcus-content-");
-        return *work;
-    }
+    ~Impl() { marcus_movie_open_input_close(&input); }
     void Catalog()
     {
         if (catalogRead)
@@ -81,10 +75,9 @@ struct MarcusContent::Impl
             packages = std::make_unique<StudioV3dmm::Store>(root / "v3dmm");
         catalogRead = true;
     }
-    StudioV3dmm::Installation Materialize(const V::Range &archive, std::size_t index,
-                                          const V::Package &metadata)
+    static StudioV3dmm::Installation Materialize(MMVmmWork *stage, const V::Range &archive, std::size_t index,
+                                                const V::Package &metadata)
     {
-        auto *stage = &Working();
         MMVmmResult status;
         const char *directory = mm_vmm_work_package(stage, static_cast<MMU32>(index), &status);
         if (status == MM_VMM_NO_MEMORY)
@@ -110,9 +103,6 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
 
 MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory) : impl(new Impl)
 {
-    impl->input = MarcusEditFile::Retain(input);
-    const auto &paths = *marcus_file_lease_movie_paths(impl->input.get());
-    const auto selected = fs::u8path(paths.path);
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const bool media = !base.empty() && fs::is_regular_file(base / ".marcus-media");
     files.MountRetail(base, MM_STOCK_RETAIL_DIRECT);
@@ -148,30 +138,49 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
                                       definition.sourceTitle, definition.sourceFolder, &services))
             std::rethrow_exception(host.error);
     }
-    movie = *paths.content_origin ? fs::u8path(paths.content_origin) : selected;
-    auto bundle = V::OpenBundle(movie, false);
-    bundled = bundle.has_value();
-    if (!bundled)
+    struct InputHost
     {
-        impl->dependencies = V::CreateDependencies();
-        if (!mm_vmm_dependency_list_add_library(impl->dependencies.get(), mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
-            throw std::bad_alloc();
-        movie = selected;
-        return;
-    }
-    impl->dependencies = std::move(bundle->dependencies);
-    const auto resolved = StudioV3dmm::ResolveMoviePackages(*impl->dependencies,
-        [&](const char *name) { return files.Mounted(C::SourceKey(name)); },
-        [&] { impl->Catalog(); return impl->packages.get(); },
-        [&](const V::Range &archive, std::size_t index, const V::Package &metadata) {
-            return impl->Materialize(archive, index, metadata);
-        });
-    StudioV3dmm::MountMoviePackages(files, resolved.portable);
-    const auto parentPath = impl->work ? fs::path{} : fs::temp_directory_path();
-    movie = V::PrepareWorkingMovie(impl->work, parentPath, "marcus-content-", bundle->movie);
-    if (*paths.content_origin) movie = selected;
+        Impl &content;
+        C::Vfs &files;
+        std::string temporary;
+        std::exception_ptr error;
+    } host{*impl, files, {}, {}};
+    const MarcusMovieInputServices services{&host,
+        [](void *p) noexcept -> const char * {
+            auto &state = *static_cast<InputHost *>(p);
+            try
+            {
+                state.temporary = fs::temp_directory_path().u8string();
+                return state.temporary.c_str();
+            }
+            catch (...) { state.error = std::current_exception(); return nullptr; }
+        },
+        [](void *p, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> int {
+            auto &state = *static_cast<InputHost *>(p);
+            try
+            {
+                const auto resolved = StudioV3dmm::ResolveMoviePackages(*dependencies,
+                    [&](const char *name) { return state.files.Mounted(C::SourceKey(name)); },
+                    [&] { state.content.Catalog(); return state.content.packages.get(); },
+                    [&](const V::Range &archive, std::size_t index, const V::Package &metadata) {
+                        return Impl::Materialize(work, archive, index, metadata);
+                    });
+                StudioV3dmm::MountMoviePackages(state.files, resolved.portable);
+                return 1;
+            }
+            catch (...) { state.error = std::current_exception(); return 0; }
+        }};
+    const auto result = marcus_movie_open_input(&impl->input, input, &services);
+    if (host.error) std::rethrow_exception(host.error);
+    if (result == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (result != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(result));
 }
 MarcusContent::~MarcusContent() = default;
+
+MarcusFileLease *MarcusContent::Selected() const noexcept { return impl->input.selected; }
+const MarcusFileLease *MarcusContent::Archive() const noexcept { return impl->input.archive; }
+bool MarcusContent::IsBundled() const noexcept { return impl->input.bundled != 0; }
+
 void MarcusContent::PrepareSource(std::string_view name)
 {
     struct SourcePreparation
@@ -195,8 +204,8 @@ void MarcusContent::PrepareSource(std::string_view name)
         }
         catch (...) { state.error = std::current_exception(); return 0; }
     };
-    if (!mm_movie_content_prepare_source(name.data(), name.size(), bundled, &impl->defaultsLoaded,
-                                         impl->dependencies.get(), loadDefaults, &preparation))
+    if (!mm_movie_content_prepare_source(name.data(), name.size(), impl->input.bundled, &impl->defaultsLoaded,
+                                         impl->input.dependencies, loadDefaults, &preparation))
     {
         if (preparation.error)
             std::rethrow_exception(preparation.error);
@@ -206,10 +215,10 @@ void MarcusContent::PrepareSource(std::string_view name)
 
 bool MarcusContent::HasEmbeddedDependencies() const
 {
-    return mm_vmm_dependency_list_has_embedded(impl->dependencies.get()) != 0;
+    return mm_vmm_dependency_list_has_embedded(impl->input.dependencies) != 0;
 }
 
 const MMVmmDependencyList &MarcusContent::Dependencies() const
 {
-    return *impl->dependencies;
+    return *impl->input.dependencies;
 }

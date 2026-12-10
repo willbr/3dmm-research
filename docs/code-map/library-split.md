@@ -3468,6 +3468,15 @@ open the resolved archive and borrow the fonts from the selected lease.
 C89 owns each frame snapshot request through the helper's exit and
 opens actor, sound, and text draft archives directly by UTF-8 path.
 
+Marcus now probes the selected movie through the native VMM opener and
+stages its input in `marcus_movie_open_input`. One owner retains the
+selected input, the archive used by Preview, and the authored dependency
+list until the document is published. Bundled content mounts in the
+same private workspace as the extracted movie. An edited inner movie
+uses its own archive path and mounts dependencies from the original
+VMM. A native archive lease keeps both ZIP and VMM workspaces alive for
+workers after the content object is released.
+
 Studio uses the same C89 membership states and replay rule for placement of
 new actors, removal and undo. Its history owns the actor's template, origin,
 lifetime and route and event tables. Replay creates a fresh scene actor and

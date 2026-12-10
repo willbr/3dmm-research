@@ -180,8 +180,9 @@ struct MarcusPlayer : MarcusMovieState
 {
     MarcusPlayer() { marcus_movie_state_init(this); }
     // Destroy the renderer before deleting any private VMM working files.
-    std::shared_ptr<MarcusContent> content;
-    MarcusFileRef contentFile{nullptr, marcus_file_lease_release};
+    std::unique_ptr<MarcusContent> content;
+    MarcusFileLease *BaseFile() const noexcept { return content ? content->Selected() : nullptr; }
+    const MarcusFileLease *ContentFile() const noexcept { return content ? content->Archive() : nullptr; }
     MarcusSourceRegistry sourceIds;
     MarcusStoryboardRef asmBoards;
     MarcusRangeJournalRef asmRanges;
@@ -300,7 +301,6 @@ struct MarcusPlayer : MarcusMovieState
     MMI32 Selected() const { return Session().playback.selected; }
     const MMPreviewLiveStatus &FrameStatus() const { return *mm_preview_frame_asset_status(&Session()); }
     MarcusCaptionTarget captionTarget{};
-    MarcusEditFile::Lease baseFile{nullptr, marcus_file_lease_release};
     std::string timingResources, timingContent;
     int timingFailed = 0;
     MarcusBoardPaintCache boardPaint{};
@@ -316,7 +316,7 @@ namespace
 {
 MarcusSnapshotSource LiveSnapshotSource(const MarcusPlayer &movie)
 {
-    return {movie.baseFile.get(),
+    return {movie.BaseFile(),
             movie.boards.OwnerHandle(),
             movie.frameRanges.OwnerHandle(), movie.poses.OwnerHandle(), movie.cameras.OwnerHandle(),
             movie.sceneJournal.OwnerHandle(), movie.members.OwnerHandle(), movie.tracks.OwnerHandle(),
@@ -481,8 +481,7 @@ struct MovieContentHost
     {
         return Run(p, [](auto &h) {
             auto &movie = h.movie;
-            auto content = std::make_shared<MarcusContent>(nullptr, movie.timingContent);
-            auto contentFile = MarcusEditFile::HoldPath(content, content->movie);
+            auto content = std::make_unique<MarcusContent>(nullptr, movie.timingContent);
             MovieSessionHost host{h.error};
             const auto services = host.Services();
             const auto &resources = movie.timingResources;
@@ -491,7 +490,6 @@ struct MovieContentHost
             if (!host.Result(status)) return false;
             marcus_playback_apply_rate(&movie.Session(), &movie.rateSettings);
             movie.content = std::move(content);
-            movie.contentFile = std::move(contentFile);
             return true;
         });
     }
@@ -781,7 +779,7 @@ struct SoundSheetHost
                       const MMMovieRangeJournal *ranges, size_t count)
     {
         return Run(p, [&](auto &h) {
-            const auto fonts = marcus_file_lease_fonts(h.movie.baseFile.get());
+            const auto fonts = marcus_file_lease_fonts(h.movie.BaseFile());
             const MarcusTimingAnalysis analysis{order, ranges, nullptr, fonts};
             int layoutStatus;
             const int status = marcus_timing_analyze(&h.movie.Session(), staged, count, &analysis,
@@ -842,7 +840,7 @@ struct TimingResultHost
                     const MarcusTimingJournals journals{movie.sceneJournal.OwnerHandle(), movie.members.OwnerHandle(),
                         movie.tracks.OwnerHandle(), movie.frameRanges.OwnerHandle(), movie.sounds.OwnerHandle(),
                         movie.captions.OwnerHandle()};
-                    movie.timingJob = std::make_unique<MarcusTimingJob>(movie.baseFile.get(), movie.contentFile.get(),
+                    movie.timingJob = std::make_unique<MarcusTimingJob>(movie.BaseFile(), movie.ContentFile(),
                         movie.timingResources, movie.Session(), movie.sourceIds, movie.baseSceneOrder, journals,
                         movie.rateSettings.rate, movie.rateSettings.modifier);
                     return MARCUS_TIMING_RESULT_READY;
@@ -1288,11 +1286,9 @@ struct MovieOpening
                  const char *directory, MarcusMovieOpenMode kind)
         : live(player), mode(kind)
     {
-        staged.baseFile = MarcusEditFile::Retain(file);
         staged.timingResources = resources;
         staged.timingContent = directory;
-        staged.content = std::make_shared<MarcusContent>(staged.baseFile.get(), directory);
-        staged.contentFile = MarcusEditFile::HoldPath(staged.content, staged.content->movie);
+        staged.content = std::make_unique<MarcusContent>(file, directory);
         const auto document = DocumentView(staged);
         staged.preserveEditFraming = marcus_movie_open_begin(mode, &live.edit_ids, live.sourceIds.next, &document,
             this, [](void *p) noexcept {
@@ -1308,8 +1304,8 @@ struct MovieOpening
                 opening.staged.sounds = opening.live.sounds;
                 opening.staged.captions = opening.live.captions;
             }) != 0;
-        if (staged.baseFile)
-            staged.playback.SetFonts(staged.baseFile.get());
+        if (staged.BaseFile())
+            staged.playback.SetFonts(staged.BaseFile());
     }
 
     bool Read(MMArchiveReader *reader, MM::Error &error)
@@ -1365,7 +1361,7 @@ struct MovieOpening
                     return SceneCursorHost{h.movie, h.error, {}}.Select(scene, flags);
                 });
             }};
-        const int admitted = marcus_movie_open_admit(&metadata, &staged, mode, live.Selected(), bool(staged.baseFile), &services);
+        const int admitted = marcus_movie_open_admit(&metadata, &staged, mode, live.Selected(), staged.BaseFile() != nullptr, &services);
         if (host.failure) std::rethrow_exception(host.failure);
         if (!admitted && error.message.empty()) error.message = "Cannot admit the selected movie scene.";
         return admitted != 0;
@@ -1380,8 +1376,6 @@ struct MovieOpening
     void SwapHostDocument() noexcept
     {
         live.content.swap(staged.content);
-        live.contentFile.swap(staged.contentFile);
-        live.baseFile.swap(staged.baseFile);
         live.timingResources.swap(staged.timingResources);
         live.timingContent.swap(staged.timingContent);
         live.boards.swap(staged.boards);
@@ -1410,7 +1404,7 @@ struct MovieOpening
             [](void *p) noexcept { static_cast<MovieOpening *>(p)->live.animations.clear(); },
             [](void *p) noexcept {
                 auto &movie = static_cast<MovieOpening *>(p)->live;
-                movie.playback.SetFonts(movie.baseFile.get());
+                movie.playback.SetFonts(movie.BaseFile());
             },
             [](void *p) noexcept { marcus_reset_sound_mix(&static_cast<MovieOpening *>(p)->live); },
             &live.Session(), &live.waveforms, &live.placementDrafts, &live.frame, &live.cameraThumbnail,
@@ -1443,7 +1437,7 @@ bool OpenMovieSession(MarcusPlayer &player, const MarcusFileLease *file, const c
 {
     MovieOpening opening(player, file, resources, directory, mode);
     auto &staged = opening.staged;
-    const auto path = marcus_file_lease_movie_paths(staged.contentFile.get())->path;
+    const auto path = marcus_file_lease_movie_paths(staged.ContentFile())->path;
     MovieSessionHost host{error, &opening};
     const auto services = host.Services();
     const int status = mm_preview_session_open_file(&player.session.value, *path ? path : nullptr,
@@ -1756,7 +1750,7 @@ struct SceneArchiveEditHost
 
     MarcusSceneArchiveFiles Files()
     {
-        return {marcus_file_lease_movie_paths(movie.contentFile.get())->path, stage.Files()};
+        return {marcus_file_lease_movie_paths(movie.ContentFile())->path, stage.Files()};
     }
 
     MarcusSceneArchiveHost Services()
@@ -1827,7 +1821,7 @@ struct CaptionEditHost
 MarcusSceneRenderRef CaptureSceneSnapshot(const MarcusPlayer &player, bool geometryOnly)
 {
     const auto temporary = std::filesystem::temp_directory_path().u8string();
-    const MarcusSceneRenderFiles files{player.baseFile.get(), player.contentFile.get(), temporary.c_str()};
+    const MarcusSceneRenderFiles files{player.BaseFile(), player.ContentFile(), temporary.c_str()};
     const auto &scenes = *player.sceneJournal;
     const MarcusWorkerScene scene{&player.baseSceneOrder, &scenes.order, player.frameRanges.get(), &scenes.definitions,
         player.members.get(), player.tracks.get(), player.sounds.get(), player.captions.get(),
@@ -2282,10 +2276,9 @@ struct ActorCopyHost
                 auto &host = *static_cast<ActorCopyHost *>(p);
                 try
                 {
-                    const auto movie = host.movie.content->movie.u8string();
                     const auto templates = (std::filesystem::u8path(host.movie.timingContent) / "tmpls.3cn").u8string();
                     auto request = *source;
-                    request.movie = movie.c_str();
+                    request.movie = marcus_file_lease_movie_paths(host.movie.ContentFile())->path;
                     request.templates = templates.c_str();
                     host.copy = MarcusCopyObject(request);
                     return bool(host.copy);
@@ -2483,7 +2476,7 @@ extern "C"
         if (!player) return 0;
         if (player->boards.get()->count) return 1;
         if (!player->content) return 0;
-        return player->content->bundled || player->content->HasEmbeddedDependencies();
+        return player->content->IsBundled() || player->content->HasEmbeddedDependencies();
     }
     int marcus_save_copy(MarcusPlayer *player, const char *path)
     {
@@ -2502,13 +2495,13 @@ extern "C"
             { error.message = "This movie includes storyboard or V3DMM content. Save it with a .vmm filename."; return false; }
             if (appendSuffix) destination += appendSuffix;
             std::error_code sameSourceError;
-            const auto &base = *marcus_file_lease_movie_paths(player->baseFile.get());
+            const auto &base = *marcus_file_lease_movie_paths(player->BaseFile());
             if (*base.path && std::filesystem::equivalent(std::filesystem::u8path(base.path), destination, sameSourceError))
             { error.message = "Choose a different filename for Save copy; the current movie is open."; return false; }
             if (*base.content_origin &&
                 std::filesystem::equivalent(std::filesystem::u8path(base.content_origin), destination, sameSourceError))
             { error.message = "Choose a different filename for Save copy; the current bundle is open."; return false; }
-            const auto source = player->content ? player->content->movie : std::filesystem::path{};
+            const auto source = std::filesystem::u8path(marcus_file_lease_movie_paths(player->ContentFile())->path);
             if (!source.empty() && std::filesystem::equivalent(source, destination, sameSourceError))
             { error.message = "Choose a different filename for Save copy; the current movie is open."; return false; }
             const auto &scenes = *player->sceneJournal;
@@ -2600,7 +2593,7 @@ extern "C"
     int marcus_reload(MarcusPlayer *player, const char *resources, const char *directory)
     {
         return Guard(player, [&](MM::Error &error) {
-            return resources && directory && OpenMovieSession(*player, player->baseFile.get(), resources, directory,
+            return resources && directory && OpenMovieSession(*player, player->BaseFile(), resources, directory,
                                                               MARCUS_RELOAD_MOVIE, error);
         });
     }
@@ -2738,7 +2731,7 @@ extern "C"
         if (!Guard(player, [&](MM::Error &) {
             if (!marcus_caption_catalog_current(list, player->document, &player->sceneInfo, player->Selected()))
                 return false;
-            const auto fonts = marcus_file_lease_fonts(player->baseFile.get());
+            const auto fonts = marcus_file_lease_fonts(player->BaseFile());
             if (!marcus_caption_catalog_native_fonts(list, fonts))
                 throw std::bad_alloc();
             return true;

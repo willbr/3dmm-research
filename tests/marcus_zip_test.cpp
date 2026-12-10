@@ -516,8 +516,7 @@ void Tests(const fs::path &root, const fs::path &font)
         CHECK(file->path == root / "plain.3mm");
     }
     CHECK(Read(root / "plain.3mm") == "CHN2raw");
-    // A VMM inside a ZIP retains the existing bundle loader and its separate
-    // inner-movie staging. Both leases are cleaned after content destruction.
+    // The resolved VMM archive keeps both workspaces alive for a worker.
     Zip(root / "pack.vxp", {{"zip.cfg", "Name=ZIP fixture\nAuthor=3DMMForever\nType=Portable\n"},
                             {"zip.3cn", "CHN2content"},
                             {"zip.3th", "CHN2thumbnail"}});
@@ -528,6 +527,7 @@ void Tests(const fs::path &root, const fs::path &font)
     Environment("KAUAI_TEST_SETTINGS_RUN", "marcus-zip-" + root.filename().u8string());
     Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
     fs::path inner;
+    MarcusFileRef worker(nullptr, marcus_file_lease_release);
     {
         auto input = std::make_unique<MarcusMovieInput>();
         input->Open((root / "bundle.zip").u8string());
@@ -537,10 +537,13 @@ void Tests(const fs::path &root, const fs::path &font)
         MarcusContent content(file, {});
         file.reset();
         input.reset();
-        CHECK(content.bundled && Read(content.movie) == "CHN2raw" && fs::exists(directory));
-        inner = content.movie.parent_path();
+        CHECK(content.IsBundled());
+        worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(content.Archive())));
+        inner = fs::u8path(marcus_file_lease_path(worker.get()));
     }
-    CHECK(!fs::exists(directory) && !fs::exists(inner) && Read(root / "bundle.vmm") == bundle);
+    CHECK(Read(inner) == "CHN2raw" && fs::exists(directory));
+    worker.reset();
+    CHECK(!fs::exists(directory) && !fs::exists(inner.parent_path()) && Read(root / "bundle.vmm") == bundle);
     Zip(root / "none.zip", {{"readme.txt", "no movies"}});
     Rejected(root / "none.zip");
     Write(root / "invalid.zip", "PK invalid");

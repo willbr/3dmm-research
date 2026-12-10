@@ -12,6 +12,7 @@
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include "mm/scene_data.h"
+#include "mm/vmm_file.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,80 @@ typedef struct MovieRead
     MarcusActorNames *names;
     int memory;
 } MovieRead;
+
+void marcus_movie_open_input_close(MarcusMovieOpenInput *input)
+{
+    mm_vmm_dependency_list_close(input->dependencies);
+    marcus_file_lease_release(input->archive);
+    marcus_file_lease_release(input->selected);
+    memset(input, 0, sizeof(*input));
+}
+
+static MMVmmResult prepare_bundle(MarcusMovieOpenInput *input, const MarcusMoviePaths *paths,
+                                  const MMVmmFileBundle *bundle, const MarcusMovieInputServices *services)
+{
+    const char *parent = services->temporary_directory(services->context);
+    const char *archive = paths->path;
+    MMVmmWork *work;
+    MMVmmResult result;
+    if (!parent)
+        return MM_VMM_WORK_DIRECTORY;
+    work = mm_vmm_work_create(parent, "marcus-content-", &result);
+    if (!work)
+        return result;
+    if (!services->mount_packages(services->context, input->dependencies, work))
+        result = MM_VMM_READ_FAILED;
+    if (result == MM_VMM_OK && !*paths->content_origin)
+    {
+        MMVmmSourceRange range;
+        result = mm_vmm_source_open_range(bundle->source, bundle->ranges.movie_offset, bundle->ranges.movie_length, &range);
+        if (result == MM_VMM_OK)
+        {
+            const MMVmmReader reader = mm_vmm_source_range_reader(&range);
+            result = mm_vmm_work_stage_movie(work, &reader, &archive);
+            mm_vmm_source_range_close(&range);
+        }
+    }
+    if (result == MM_VMM_OK)
+    {
+        input->archive = marcus_file_lease_take_movie_work(work, archive, input->selected);
+        return input->archive ? MM_VMM_OK : MM_VMM_NO_MEMORY;
+    }
+    mm_vmm_work_close(work);
+    return result;
+}
+
+MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *out, const MarcusFileLease *selected,
+                                   const MarcusMovieInputServices *services)
+{
+    const MarcusMoviePaths *paths = marcus_file_lease_movie_paths(selected);
+    const char *source = *paths->content_origin ? paths->content_origin : paths->path;
+    MarcusMovieOpenInput input = {0};
+    MMVmmFileBundle bundle = {0};
+    MMVmmResult result = *source ? mm_vmm_open_retained_file(source, MM_VMM_OUTPUT_ENTRY_LIMIT, 0, &bundle)
+                                : MM_VMM_NOT_BUNDLE;
+    input.selected = marcus_file_lease_pin(selected);
+    if (result == MM_VMM_OK)
+    {
+        input.bundled = 1;
+        input.dependencies = bundle.ranges.dependencies;
+        result = prepare_bundle(&input, paths, &bundle, services);
+        mm_vmm_source_close(bundle.source);
+    }
+    else if (result == MM_VMM_NOT_BUNDLE)
+    {
+        input.dependencies = mm_vmm_dependency_list_create(mm_vmm_source_close);
+        input.archive = marcus_file_lease_pin(input.selected);
+        result = input.dependencies &&
+                 mm_vmm_dependency_list_add_library(input.dependencies, mm_vmm_library_name(MM_VMM_BASE_LIBRARY))
+                     ? MM_VMM_OK : MM_VMM_NO_MEMORY;
+    }
+    if (result == MM_VMM_OK)
+        *out = input;
+    else
+        marcus_movie_open_input_close(&input);
+    return result;
+}
 
 void marcus_movie_state_init(MarcusMovieState *state)
 {

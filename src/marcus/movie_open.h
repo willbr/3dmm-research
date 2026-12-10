@@ -6,6 +6,7 @@
 #include "view_camera.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/movie_source_ids.h"
+#include "mm/vmm_work.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,6 +31,27 @@ typedef enum MarcusMovieOpenMode
 {
     MARCUS_OPEN_MOVIE, MARCUS_RELOAD_MOVIE, MARCUS_RESTORE_BASE
 } MarcusMovieOpenMode;
+
+struct MMVmmDependencyList;
+typedef struct MarcusMovieOpenInput
+{
+    MarcusFileLease *selected, *archive;
+    struct MMVmmDependencyList *dependencies;
+    int bundled;
+} MarcusMovieOpenInput;
+
+typedef struct MarcusMovieInputServices
+{
+    void *context;
+    const char *(*temporary_directory)(void *);
+    int (*mount_packages)(void *, const struct MMVmmDependencyList *, MMVmmWork *);
+} MarcusMovieInputServices;
+
+/* Resolve a plain input or a retained VMM and mount its authored packages
+ * in staging. An edited movie can borrow the original VMM's dependencies.
+ * Publish an owned input only on success. A null selected lease opens resources. */
+MMVmmResult marcus_movie_open_input(MarcusMovieOpenInput *, const MarcusFileLease *, const MarcusMovieInputServices *);
+void marcus_movie_open_input_close(MarcusMovieOpenInput *);
 
 struct MarcusBoardWire;
 typedef struct MarcusMoviePreparation

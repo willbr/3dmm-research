@@ -74,6 +74,9 @@ MarcusFileLease *marcus_file_lease_create_movie(void *payload, void (*release)(v
     const MarcusMoviePaths *, const struct MarcusBundledFonts *);
 /* Take the workspace even on failure. Its reserved path is borrowed. */
 MarcusFileLease *marcus_file_lease_take_work(struct MMVmmWork *, const char *path);
+/* Keep the selected input with the workspace. The path may borrow from
+ * either owner. Consume the workspace even on failure. */
+MarcusFileLease *marcus_file_lease_take_movie_work(struct MMVmmWork *, const char *path, const MarcusFileLease *);
 const char *marcus_file_lease_path(const void *lease);
 const void *marcus_file_lease_payload(const void *lease);
 const MarcusMoviePaths *marcus_file_lease_movie_paths(const MarcusFileLease *);

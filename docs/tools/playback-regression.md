@@ -47059,3 +47059,30 @@ sampled-audio seek images. The prior playback differences and
 inconclusive comparisons persisted.
 
 Evidence is in `tmp/c89-base-movie-leases`.
+
+## C89 Marcus movie admission (10 December 2026)
+
+Native movie admission stages the selected input, Preview archive and
+dependency list together. The headless checks rejected a package
+mount without replacing the previous input and confirmed that the
+failed workspace was removed. An archive lease kept the extracted
+movie and packages available after the content object was released,
+including for a VMM selected from a ZIP. Releasing the last lease
+removed both extracted workspaces. Reload kept the edited inner movie
+and the original bundle's dependencies.
+
+The 37 selected SDL x64 checks, 32 standalone x86 checks, two Classic
+x86 format checks, and seven Marcus headless checks passed. The x64
+checks included strict Marcus C89. Both changed C sources compiled
+for x86. Storyboard and sound authoring passed in a non-ASCII temporary
+directory. Their outputs matched the previous build for six sound saves,
+48 storyboard payloads and child links, seven seek images, four scene
+ranges, and dependency order. The 32-bit ASM worker was unavailable.
+Marcus relaunched after the rebuild.
+
+Suite `20261210T093741Z-75da3202` completed 18 runs, including six fresh
+Marcus captures. All 136 seek hashes and 54 comparison results matched
+suite `20261210T092024Z-42620756`. The existing sampled-audio and timing
+differences and inconclusive comparisons persisted.
+
+Evidence is in `tmp/c89-marcus-movie-admission`.
