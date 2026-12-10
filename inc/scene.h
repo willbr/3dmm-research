@@ -358,7 +358,6 @@ class Scene : public Scene_PAR
     //
     // Mark scene as dirty
     //
-    void MarkDirty(bool fDirty = fTrue); // Mark the scene as changed.
 
     //
     // Clipboard type functions

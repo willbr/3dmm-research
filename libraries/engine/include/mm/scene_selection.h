@@ -37,7 +37,6 @@ extern "C"
         void (*release_undo)(void *, void *undo);
         void (*clear_undo)(void *);
         void (*not_undoable)(void *);
-        void (*dirty)(void *);
     } MMSceneTagEditServices;
     /* Selection borrows its objects. Callbacks do not reenter or mutate traversed
      * lists. Plain actor selection clears extras/highlights only in actor view mode;

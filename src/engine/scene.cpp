@@ -929,7 +929,6 @@ MMSceneTagEditServices Scene::_SelectionTagEditServices(PMovie movie)
     edit.release_undo = [](void *, void *undo) { static_cast<PActorRenameGroupUndo>(undo)->Release(); };
     edit.clear_undo = [](void *movie) { static_cast<PMovie>(movie)->ClearUndo(); };
     edit.not_undoable = [](void *) { PushErc(ercSocNotUndoable); };
-    edit.dirty = [](void *movie) { static_cast<PMovie>(movie)->SetDirty(); };
     return edit;
 }
 
@@ -1837,24 +1836,6 @@ void Scene::_UpdateThumbnail(void)
     SceneThumbnailGraphics graphics;
     auto s = _ThumbnailServices(&graphics);
     mm_scene_update_thumbnail(&s);
-}
-
-/****************************************************
- *
- * This routine marks the movie as dirty.
- *
- * Parameters:
- *  fDirty - Set dirty or not.
- *
- * Returns:
- *  None
- *
- ****************************************************/
-void Scene::MarkDirty(bool fDirty)
-{
-    AssertThis(0);
-    if (fDirty)
-        mm_scene_owner_mark_edit(&_owner);
 }
 
 /****************************************************

@@ -344,7 +344,7 @@ struct MovieAccess : Movie
 {
     static MMResourceCache *Resources(PMovie m)
     {
-        return static_cast<MMResourceCache *>((m->*&MovieAccess::_data).resources);
+        return static_cast<MMResourceCache *>((m->*&MovieAccess::_document).movie.resources);
     }
 };
 struct Access : Scene
@@ -1267,9 +1267,10 @@ int main()
         Value(absent.cno);
         movie->DocumentBase::SetDirty(false);
         movie->SetDirty(false);
-        scene->MarkDirty(false);
         Value(movie->FDirty());
-        scene->MarkDirty();
+        MMSceneRuntimeServices runtime;
+        Scene::BindRuntime(scene, &runtime);
+        mm_scene_owner_mark_edit(runtime.events.owner);
         Value(movie->FDirty());
         Value(scene->PmbmpThumbnail() != nullptr);
         auto colors = DynamicArray::PglNew(sizeof(Color));

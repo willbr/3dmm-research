@@ -5828,9 +5828,14 @@ Sound-level batches and staged 3D Words costumes defer the mark until
 the batch is accepted. The native edits keep their original publication
 points, including earlier changes retained after some failures.
 
-Next, move actor-group tag edits and movie-view document commands off the
-remaining Studio save-state callbacks. Retire the legacy scene dirty
-method and keep view and history notifications in their current order.
+Studio's C89 actor-group tag commands mark the attached scene owner after
+history handling. The movie-view easel acceptance path marks the document
+and clears undo within the existing edit scope before notifying the view.
+The legacy scene dirty method and the view press callbacks have been removed.
+
+Next, publish VMM package application and Studio authoring commands through
+native document transactions. Preserve view and resource cache updates as
+those callers move to the common Studio and Marcus document and archive paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

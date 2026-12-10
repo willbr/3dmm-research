@@ -47697,3 +47697,35 @@ images and seven of nine images in each of the costume and queued-sound
 movies. The existing pixel, timing and mixed-audio differences persisted.
 
 Evidence is in `tmp/c89-native-actor-save-state`.
+
+## C89 save publication for Studio group tags and movie-view commands (10 December 2026)
+
+Studio's group-tag commands now mark the C89 scene owner after processing
+rename history. The movie-view easel acceptance path marks the native save
+state and clears undo within the edit scope before the view notification.
+The C fixtures cover ordering, cancellation and failed history registration.
+
+The x64 build passed 41 of 42 selected checks, including Movie save/load,
+the Marcus C89 check and 33 C89 syntax checks. The x86 build passed all seven
+selected checks. Both changed C files compiled in strict C89 for Linux. Marcus
+rebuilt and relaunched.
+The x64 `scene-content` fixture failed its stored fingerprint. An isolated
+build of `0c710052` with the fixture's stale document-field access corrected
+produced the same 31,048-byte trace, byte for byte. Both fingerprints were
+`BB3465F6`. The historical expectation remains `471C3FEA`.
+
+Studio applied and removed group tags and opened and accepted the Costume
+Changer from the movie view. The four `.3MM` outputs matched the preceding
+Studio build byte for byte, and undo, redo and reopen observations matched.
+All nine VMM workflow checks passed and all six output VMM files matched.
+
+The general retail corpus `20261210T135145Z-135bcdbf` completed 18 runs with
+fresh Studio and Marcus captures. All 136 seek results and 54 comparison
+statuses matched `20261210T134000Z-02006461`. The authored group-tag and
+costume suite `20261210T135307Z-b282cf03` completed 12 fresh runs. All 32 seek
+results and 36 comparison statuses matched the preceding Studio comparison
+suite `20261210T135414Z-f024afef`. Each port matched seven of nine retail
+costume-movie seek images. The group-tag movie retained its existing retail
+pixel differences at all seven sampled frames in both ports.
+
+Evidence is in `tmp/c89-native-view-save-state`.

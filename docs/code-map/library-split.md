@@ -2357,8 +2357,9 @@ the decimal successor to each selected name. Decimal comparison and carry
 support tags beyond machine integer range, subject to the 255-unit name limit.
 `Ctrl+Shift+G` removes one trailing tag and one preceding space when present.
 C89 saves each old name before applying its replacement and registers a single
-rename undo. An edit failure keeps earlier renames and clears undo. A failed
-registration still marks the movie dirty.
+rename undo. An edit failure keeps earlier renames and clears undo. After
+history handling and release of the local undo reference, C89 marks the
+attached scene owner for autosave, including after failed undo registration.
 
 The native headless trace extends the Scene-content fixture with selection
 transitions, names and centroid outputs. C-only checks exercise all view modes,
@@ -7278,8 +7279,12 @@ It chooses when to pick an actor and routes the selected tool, including
 scene and actor sound, delete and chop, clipboard edits, actor tools,
 and text deselection. It sequences undo capture, tool feedback, frame
 sound, and view invalidation. A missed or already armed Sooner/Later
-press only redraws after sampling the pointer. Studio supplies native
-operations for actor selection, cursor sampling, and client panels.
+press only redraws after sampling the pointer. A synchronous actor easel
+acceptance marks the C89 movie save state and clears undo within the existing
+edit scope before notifying the view. Studio's asynchronous easel launch
+queues the editor. The eventual acceptance uses the native actor edit path.
+Studio supplies operations for actor selection, cursor sampling, and client
+panels.
 
 C89 routes movie-view drag samples after the playback, minimized, scene,
 and deferred selection checks. It owns the pointer anchor and axes,

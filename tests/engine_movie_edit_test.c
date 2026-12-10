@@ -7468,6 +7468,7 @@ static int view_placement(void)
 typedef struct PressProbe
 {
     MMMovieViewState view;
+    MMMovieSaveState save_state;
     MMMoviePressRequest last_request;
     MMMovieSoundPlacement placement;
     int calls[24];
@@ -7475,7 +7476,11 @@ typedef struct PressProbe
     int actor, actor_template, seen_at_sound, size_at_undo;
 } PressProbe;
 
-enum { PRESS_SOUND_EDIT = -4, PRESS_SLOW_KEYS = -3, PRESS_RELEASE = -2, PRESS_RESTORE_KEYS = -1 };
+enum
+{
+    PRESS_EASEL_EDIT = -7, PRESS_CLEAR_HISTORY = -6, PRESS_NOTIFY_HISTORY = -5,
+    PRESS_SOUND_EDIT = -4, PRESS_SLOW_KEYS = -3, PRESS_RELEASE = -2, PRESS_RESTORE_KEYS = -1
+};
 
 static int press_probe_track(void *context, MMMovieTrackOperation operation)
 {
@@ -7530,9 +7535,37 @@ static int press_probe_call(void *context, MMMoviePressOperation operation, MMMo
     return 1;
 }
 
+static void press_clear_history(void *context)
+{
+    PressProbe *probe = context;
+    if (probe->save_state.autosaveDirty)
+        probe->calls[probe->count++] = PRESS_CLEAR_HISTORY;
+}
+
+static void press_notify_history(void *context, int mode)
+{
+    PressProbe *probe = context;
+    if (mode == MM_MOVIE_UNDO_DISABLED && probe->save_state.autosaveDirty)
+        probe->calls[probe->count++] = PRESS_NOTIFY_HISTORY;
+}
+
 static int press_probe_edit(void *context, MMMovieEditApply apply, const void *request)
 {
     PressProbe *probe = context;
+    if (!request)
+    {
+        MMMovieEditServices edit = {0};
+        MMMovieUndoServices undo = {0};
+        probe->calls[probe->count++] = PRESS_EASEL_EDIT;
+        if (probe->count == probe->fail_at)
+            return -91;
+        undo.context = probe;
+        undo.clear = press_clear_history;
+        undo.notify = press_notify_history;
+        edit.save_state = &probe->save_state;
+        edit.undo = &undo;
+        return apply(NULL, &edit);
+    }
     probe->calls[probe->count++] = PRESS_SOUND_EDIT;
     probe->placement = *(const MMMovieSoundPlacement *)request;
     if (probe->count == probe->fail_at || apply != mm_movie_edit_place_sound)
@@ -7579,8 +7612,10 @@ static int view_mouse_down(void)
     static const int chop_refused[] = {PRESS_NO_ACTOR, PRESS(CHOP_SCENE), PRESS_FINISH};
     static const int pasted[] = {PRESS_ACTOR, PRESS(CLIPBOARD), PRESS_FINISH};
     static const int costume[] = {PRESS_ACTOR, PRESS(COSTUME), PRESS_FINISH};
-    static const int easel[] = {PRESS_ACTOR, PRESS(ACTOR_CLICKED), PRESS(ACTOR_EASEL), PRESS(SET_DIRTY),
-                                PRESS(CLEAR_UNDO), PRESS_FINISH};
+    static const int easel[] = {PRESS_ACTOR, PRESS(ACTOR_CLICKED), PRESS(ACTOR_EASEL), PRESS_EASEL_EDIT,
+                                PRESS_CLEAR_HISTORY, PRESS_NOTIFY_HISTORY, PRESS_FINISH};
+    static const int easel_cancelled[] = {PRESS_ACTOR, PRESS(ACTOR_CLICKED), PRESS(ACTOR_EASEL), PRESS_FINISH};
+    static const int easel_failed[] = {PRESS_ACTOR, PRESS(ACTOR_CLICKED), PRESS(ACTOR_EASEL), PRESS_EASEL_EDIT};
     static const int normalize[] = {PRESS_ACTOR, PRESS(UI_SOUND), PRESS(NORMALIZE_SIZE), PRESS_FINISH};
     static const int text[] = {PRESS_NO_ACTOR, PRESS(DESELECT_TEXT), PRESS(SOUNDS_ENABLED), PRESS(CLEAR_SOUND),
                                PRESS(MARK_VIEWS)};
@@ -7697,6 +7732,18 @@ static int view_mouse_down(void)
     probe.hit = probe.accepted = 1;
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
     EXPECT_PRESS(easel);
+    CHECK(probe.save_state.autosaveDirty && !probe.save_state.documentDirty);
+    press_setup(&probe, MM_MOVIE_TOOL_ACTOR_EASEL);
+    probe.hit = 1;
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);
+    EXPECT_PRESS(easel_cancelled);
+    CHECK(!mm_movie_save_dirty(&probe.save_state));
+    press_setup(&probe, MM_MOVIE_TOOL_ACTOR_EASEL);
+    probe.hit = probe.accepted = 1;
+    probe.fail_at = (int)(sizeof(easel_failed) / sizeof(easel_failed[0]));
+    CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == -91);
+    EXPECT_PRESS(easel_failed);
+    CHECK(!mm_movie_save_dirty(&probe.save_state));
     press_setup(&probe, MM_MOVIE_TOOL_NORMALIZE_SIZE);
     probe.hit = 1;
     CHECK(mm_movie_view_mouse_down(&probe.view, &input, &services) == 1);

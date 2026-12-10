@@ -556,7 +556,7 @@ void mm_scene_selection_edit_tags(int strip, const MMSceneSelectionServices *s,
         edit->clear_undo(edit->context);
     }
     edit->release_undo(edit->context, undo);
-    edit->dirty(edit->context);
+    mm_scene_owner_mark_edit(s->owner);
 }
 int mm_scene_selection_centroid(MMActorPoint *out, const MMSceneSelectionServices *s)
 {

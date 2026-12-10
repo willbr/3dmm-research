@@ -2341,6 +2341,14 @@ int mm_movie_view_actor_pointer_tool(long tool)
 #define PRESS_CALL(operation) s->call(s->context, MM_MOVIE_PRESS_##operation, request)
 #define PRESS_TRY(operation) do { status = PRESS_CALL(operation); if (status < 0) return status; } while (0)
 
+static int accept_actor_easel(const void *request, const MMMovieEditServices *s)
+{
+    (void)request;
+    mm_movie_save_mark_edit(s->save_state, 1);
+    mm_movie_undo_clear(s->undo);
+    return 1;
+}
+
 /* A zero return skips frame-sound publication but still redraws the view. */
 static int movie_press_tool(MMMovieViewState *view, MMMoviePressRequest *request, const MMMoviePressServices *s)
 {
@@ -2520,8 +2528,9 @@ static int movie_press_tool(MMMovieViewState *view, MMMoviePressRequest *request
             PRESS_TRY(ACTOR_EASEL);
             if (status)
             {
-                PRESS_TRY(SET_DIRTY);
-                PRESS_TRY(CLEAR_UNDO);
+                status = s->with_edit(s->context, accept_actor_easel, NULL);
+                if (status < 0)
+                    return status;
             }
         }
         break;

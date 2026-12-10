@@ -1,5 +1,6 @@
 #include "mm/scene_selection.h"
 #include "mm/movie_edit.h"
+#include "mm/movie_save.h"
 #include "mm/actor_owner.h"
 #include "scene_member_fixture.h"
 #include <stdio.h>
@@ -29,6 +30,7 @@ typedef struct Object
 struct Host
 {
     MMSceneOwner owner;
+    MMMovieSaveState save_state;
     SceneMemberMemory members;
     Object objects[5];
     void *actor_at_invalidate, *actor_at_menu, *text_at_invalidate, *text_at_notice;
@@ -129,6 +131,7 @@ static MMSceneSelectionServices init(Host *h, int view)
     memset(h, 0, sizeof(*h));
     memset(&s, 0, sizeof(s));
     init_scene_members(&h->owner, &h->members);
+    mm_scene_owner_set_movie(&h->owner, h, &h->save_state);
     h->mode = view;
     for (i = 0; i < 5; ++i)
     {
@@ -167,7 +170,7 @@ typedef struct TagEdit
 {
     Host *host;
     MMActorRenameGroup undo;
-    int fail_create, fail_rename, fail_commit;
+    int fail_create, fail_rename, fail_commit, dirty_at_release;
     char order[16];
     size_t used;
 } TagEdit;
@@ -223,12 +226,12 @@ static void release_tag_undo(void *p, void *handle)
     TagEdit *edit = (TagEdit *)p;
     CHECK(handle == &edit->undo);
     mm_actor_rename_group_dispose(&edit->undo);
+    edit->dirty_at_release = mm_movie_save_dirty(&edit->host->save_state);
     tag_event(edit, 'L');
 }
 
 static void clear_tag_undo(void *p) { tag_event((TagEdit *)p, 'C'); }
 static void tag_error(void *p) { tag_event((TagEdit *)p, 'E'); }
-static void tag_dirty(void *p) { tag_event((TagEdit *)p, 'D'); }
 
 static void check_name(const Object *actor, const char *expected)
 {
@@ -249,13 +252,12 @@ static MMSceneTagEditServices tag_edit_services(TagEdit *edit)
     services.release_undo = release_tag_undo;
     services.clear_undo = clear_tag_undo;
     services.not_undoable = tag_error;
-    services.dirty = tag_dirty;
     return services;
 }
 
 static void test_tag_edit(void)
 {
-    static const char *order[] = {"ARRULD", "AE", "ARRLCE", "ARRUECLD", "ARLCE"};
+    static const char *order[] = {"ARRUL", "AE", "ARRLCE", "ARRUECL", "ARLCE"};
     Host h;
     TagEdit edit;
     MMSceneSelectionServices s;
@@ -273,7 +275,7 @@ static void test_tag_edit(void)
         edit.fail_rename = mode == 2 ? 2 : 0;
         edit.fail_commit = mode == 3;
         mm_scene_selection_edit_tags(0, &s, &services);
-        CHECK(!edit.used);
+        CHECK(!edit.used && !mm_movie_save_dirty(&h.save_state));
         named(h.objects, "First #2147483648x");
         named(h.objects + 1, mode == 4 ? full : "Second");
         /* This actor is in the scene outside the selection. Adjacent tags,
@@ -284,6 +286,7 @@ static void test_tag_edit(void)
         CHECK(mm_scene_member_append(&h.owner, MM_SCENE_SELECTION, h.objects + 1));
         mm_scene_selection_edit_tags(0, &s, &services);
         CHECK(!strcmp(edit.order, order[mode]));
+        CHECK(!edit.dirty_at_release && h.save_state.autosaveDirty == (mode == 0 || mode == 3));
         check_name(h.objects, mode == 1 ? "First #2147483648x" : "First #2147483648x #2147483648");
         check_name(h.objects + 1, mode == 0 || mode == 3 ? "Second #2147483648" :
                                   mode == 4 ? full : "Second");
@@ -297,12 +300,13 @@ static void test_tag_edit(void)
     named(h.objects, "Caption #first  #LAST_2");
     named(h.objects + 1, "Leave #this?");
     mm_scene_selection_edit_tags(1, &s, &services);
-    CHECK(!strcmp(edit.order, "ARULD"));
+    CHECK(!strcmp(edit.order, "ARUL") && !edit.dirty_at_release && h.save_state.autosaveDirty);
     check_name(h.objects, "Caption #first ");
     check_name(h.objects + 1, "Leave #this?");
     edit.used = 0;
+    mm_movie_save_mark_edit(&h.save_state, 0);
     mm_scene_selection_edit_tags(1, &s, &services);
-    CHECK(!strcmp(edit.order, "AL"));
+    CHECK(!strcmp(edit.order, "AL") && !mm_movie_save_dirty(&h.save_state));
 }
 
 typedef struct KeyProbe
@@ -375,13 +379,14 @@ static void test_view_key(void)
     check_name(h.objects, "Alpha #1 #11");
     check_name(h.objects + 1, "Beta #1 #11");
     check_name(h.objects + 2, "Gamma #10 #11");
-    CHECK(!strcmp(edit.order, "ARRRULD"));
+    CHECK(!strcmp(edit.order, "ARRRUL") && h.save_state.autosaveDirty && !edit.dirty_at_release);
     edit.used = 0;
+    mm_movie_save_mark_edit(&h.save_state, 0);
     CHECK(mm_movie_view_key(&view, 'G', shifted, &services) == 1 && probe.marks == 1);
     check_name(h.objects, "Alpha #1");
     check_name(h.objects + 1, "Beta #1");
     check_name(h.objects + 2, "Gamma #10");
-    CHECK(!strcmp(edit.order, "ARRRULD"));
+    CHECK(!strcmp(edit.order, "ARRRUL") && h.save_state.autosaveDirty && !edit.dirty_at_release);
 
     CHECK(mm_movie_view_key(&view, '1', shifted, &services) == 1 && probe.marks == 2);
     CHECK(mm_scene_selection_count(&probe.selection) == 2 && probe.warped_actor == h.objects);

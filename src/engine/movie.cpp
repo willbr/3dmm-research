@@ -3702,12 +3702,6 @@ struct MovieView::PressHost : DocumentStorageHost
                 movie->Pmcc()->ActorEasel(&changed);
                 return int(changed);
             }
-            case MM_MOVIE_PRESS_SET_DIRTY:
-                movie->SetDirty();
-                break;
-            case MM_MOVIE_PRESS_CLEAR_UNDO:
-                movie->ClearUndo();
-                break;
             case MM_MOVIE_PRESS_UNKNOWN:
                 Bug("Tool unknown on mouse down");
                 break;
