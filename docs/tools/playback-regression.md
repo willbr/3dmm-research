@@ -46782,3 +46782,38 @@ difference on the normal-save movie. Continuous image alignment and
 Marcus timing and sound-request observation remained inconclusive.
 
 Evidence is in `tmp/c89-native-movie-save-paths`.
+
+## C89 VMM admission and working copies (10 December 2026)
+
+Studio and Marcus use the same native C89 VMM opener and working-copy
+controller. The opener validates a bundle on the retained file handle.
+The workspace reuses separately extracted package files and publishes
+a new directory only after the inner movie is written. The format
+fixture covers required opens, optional probes, retained reads after
+file replacement, and cleanup after a failed stage.
+
+All 38 selected SDL x64 and 32 standalone x86 checks passed. The V3dmm
+format checks passed on SDL x64 and Classic x86, and the VXP/VMM sources
+passed strict C89. A C-only probe linked `mm-v3dmm-native`,
+opened a real bundle, retained its embedded dependency, staged the
+movie and released its output. The Marcus content and storyboard
+checks passed. The storyboard test reported the 32-bit ASM renderer
+unavailable in this workspace. Native movie save/load traces matched
+on SDL x64 and Classic x86, and Marcus relaunched after the rebuild.
+
+Studio reopened the portable movie by extension and by signature,
+with the same applied packages, frame range and canvas. Save and
+Save Copy produced byte-identical `.3MM` and `.VMM` files. Marcus
+reproduced the staged bytes and four first- or last-frame images
+across the extension, signature and storyboard inputs. Each of the
+Marcus working directories was removed after close. The original
+V3dmm executable was unavailable for these VMM cases.
+
+Suite `20261210T075305Z-70765230` refreshed eight Studio and Marcus
+captures and reused four hash-matched retail captures. Both ports
+matched all eight retail seek images, playback positions and silent
+PCM. The normal-save fixture repeated Studio's prior frame-timing
+difference. Continuous image alignment for both ports and Marcus
+timing and sound-request observation remained inconclusive.
+
+Evidence is in `tmp/c89-vmm-open-binding`.

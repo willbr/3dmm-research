@@ -72,11 +72,14 @@ Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits = {});
 // Empty if the input cannot be opened or lacks a supported VMM signature.
 // A recognized bundle with an invalid directory raises a parse error.
 std::optional<Bundle> ProbeBundle(const std::filesystem::path &path, const Limits &limits = {});
+std::optional<Bundle> OpenBundle(const std::filesystem::path &path, bool required, const Limits &limits = {});
 Package ReadPackage(const Range &archive, const Limits &limits = {});
 void Copy(const Range &range, const std::filesystem::path &output);
 using WorkingFiles = std::unique_ptr<MMVmmWork, decltype(&mm_vmm_work_close)>;
 WorkingFiles CreateWorkingFiles(const std::filesystem::path &parent, const char *prefix);
 std::filesystem::path StageWorkingMovie(MMVmmWork &, const Range &movie);
+std::filesystem::path PrepareWorkingMovie(WorkingFiles &, const std::filesystem::path &parent, const char *prefix,
+                                          const Range &movie);
 // Extract only recognized chunky content members to caller-owned staging.
 // Returns original ZIP member names mapped to materialized paths.
 std::map<std::string, std::filesystem::path> Materialize(const Range &archive, const std::filesystem::path &directory,

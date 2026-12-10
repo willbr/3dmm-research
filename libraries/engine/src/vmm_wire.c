@@ -226,6 +226,8 @@ const char *mm_vmm_error(MMVmmResult status)
     case MM_VMM_NOT_BUNDLE: return "Input has no supported VMM signature";
     case MM_VMM_CREATE_FAILED: return "Cannot create v3dmm output";
     case MM_VMM_FINISH_FAILED: return "Cannot finish v3dmm output";
+    case MM_VMM_OPEN_FAILED: return "Cannot open VMM input";
+    case MM_VMM_WORK_DIRECTORY: return "Cannot create a private movie content directory";
     default: return "Cannot write v3dmm data";
     }
 }

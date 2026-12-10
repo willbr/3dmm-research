@@ -3940,12 +3940,12 @@ poster staging, Studio and Marcus VMM working files, and bundle output.
 It validates and advances signed 64-bit ranges. The filesystem adapters
 perform exact I/O, and standalone copies use native atomic publication to
 clean up failed candidates.
-The C89 wire reader also classifies optional VMM inputs and validates the
-dependency directory in one pass. Both hosts use the same open file for
-those reads. Studio requires a valid bundle when the filename is `.vmm`,
-and can also detect one by signature under a `.3mm` filename. The native
-movie runtime uses the staging path for the inner movie and records the
-original path for the title and save name.
+The C-only `mm-v3dmm-native` target opens, probes and validates a VMM
+directory on one native input. Studio requires a valid bundle when the
+filename is `.vmm` and also detects one by signature under a `.3mm`
+filename. Marcus probes movie inputs by signature. The native movie
+runtime uses the staging path for the inner movie and records the original
+path for the title and save name.
 `mm/native_input.h` supplies signed 64-bit file ranges for VMM directories,
 inner movies, embedded and standalone VXP packages, and browser posters.
 It measures the opened file and bounds every relative read. Windows uses
@@ -3954,7 +3954,10 @@ in the C++ adapter retain the open source through VXP inspection,
 materialization and movie extraction. Windows atomic publication can
 replace a file whose active readers share delete access.
 VMM bundle writing and working copies use `vmm_file.c` to transfer byte
-ranges into exclusively created files and remove partial output. Marcus
+ranges into exclusively created files and remove partial output. Both
+hosts stage the inner movie through `vmm_work.c`. The provider can reuse
+a workspace holding extracted packages or reserve a new directory and
+publish its owner after staging succeeds. Marcus
 poster staging uses the same native output functions with its cancellation
 callback and lease. `vxp_zip.c` materializes only the selected chunky
 members and removes the files from a failed extraction. Studio's package

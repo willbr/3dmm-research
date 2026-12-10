@@ -3,6 +3,29 @@
 #include "mm/native_files.h"
 #include <stdlib.h>
 
+MMVmmResult mm_vmm_open_retained_file(const char *path, MMNativeInput *input, MMU32 max_entries, int required,
+                                     const MMVmmInputArchives *archives, MMVmmRetainedBundle *bundle)
+{
+    const MMWide start = {0, 0};
+    MMNativeInputRange range;
+    MMVmmReader reader;
+    MMVmmResult status;
+    if (!mm_native_input_open(input, path))
+        return required ? MM_VMM_OPEN_FAILED : MM_VMM_NOT_BUNDLE;
+    if (mm_native_input_range(input, start, input->length, &range))
+    {
+        reader.context = &range;
+        reader.length = range.length;
+        reader.read_at = mm_native_input_read_at;
+        status = mm_vmm_read_dependencies(&reader, max_entries, required, archives, bundle);
+    }
+    else
+        status = MM_VMM_INVALID_RANGE;
+    if (status != MM_VMM_OK)
+        mm_native_input_close(input);
+    return status;
+}
+
 static MMVmmResult transfer_file(const MMVmmReader *input, void *file)
 {
     const MMWide start = {0, 0};

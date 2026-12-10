@@ -160,10 +160,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
     {
         std::optional<V::Bundle> bundle;
         if (original)
-        {
-            const auto path = Path(static_cast<const MMFilenameValue *>(original));
-            bundle = *bundled ? std::optional<V::Bundle>(V::ReadBundle(path)) : V::ProbeBundle(path);
-        }
+            bundle = V::OpenBundle(Path(static_cast<const MMFilenameValue *>(original)), *bundled != 0);
         auto document = std::make_unique<NativeDocument>();
         std::vector<Installation> portable;
         if (!bundle)
@@ -187,8 +184,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
             document->libraries.insert(document->libraries.end(), resolved.libraries.begin(), resolved.libraries.end());
             const auto work = store->Root() / "work";
             fs::create_directories(work);
-            document->workingFiles = V::CreateWorkingFiles(work, "");
-            const auto staged = V::StageWorkingMovie(*document->workingFiles, bundle->movie);
+            const auto staged = V::PrepareWorkingMovie(document->workingFiles, work, "", bundle->movie);
             String path;
             if (!StudioPacks::SetText(&path, staged.u8string()) ||
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))

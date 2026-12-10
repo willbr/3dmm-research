@@ -17,6 +17,11 @@ void mm_vmm_work_close(MMVmmWork *);
  * the result path is untouched and a partially copied file is removed.
  * Close removes the successfully staged movie. */
 MMVmmResult mm_vmm_work_stage_movie(MMVmmWork *, const MMVmmReader *, const char **path);
+/* Reuse a workspace already holding packages, or reserve one under parent.
+ * Publish a new owner only after staging the movie. On failure a new
+ * reservation is removed and both outputs are unchanged. */
+MMVmmResult mm_vmm_work_prepare_movie(MMVmmWork **, const char *parent, const char *prefix,
+                                     const MMVmmReader *, const char **path);
 /* Reserve the directory for one synchronous package extraction. Record each
  * closed output before starting the next package. An extractor must remove
  * the outputs it has created if recording fails. */

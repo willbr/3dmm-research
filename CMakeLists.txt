@@ -569,12 +569,14 @@ add_library(mm-content STATIC libraries/content/src/content_vfs.cpp)
 target_link_libraries(mm-content PUBLIC mm-vfs)
 target_compile_features(mm-content PUBLIC cxx_std_17)
 target_include_directories(mm-content PUBLIC "${PROJECT_SOURCE_DIR}/libraries/content/include")
-add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp
+add_library(mm-v3dmm-native STATIC
   libraries/v3dmm/src/zip.c libraries/v3dmm/src/vxp_zip.c libraries/v3dmm/src/vmm_file.c libraries/v3dmm/src/vmm_work.c)
+set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
+target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
+target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89 PRIVATE miniz mm-native-movie-publish mm-native-input)
+add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
-set_target_properties(mm-v3dmm PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-target_include_directories(mm-v3dmm PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
-target_link_libraries(mm-v3dmm PRIVATE miniz mm-engine-c89 mm-native-movie-publish mm-native-input)
+target_link_libraries(mm-v3dmm PUBLIC mm-v3dmm-native PRIVATE mm-native-movie-publish mm-native-input)
 add_library(studio-pack-store STATIC src/studio/pack_store.cpp src/studio/pack_import.cpp src/studio/pack_hash.cpp
   src/studio/pack_archive.cpp)
 include(SQLiteDependency)

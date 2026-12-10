@@ -43,6 +43,7 @@ class RangeInput
     MMNativeInputRange view{};
 
   public:
+    static std::optional<Bundle> OpenBundle(const fs::path &, const Limits &, bool required);
     static Range OpenFile(const fs::path &path)
     {
         Range whole(fs::absolute(path));
@@ -59,13 +60,6 @@ class RangeInput
             range.input = OpenFile(range.file).input;
         Require(range.input && mm_native_input_range(&range.input->value, Wide(range.offset), Wide(range.length), &view),
                 "Invalid v3dmm file range");
-    }
-    Range Slice(MMWide offset, MMWide length) const
-    {
-        Range slice = range;
-        slice.offset += Position(offset);
-        slice.length = Position(length);
-        return slice;
     }
     MMVmmReader VmmReader()
     {
@@ -266,42 +260,45 @@ Range WholeFile(const std::filesystem::path &path)
     Require(!range.file.empty(), "Cannot open v3dmm input");
     return range;
 }
-namespace
+std::optional<Bundle> RangeInput::OpenBundle(const fs::path &path, const Limits &limits, bool required)
 {
-std::optional<Bundle> ReadBundleFile(const std::filesystem::path &path, const Limits &limits, bool required)
-{
-    auto whole = RangeInput::OpenFile(path);
-    if (whole.file.empty() && !required)
-        return std::nullopt;
-    Require(!whole.file.empty(), "Cannot open VMM input");
-    RangeInput input(std::move(whole));
-    const auto reader = input.VmmReader();
-    const MMVmmInputArchives archives{&input,
+    Range whole(fs::absolute(path));
+    whole.input = std::make_shared<Range::InputFile>();
+    const MMVmmInputArchives archives{&whole,
         [](void *context, MMWide offset, MMWide length, void **archive) noexcept -> MMVmmResult {
             try
             {
-                *archive = new Range(static_cast<RangeInput *>(context)->Slice(offset, length));
+                auto range = std::make_unique<Range>(*static_cast<const Range *>(context));
+                range->offset = Position(offset);
+                range->length = Position(length);
+                *archive = range.release();
                 return MM_VMM_OK;
             }
             catch (...) { return MM_VMM_NO_MEMORY; }
         }, ReleaseArchive};
     MMVmmRetainedBundle bundle{};
-    const auto status = mm_vmm_read_dependencies(&reader, limits.dependencies, required, &archives, &bundle);
+    const auto status = mm_vmm_open_retained_file(whole.file.u8string().c_str(), &whole.input->value,
+                                                 limits.dependencies, required, &archives, &bundle);
     if (status == MM_VMM_NOT_BUNDLE)
         return std::nullopt;
     if (status != MM_VMM_OK)
         throw std::runtime_error(mm_vmm_error(status));
     DependencyList dependencies(bundle.dependencies, mm_vmm_dependency_list_close);
-    return Bundle{std::move(dependencies), input.Slice(bundle.movie_offset, bundle.movie_length)};
+    whole.offset = Position(bundle.movie_offset);
+    whole.length = Position(bundle.movie_length);
+    return Bundle{std::move(dependencies), std::move(whole)};
 }
-} // namespace
 Bundle ReadBundle(const std::filesystem::path &path, const Limits &limits)
 {
-    return ReadBundleFile(path, limits, true).value();
+    return OpenBundle(path, true, limits).value();
 }
 std::optional<Bundle> ProbeBundle(const std::filesystem::path &path, const Limits &limits)
 {
-    return ReadBundleFile(path, limits, false);
+    return OpenBundle(path, false, limits);
+}
+std::optional<Bundle> OpenBundle(const std::filesystem::path &path, bool required, const Limits &limits)
+{
+    return RangeInput::OpenBundle(path, limits, required);
 }
 Package ReadPackage(const Range &archive, const Limits &limits)
 {
@@ -355,6 +352,22 @@ std::filesystem::path StageWorkingMovie(MMVmmWork &work, const Range &movie)
     if (status == MM_VMM_NO_MEMORY)
         throw std::bad_alloc();
     Require(status == MM_VMM_OK, mm_vmm_error(status));
+    return std::filesystem::u8path(path);
+}
+
+std::filesystem::path PrepareWorkingMovie(WorkingFiles &work, const std::filesystem::path &parent, const char *prefix,
+                                          const Range &movie)
+{
+    RangeInput input(movie);
+    const auto reader = input.VmmReader();
+    auto *owner = work.get();
+    const char *path = nullptr;
+    const auto status = mm_vmm_work_prepare_movie(&owner, parent.u8string().c_str(), prefix, &reader, &path);
+    if (status == MM_VMM_NO_MEMORY)
+        throw std::bad_alloc();
+    Require(status == MM_VMM_OK, mm_vmm_error(status));
+    if (!work)
+        work.reset(owner);
     return std::filesystem::u8path(path);
 }
 

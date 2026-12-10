@@ -141,7 +141,7 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
             std::rethrow_exception(host.error);
     }
     movie = impl->input->contentOrigin.empty() ? impl->input->path : impl->input->contentOrigin;
-    auto bundle = V::ProbeBundle(movie);
+    auto bundle = V::OpenBundle(movie, false);
     bundled = bundle.has_value();
     if (!bundled)
     {
@@ -159,7 +159,8 @@ MarcusContent::MarcusContent(std::shared_ptr<MarcusMovieFile> input, const std::
             return impl->Materialize(archive, index, metadata);
         });
     StudioV3dmm::MountMoviePackages(files, resolved.portable);
-    movie = V::StageWorkingMovie(impl->Working(), bundle->movie);
+    const auto parentPath = impl->work ? fs::path{} : fs::temp_directory_path();
+    movie = V::PrepareWorkingMovie(impl->work, parentPath, "marcus-content-", bundle->movie);
     if (!impl->input->contentOrigin.empty()) movie = impl->input->path;
 }
 MarcusContent::~MarcusContent() = default;

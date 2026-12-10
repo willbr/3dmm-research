@@ -129,6 +129,24 @@ MMVmmResult mm_vmm_work_stage_movie(MMVmmWork *work, const MMVmmReader *input, c
     return MM_VMM_OK;
 }
 
+MMVmmResult mm_vmm_work_prepare_movie(MMVmmWork **output, const char *parent, const char *prefix,
+                                     const MMVmmReader *input, const char **path)
+{
+    MMVmmWork *work = *output;
+    MMVmmResult status;
+    if (work)
+        return mm_vmm_work_stage_movie(work, input, path);
+    work = mm_vmm_work_create(parent, prefix, &status);
+    if (!work)
+        return status == MM_VMM_NO_MEMORY ? status : MM_VMM_WORK_DIRECTORY;
+    status = mm_vmm_work_stage_movie(work, input, path);
+    if (status == MM_VMM_OK)
+        *output = work;
+    else
+        mm_vmm_work_close(work);
+    return status;
+}
+
 const char *mm_vmm_work_package(MMVmmWork *work, MMU32 index, MMVmmResult *status)
 {
     char leaf[32];

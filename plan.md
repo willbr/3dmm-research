@@ -5637,9 +5637,14 @@ Native save staging and container filename handling now use a C provider.
 Each stage owns its filename and private directory. A VMM's working path
 stays available while autosave stages a retry next to that path.
 
-Next, move Studio and Marcus VMM admission and working-copy preparation
-onto the same native C binding. Preserve recognition by extension and
-signature, the bundle's applied package set, and each host's error reporting.
+Studio and Marcus now share native C89 VMM admission and working-copy
+preparation. The native opener validates the directory on one file handle,
+and the workspace can retain previously extracted packages when staging the
+inner movie. Both native services link through a C-only target.
+
+Next, move retained native input ownership out of the C++ VMM range
+adapter so a C caller can keep dependency archives and the inner movie
+alive through inspection, extraction and republishing.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

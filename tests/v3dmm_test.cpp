@@ -150,23 +150,32 @@ void FailedBundleOutputTests(const fs::path &root)
 
     const auto parent = root / fs::u8path(u8"working-\u03a9");
     fs::create_directory(parent);
+    const auto parentText = parent.u8string();
+    MMVmmWork *failed = nullptr;
+    const char untouched[] = "unchanged";
+    const char *staged = untouched;
+    Check(mm_vmm_work_prepare_movie(&failed, parentText.c_str(), "test-", &reader, &staged) == MM_VMM_READ_FAILED &&
+          calls == 2 && !failed && staged == untouched && fs::is_empty(parent));
+
     auto first = V::CreateWorkingFiles(parent, "");
     const auto firstRoot = fs::directory_iterator(parent)->path();
-    const char *staged = nullptr;
-    Check(mm_vmm_work_stage_movie(first.get(), &reader, &staged) == MM_VMM_READ_FAILED &&
-          calls == 2 && !staged && fs::is_empty(firstRoot));
+    auto *firstOwner = first.get();
+    calls = 0;
+    Check(mm_vmm_work_prepare_movie(&firstOwner, nullptr, nullptr, &reader, &staged) == MM_VMM_READ_FAILED &&
+          calls == 2 && firstOwner == first.get() && staged == untouched && fs::is_empty(firstRoot));
     const auto occupied = firstRoot / "movie.3mm";
     Write(occupied, "unowned movie");
     calls = 0;
     Check(mm_vmm_work_stage_movie(first.get(), &reader, &staged) == MM_VMM_CREATE_FAILED &&
-          calls == 0 && !staged && Read(occupied) == "unowned movie");
+          calls == 0 && staged == untouched && Read(occupied) == "unowned movie");
 
-    auto second = V::CreateWorkingFiles(parent, "");
-    const auto movie = V::StageWorkingMovie(*second, V::WholeFile(output));
+    V::WorkingFiles second(nullptr, mm_vmm_work_close);
+    const auto movie = V::PrepareWorkingMovie(second, parent, "", V::WholeFile(output));
     Check(movie.parent_path() != firstRoot && Read(movie) == "existing candidate");
     first.reset();
     Check(Read(occupied) == "unowned movie" && Read(movie) == "existing candidate");
-    Check(mm_vmm_work_stage_movie(second.get(), &reader, &staged) == MM_VMM_CREATE_FAILED && !staged && calls == 0);
+    Check(mm_vmm_work_stage_movie(second.get(), &reader, &staged) == MM_VMM_CREATE_FAILED &&
+          staged == untouched && calls == 0);
     MMVmmResult status;
     const auto *packagePath = mm_vmm_work_package(second.get(), 29, &status);
     Check(packagePath && status == MM_VMM_OK && !mm_vmm_work_record_member(second.get(), "../neighbor.3cn"));
@@ -465,7 +474,10 @@ void Tests(const fs::path &root)
     Reject([&] { V::Materialize(embedded.archive, collision); });
     Check(Read(occupied) == "existing thumbnails" && std::distance(fs::directory_iterator(collision), fs::directory_iterator()) == 1);
     auto original = Read(root / "fixture.vmm");
+    Check(!V::ProbeBundle(root / "missing.vmm"));
+    Reject([&] { V::ReadBundle(root / "missing.vmm"); });
     Check(!V::ProbeBundle(root / "fixture.3mm"));
+    Reject([&] { V::ReadBundle(root / "fixture.3mm"); });
     Write(root / "bundled.3mm", original);
     auto detected = V::ProbeBundle(root / "bundled.3mm");
     Check(detected && detected->DependencyCount() == bundle.DependencyCount() &&

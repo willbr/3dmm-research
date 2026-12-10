@@ -1,11 +1,20 @@
 /* Licensed under the MIT License. */
 #ifndef MM_V3DMM_VMM_FILE_H
 #define MM_V3DMM_VMM_FILE_H
+#include "mm/native_input.h"
 #include "mm/vmm_dependencies.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Open one native input and validate its bundle directory. Required opens
+ * report an inaccessible input, while probes treat it as a non-bundle.
+ * The input starts empty and is live during archive retention. On success
+ * the caller keeps it open for the retained archive and movie ranges. On
+ * failure the input is closed and the result is untouched. */
+MMVmmResult mm_vmm_open_retained_file(const char *path, MMNativeInput *, MMU32 max_entries, int required,
+                                     const MMVmmInputArchives *, MMVmmRetainedBundle *);
 
 /* Copy a validated input range or write a complete VMM to an unused UTF-8
  * staging path. A failed write removes its partial file. Bundle readers
