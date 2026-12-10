@@ -6163,9 +6163,16 @@ to validate the requested leaf name and enforce the member size limit.
 The host supplies positional reads and returns bytes under the caller's
 original filename spelling.
 
-Next, move expansion ISO source verification into C89. Share the
-Nickelodeon input catalogue and digest checks while retaining the
-existing fixup format and mismatch diagnostics.
+The shared Nickelodeon importer now uses the C89 reconstruction
+catalogue to select the eleven expansion inputs and the base-game
+archive. C89 checks the exact manifest key set and verifies all twelve
+SHA-256 digests before conversion starts. Studio and Marcus supply
+the ISO bytes and decoded JSON strings and keep the existing mismatch
+diagnostic.
+
+Next, move image fixup manifest admission into C89. Use the same
+image identity, residual mode, byte budget, and ZIP member checks
+before starting reconstruction.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

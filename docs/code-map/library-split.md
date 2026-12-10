@@ -535,6 +535,10 @@ byte order. Nickelodeon and Marcus decode names through the C title codec.
 Nickelodeon retains the narrow label bytes in the canonical pack state,
 including the sound-label apostrophe rule. The converter and Marcus
 runtime link independently of Kauai core and its assertion adapter.
+`nick_sources.c` supplies the archive and ISO input catalogue to the
+converter and the shared Studio and Marcus importer. It checks the
+manifest key set and hashes the borrowed ISO bytes with the C89 SHA-256
+service before the importer stages any conversion files.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

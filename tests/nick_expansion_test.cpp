@@ -1,5 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
+#include "mm/nick_sources.h"
+#include "mm/sha256.h"
 #include "nick_images.h"
 #include <chrono>
 #include <cstdio>
@@ -164,6 +166,45 @@ const char *discNames[] = {"ACTOR.NTH", "BKGDS.3CN", "BKGDS.NTH", "MTRL.NTH", "M
                            "PROP.NTH",  "SNDS.3CN",  "SOUND.NTH", "TDFS.3CN", "TMPLS.3CN"};
 const char *expNames[] = {"NICKACTOR.3TH", "NICKBKGDS.3CN", "NICKBKGDS.3TH", "NICKMTRL.3TH", "NICKMTRLS.3CN",
                           "NICKPROP.3TH",  "NICKSNDS.3CN",  "NICKSOUND.3TH", "NICKTDFS.3CN", "NICKTMPLS.3CN"};
+void CheckSourceDigests()
+{
+    MMNickSourceBytes sources[MM_NICK_INPUT_COUNT];
+    MMNickSourceDigest rows[MM_NICK_INPUT_COUNT];
+    char digests[MM_NICK_INPUT_COUNT][MM_SHA256_TEXT_BYTES];
+    unsigned char bytes[MM_NICK_INPUT_COUNT];
+    for (std::size_t index = 0; index < MM_NICK_INPUT_COUNT; ++index)
+    {
+        const auto input = mm_nick_input(index);
+        if (index < MM_NICK_ARCHIVE_COUNT)
+            Check(!std::strcmp(input.leaf, discNames[index]) && !std::strcmp(input.key, discNames[index]));
+        else if (index == MM_NICK_PALETTE_INPUT)
+            Check(!std::strcmp(input.leaf, "NICK3D.CHK") && !std::strcmp(input.key, "NICK3D.CHK"));
+        else
+            Check(!std::strcmp(input.leaf, "3DMOVIE.CHK") && !std::strcmp(input.key, "BASE/3DMOVIE.CHK"));
+        bytes[index] = static_cast<unsigned char>(index);
+        sources[index] = {bytes + index, 1};
+        MMSha256 hash;
+        mm_sha256_init(&hash);
+        mm_sha256_update(&hash, sources[index].data, sources[index].size);
+        mm_sha256_digest(&hash, digests[index]);
+        rows[MM_NICK_INPUT_COUNT - 1 - index] = {input.key, digests[index], std::strlen(input.key),
+                                               MM_SHA256_TEXT_BYTES - 1};
+    }
+    Check(mm_nick_verify_sources(sources, rows, MM_NICK_INPUT_COUNT));
+    Check(!mm_nick_verify_sources(sources, rows, MM_NICK_INPUT_COUNT - 1));
+    const auto original = rows[0];
+    rows[0] = rows[1];
+    Check(!mm_nick_verify_sources(sources, rows, MM_NICK_INPUT_COUNT));
+    rows[0] = original;
+    rows[0].key = "base/3DMOVIE.CHK";
+    Check(!mm_nick_verify_sources(sources, rows, MM_NICK_INPUT_COUNT));
+    rows[0] = original;
+    rows[0].digest_length++;
+    Check(!mm_nick_verify_sources(sources, rows, MM_NICK_INPUT_COUNT));
+    rows[0] = original;
+    bytes[MM_NICK_BASE_INPUT] ^= 1;
+    Check(!mm_nick_verify_sources(sources, rows, MM_NICK_INPUT_COUNT));
+}
 void Fixtures(const fs::path &root)
 {
     fs::create_directory(root / "disc");
@@ -363,6 +404,7 @@ int main(int argc, char **argv)
     fs::create_directories(root);
     Check(fs::is_empty(root));
     ImageRules();
+    CheckSourceDigests();
     Fixtures(root);
     return 0;
 }

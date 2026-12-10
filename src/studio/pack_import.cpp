@@ -3,7 +3,9 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
+#include "mm/nick_sources.h"
 #include "mm/sha256.h"
+#include <array>
 #include <nlohmann/json.hpp>
 #include <miniz.h>
 #include <fstream>
@@ -136,6 +138,29 @@ bool MatchesDigest(const Bytes &bytes, const Json &value)
 {
     return mm_sha256_matches(bytes.data(), bytes.size(), value.get_ref<const std::string &>().c_str());
 }
+bool MatchesInputs(const Json &inputs, const std::map<std::string, Bytes> &disc, const Bytes &base)
+{
+    std::array<MMNickSourceDigest, MM_NICK_INPUT_COUNT> manifest;
+    if (!inputs.is_object() || inputs.size() > manifest.size())
+        return false;
+    std::size_t count = 0;
+    for (auto item = inputs.begin(); item != inputs.end(); ++item)
+    {
+        if (!item.value().is_string())
+            return false;
+        const auto &key = item.key();
+        const auto &digest = item.value().get_ref<const std::string &>();
+        manifest[count++] = {key.data(), digest.data(), key.size(), digest.size()};
+    }
+    std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> sources;
+    for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
+    {
+        const auto &file = disc.at(mm_nick_input(index).leaf);
+        sources[index] = {file.data(), file.size()};
+    }
+    sources[MM_NICK_BASE_INPUT] = {base.data(), base.size()};
+    return mm_nick_verify_sources(sources.data(), manifest.data(), count) != 0;
+}
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
@@ -152,11 +177,13 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     }
     if (baseISO.empty() || fixups.empty())
         throw std::runtime_error("Nickelodeon ISO installation needs the base-game ISO and image fixups");
-    const std::vector<std::string> discNames = {"ACTOR.NTH", "BKGDS.3CN", "BKGDS.NTH", "MTRL.NTH",
-                                                "MTRLS.3CN", "PROP.NTH",  "SNDS.3CN",  "SOUND.NTH",
-                                                "TDFS.3CN",  "TMPLS.3CN", "NICK3D.CHK"};
-    auto source = StudioISO::ReadFiles(iso, "NICK3D", discNames);
-    auto base = StudioISO::ReadFiles(baseISO, "3DMOVIE", {"3DMOVIE.CHK"}).at("3DMOVIE.CHK");
+    std::vector<std::string> discNames;
+    discNames.reserve(MM_NICK_BASE_INPUT);
+    for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
+        discNames.emplace_back(mm_nick_input(index).leaf);
+    auto source = StudioISO::ReadFiles(iso, mm_nick_input(0).directory, discNames);
+    const auto baseInput = mm_nick_input(MM_NICK_BASE_INPUT);
+    auto base = StudioISO::ReadFiles(baseISO, baseInput.directory, {baseInput.leaf}).at(baseInput.leaf);
     Zip zip(fixups);
     auto rawManifest = zip.Get("manifest.json", 8 * 1024 * 1024);
     auto manifest = Json::parse(rawManifest.begin(), rawManifest.end());
@@ -165,11 +192,7 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
         manifest.at("images").empty() || manifest.at("images").size() > 20000 ||
         !Digest(manifest.at("non_image_state_sha256")))
         throw std::runtime_error("Unsupported image fixup package");
-    Json inputs = Json::object();
-    for (const auto &file : source)
-        inputs[file.first] = Hash(file.second.data(), file.second.size());
-    inputs["BASE/3DMOVIE.CHK"] = Hash(base.data(), base.size());
-    if (inputs != manifest.at("inputs"))
+    if (!MatchesInputs(manifest.at("inputs"), source, base))
         throw std::runtime_error("The selected discs do not match these image fixups");
     std::regex identity("[0-9]-(474c4352|4d424d50|544d4150)-[0-9a-f]{8}\\.bin");
     std::set<std::string> expectedImages, expectedMembers{"manifest.json"};

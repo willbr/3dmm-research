@@ -23,6 +23,7 @@ nick = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(nick)
 CONVERTER = ROOT / "build/studio-portable-x64" / ("nick-expansion.exe" if os.name == "nt" else "nick-expansion")
 FIXTURES = CONVERTER.with_name("nick-expansion-test.exe" if os.name == "nt" else "nick-expansion-test")
+STUDIO_PACKS = None
 
 
 def record(name, sector, size, directory=False):
@@ -105,6 +106,11 @@ class ReconstructionTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             nick.import_expansion(self.iso, self.base_iso, CONVERTER, self.fixups, self.output)
 
+    def import_studio_pack(self):
+        return subprocess.run([str(STUDIO_PACKS), "--nick-fixture", str(self.iso), str(self.base_iso),
+                               str(self.fixups), str(self.reference), str(self.root / "studio")],
+                              capture_output=True, text=True)
+
     def rewrite_fixups(self, modify):
         with zipfile.ZipFile(self.fixups) as archive:
             members = {name: archive.read(name) for name in archive.namelist()}
@@ -126,6 +132,9 @@ class ReconstructionTests(unittest.TestCase):
         self.build()
         self.convert()
         subprocess.run([str(CONVERTER), "compare", str(self.output), str(self.reference)], check=True, capture_output=True)
+        if STUDIO_PACKS:
+            studio = self.import_studio_pack()
+            self.assertEqual(studio.returncode, 0, studio.stdout + studio.stderr)
         self.assertEqual(self.iso.read_bytes(), before_iso)
         self.assertEqual(self.base_iso.read_bytes(), before_base)
         self.assertEqual(before_reference, {p.name: p.read_bytes() for p in self.reference.iterdir()})
@@ -169,6 +178,12 @@ class ReconstructionTests(unittest.TestCase):
             self.convert()
         self.assertFalse(self.output.exists())
         self.assertFalse(list(self.root.glob(".nick-import-*")))
+        if STUDIO_PACKS:
+            studio = self.import_studio_pack()
+            self.assertNotEqual(studio.returncode, 0)
+            self.assertIn("The selected discs do not match these image fixups", studio.stderr)
+            self.assertFalse(list((self.root / "studio").glob("run-*/store/.imports/*")))
+            self.assertFalse(list((self.root / "studio").glob("run-*/store/.pending/*")))
 
     def test_damaged_residual_is_rejected(self):
         self.build()
@@ -236,8 +251,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--converter", type=Path)
     parser.add_argument("--fixtures", type=Path)
+    parser.add_argument("--studio-packs", type=Path)
     args, rest = parser.parse_known_args()
     if args.converter and args.fixtures:
         CONVERTER, FIXTURES = args.converter.resolve(), args.fixtures.resolve()
         ReconstructionTests.__unittest_skip__ = False
+    if args.studio_packs:
+        STUDIO_PACKS = args.studio_packs.resolve()
     unittest.main(argv=[sys.argv[0], *rest])

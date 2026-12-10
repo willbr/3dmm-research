@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "nick_reconstruct.h"
+#include "nick_catalogue.h"
 #include "nick_images.h"
 #include "mm/archive_reader.h"
 #include "mm/movie_data.h"
@@ -12,26 +13,6 @@
 #define TEXTURE 0x544d4150UL /* TMAP */
 #define MASKED_BITMAP 0x4d424d50UL /* MBMP */
 #define MM_NICK_MAX_PAYLOAD (128UL * 1024 * 1024)
-
-typedef struct NickArchiveNames
-{
-    const char *disc, *expansion;
-    MMNickArchiveRole role;
-} NickArchiveNames;
-
-enum { MM_NICK_ARCHIVE_COUNT = 10 };
-static const NickArchiveNames mm_nick_archives[MM_NICK_ARCHIVE_COUNT] = {
-    {"ACTOR.NTH", "NICKACTOR.3TH", MM_NICK_UNCHANGED},
-    {"BKGDS.3CN", "NICKBKGDS.3CN", MM_NICK_BACKGROUND_CONTENT},
-    {"BKGDS.NTH", "NICKBKGDS.3TH", MM_NICK_BACKGROUND_BROWSER},
-    {"MTRL.NTH", "NICKMTRL.3TH", MM_NICK_MATERIAL_BROWSER},
-    {"MTRLS.3CN", "NICKMTRLS.3CN", MM_NICK_MATERIAL_CONTENT},
-    {"PROP.NTH", "NICKPROP.3TH", MM_NICK_PROP_BROWSER},
-    {"SNDS.3CN", "NICKSNDS.3CN", MM_NICK_UNCHANGED},
-    {"SOUND.NTH", "NICKSOUND.3TH", MM_NICK_SOUND_BROWSER},
-    {"TDFS.3CN", "NICKTDFS.3CN", MM_NICK_UNCHANGED},
-    {"TMPLS.3CN", "NICKTMPLS.3CN", MM_NICK_TEMPLATE_CONTENT}
-};
 
 typedef struct NickChunk
 {
@@ -358,7 +339,7 @@ int mm_nick_reconstruct(const MMNickReconstructionHost *host, const MMPrivateArc
     memset(error, 0, sizeof(*error));
     if (profile->unit != 1 || !profile->legacy_name)
         return describe_error(error, "Invalid expansion archive profile");
-    if (!read_palette(host, profile, MM_NICK_DISC_PATH, "NICK3D.CHK", &source, error) ||
+    if (!read_palette(host, profile, MM_NICK_DISC_PATH, mm_nick_input(MM_NICK_PALETTE_INPUT).leaf, &source, error) ||
         !read_palette(host, profile, MM_NICK_BASE_PATH, NULL, &target, error))
         return 0;
     mm_nick_image_maps(&source, &target, &maps);

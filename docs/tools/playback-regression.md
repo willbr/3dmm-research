@@ -49178,3 +49178,29 @@ Windows x86 and Linux x64. Both hosts reproduced the prior VMM seek images
 and matched all 32 frame positions in the retained retail scene-cut trace.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-iso-directory`.
+
+### Verify Nickelodeon source digests in C89 (10 December 2026)
+
+The shared source catalogue supplies the ten archives, the Nickelodeon
+palette archive and the base-game archive in their existing order. The
+fixture checked reordered manifest keys, missing and duplicate keys,
+incorrect key case, invalid digest length and changed bytes. A C-only
+consumer accepted an independently known SHA-256 and rejected a changed
+base input.
+
+The existing synthetic ISO workflow now also exercises Studio's pack
+import. Valid inputs reconstructed the fixture with identical decoded
+pixels and metadata, and changing the disc bytes produced the existing
+mismatch diagnostic with no staged output. With the real retail discs,
+the importer passed source verification and reached the deliberate
+image-manifest rejection. Changing the base input digest produced the
+disc mismatch diagnostic with no staged output.
+
+Twenty-three selected x64 tests, eighteen x86 tests and nine Studio
+package workflow checks passed. Five VMM exports kept the same dependency
+names, order and archive hashes. The catalogue and reconstruction sources
+compiled in strict C89 mode for Windows x86 and Linux x64. Both hosts
+reproduced the prior VMM seek images and matched all 32 frame positions
+in the retained retail scene-cut trace. Studio matched all four retail
+sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-nick-sources`.

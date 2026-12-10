@@ -545,19 +545,21 @@ target_link_libraries(inspect-chunks PRIVATE kauai-core)
 
 add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
-  libraries/expansion/src/nick_reconstruct.c)
+  libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_sources.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(mm-expansion PRIVATE mm-native-archive-file)
+target_link_libraries(mm-expansion PRIVATE mm-native-archive-file mm-engine-c89)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
 set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
   add_test(NAME nick-expansion-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
+      -I "${PROJECT_SOURCE_DIR}/libraries/expansion/include"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_images.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_metadata.c"
-        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_reconstruct.c")
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_reconstruct.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_sources.c")
 endif()
 add_executable(nick-expansion EXCLUDE_FROM_ALL src/tools/nick_expansion.cpp)
 target_link_libraries(nick-expansion PRIVATE mm-expansion)
@@ -2063,7 +2065,8 @@ if(BUILD_TESTING)
   if(Python3_Interpreter_FOUND)
     add_test(NAME nick-expansion-reconstruction COMMAND "${Python3_EXECUTABLE}" -B
       "${PROJECT_SOURCE_DIR}/tests/test_recreate_nick_expansion.py"
-      --converter "$<TARGET_FILE:nick-expansion>" --fixtures "$<TARGET_FILE:nick-expansion-test>")
+      --converter "$<TARGET_FILE:nick-expansion>" --fixtures "$<TARGET_FILE:nick-expansion-test>"
+      --studio-packs "$<TARGET_FILE:studio-packs-test>")
     set_tests_properties(nick-expansion-reconstruction PROPERTIES TIMEOUT 30)
     add_test(NAME mcp-png COMMAND "${Python3_EXECUTABLE}"
       "${PROJECT_SOURCE_DIR}/tests/mcp_png_test.py" "$<TARGET_FILE:mcp-io-test>")

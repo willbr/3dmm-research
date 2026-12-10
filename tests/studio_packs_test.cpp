@@ -142,14 +142,16 @@ int main(int argc, char **argv)
         fs::create_directories(root);
         if (argc == 2)
             Lifecycle(root);
-        else if (argc == 7 && std::string(argv[1]) == "--nick")
+        else if (argc == 7 && (std::string(argv[1]) == "--nick" || std::string(argv[1]) == "--nick-fixture"))
         {
+            const bool fixture = std::string(argv[1]) == "--nick-fixture";
             Store store(root / "store");
             auto stage = store.StageISO(Id::Nickelodeon, argv[2], argv[3], argv[4]);
             MM::NickComparison result;
             std::string error;
             Check(MM::CompareNickExpansion(stage.path.string(), argv[5], result, error));
-            Check(!result.imageDifferences && !result.otherDifferences && result.chunks == 11082);
+            Check(!result.imageDifferences && !result.otherDifferences &&
+                  (fixture ? result.chunks > 0 : result.chunks == 11082));
             std::printf("Nickelodeon: %llu chunks, identical decoded pixels and metadata.\n",
                         static_cast<unsigned long long>(result.chunks));
             store.Discard(stage);
