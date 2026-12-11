@@ -50445,3 +50445,29 @@ retained retail frame positions and their previous VMM seek pixels.
 Studio matched four retail sound requests. Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-stock-disc-buffers`.
+
+### Open Nickelodeon reconstruction archives through C89 (11 December 2026)
+
+A C-only Windows caller converted the retail donor and base data, whose
+source hashes matched the historical fixup manifest. Its ten baseline
+archives contained 11,082 chunks, 1,002 images and 13 palettes. All ten
+archive SHA-256 hashes matched a fresh `2ca44335` conversion. A comparison
+with the older retained baseline also matched decoded pixels and metadata.
+
+Windows before and after runs matched the missing archive, missing base,
+256-byte absolute path and occupied output diagnostics. Both Nickelodeon
+builds accepted an ANSI-representable workspace and rejected one
+outside the legacy code page with the same native message. The strict C89
+compile checks covered Windows x86, Linux x64 and arm64 macOS. The C++
+adapters compiled for arm64 macOS.
+
+The C-only Linux x64 QEMU probe converted from a linked source directory,
+matched the fixture's decoded data and rejected an occupied stage and a
+256-byte archive path. All 22 selected Windows x64 and 15 x86 CTests passed.
+The direct Doraemon import matched all eight retail archive files. Its
+managed retail check ran out of disk space during the copy to the pack stage.
+Studio and Marcus matched 32 retained retail frame positions and their
+previous VMM seek pixels. Studio matched all four retail sound requests.
+Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-nick-native-paths`.

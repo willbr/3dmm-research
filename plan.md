@@ -6489,9 +6489,14 @@ both stock importers. Doraemon reads the complete archive set before writing.
 Nickelodeon reads the expansion and base discs before opening the fixup ZIP.
 On error C89 releases partial buffers and reports the disc and member.
 
-Next, move the Nickelodeon converter's archive path handling into C89 so
-stock imports can call the native reconstructor directly. Preserve the
-legacy path encoding, archive profile and diagnostics.
+Stock imports now call the C89 Nickelodeon reconstructor directly for
+baseline conversion. The native archive binding supplies the path roles,
+absolute path resolution, legacy narrow encoding and 255-byte limit, and
+the narrow-label archive profile. The standalone pack tools use the same
+binding and keep their existing diagnostics.
+
+Next, move non-image state streaming and decoded image export into the C89
+stock importer. Preserve the exported image identities and verification order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

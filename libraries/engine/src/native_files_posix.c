@@ -73,12 +73,15 @@ static char *join(const char *a, size_t na, const char *b, size_t nb)
     if (result) { memcpy(result, a, na); memcpy(result + na, b, nb); result[na + nb] = 0; }
     return result;
 }
-char *mm_native_absolute_path_utf8(const char *path)
+static char *absolute_path(const char *path, int *error)
 {
     char *cwd, *grown, *prefix, *result;
     size_t capacity = 256, length;
     if (!path || !*path)
+    {
+        *error = EINVAL;
         return NULL;
+    }
     if (*path == '/')
         return join(path, strlen(path), "", 0);
     cwd = malloc(capacity);
@@ -88,6 +91,7 @@ char *mm_native_absolute_path_utf8(const char *path)
     {
         if (errno != ERANGE || capacity > (size_t)-1 / 2)
         {
+            *error = errno;
             free(cwd);
             return NULL;
         }
@@ -112,6 +116,27 @@ char *mm_native_absolute_path_utf8(const char *path)
     }
     result = join(cwd, length, path, strlen(path));
     free(cwd);
+    return result;
+}
+
+char *mm_native_absolute_path_utf8_result(const char *path, int *error)
+{
+    int code = ENOMEM;
+    char *result = absolute_path(path, &code);
+    if (error)
+        *error = result ? 0 : code;
+    return result;
+}
+
+char *mm_native_absolute_path_utf8(const char *path)
+{
+    return mm_native_absolute_path_utf8_result(path, NULL);
+}
+
+char *mm_native_legacy_path_utf8(const char *path, int *error)
+{
+    char *result = join(path, strlen(path), "", 0);
+    *error = result ? 0 : ENOMEM;
     return result;
 }
 

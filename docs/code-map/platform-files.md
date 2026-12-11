@@ -125,6 +125,10 @@ incomplete reads. The host formats the original file diagnostics.
 The stock ISO importer allocates and releases its own disc buffers through
 the native member reader. Error details identify the source disc, the
 selected member if it was missing, and any native size-query error.
+The Nickelodeon archive binding resolves the input and output path roles
+in C89. It measures the absolute path in the legacy narrow encoding before
+opening the archive. Its path limit remains 255 bytes. Windows rejects
+unrepresentable characters and the adapter reports the native encoding error.
 
 Recursive stage cleanup checks the recorded parent and admits only a
 real directory at the reserved leaf. POSIX opens each parent component

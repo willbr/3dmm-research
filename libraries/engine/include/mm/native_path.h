@@ -10,6 +10,11 @@ extern "C" {
  * Windows uses the wide path API. POSIX keeps the original components so the
  * kernel can resolve symlinks and parent traversal in order. Free with free(). */
 char *mm_native_absolute_path_utf8(const char *path);
+/* As above, with a native error code on failure and zero on success. */
+char *mm_native_absolute_path_utf8_result(const char *path, int *error);
+/* Convert a UTF-8 path to the legacy narrow path encoding without replacing
+ * characters that cannot be represented. Free with free(). */
+char *mm_native_legacy_path_utf8(const char *path, int *error);
 /* Lexically normalize an absolute UTF-8 path without opening it. Free with free(). */
 char *mm_native_normalized_path_utf8(const char *path);
 /* Resolve an existing UTF-8 path to its absolute path, following links.

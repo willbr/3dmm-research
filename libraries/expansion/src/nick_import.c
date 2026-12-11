@@ -242,9 +242,9 @@ static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickS
         if (checked != MM_NICK_IMPORT_OK)
             return checked;
     }
-    if (host->convert(host->context, workspace->areas[MM_NICK_IMPORT_SOURCE], workspace->base,
-                      workspace->areas[MM_NICK_IMPORT_BASELINE]) <= 0)
-        return MM_NICK_IMPORT_IO;
+    if (!mm_nick_native_convert_utf8(workspace->areas[MM_NICK_IMPORT_SOURCE], workspace->base,
+                                      workspace->areas[MM_NICK_IMPORT_BASELINE], NULL, &error->converter))
+        return MM_NICK_IMPORT_CONVERTER_ERROR;
     checked = verify_pack(plan, workspace, MM_NICK_IMPORT_BASELINE, MM_NICK_IMPORT_PREDICTORS, error);
     if (checked != MM_NICK_IMPORT_OK)
         return checked;

@@ -175,8 +175,7 @@ void CheckStockIsoImport(const fs::path &root)
     Check(fs::create_directory(stage));
     const auto output = stage.u8string();
     const auto missing = (root / "missing.iso").u8string();
-    const auto convert = [](void *, const char *, const char *, const char *) -> int { Check(false); return 0; };
-    const MMNickImportServices host{nullptr, convert, nullptr, nullptr, nullptr};
+    const MMNickImportServices host{};
     MMStockIsoImportError error{};
     Check(mm_stock_import_iso(MM_STOCK_FRANKIE, missing.c_str(), nullptr, nullptr, output.c_str(), &host, &error) ==
           MM_STOCK_ISO_LOOSE_ONLY);
@@ -344,6 +343,12 @@ void Fixtures(const fs::path &root)
     }
     MM::NickConversionStats stats;
     std::string error;
+    const auto pathPrefix = fs::absolute(root).string().size() + 1;
+    Check(pathPrefix < 256);
+    const auto farBase = root / std::string(256 - pathPrefix, 'x');
+    Check(!MM::ConvertNickExpansion((root / "disc").string(), farBase.string(), (root / "baseline").string(),
+                                     stats, error));
+    Check(error == "Archive path exceeds the core's 255-byte limit" && fs::is_empty(root / "baseline"));
     Check(MM::ConvertNickExpansion((root / "disc").string(), (root / "base.chk").string(),
                                         (root / "baseline").string(), stats, error));
     Check(stats.archives == 10 && stats.images == 11);

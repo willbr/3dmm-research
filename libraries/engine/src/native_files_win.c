@@ -5,6 +5,7 @@
 #include "native_input_platform.h"
 #include "native_stage_platform.h"
 #include "mm/native_stdio.h"
+#include <locale.h>
 #include <share.h>
 #include <stdio.h>
 #include <string.h>
@@ -197,21 +198,37 @@ static MMNativeFileMatch match_handles(HANDLE a, HANDLE b)
         ? MM_NATIVE_FILE_SAME : MM_NATIVE_FILE_DISTINCT;
 }
 
-static WCHAR *full_path_wide(const WCHAR *path, WCHAR **leaf)
+static WCHAR *full_path_result(const WCHAR *path, WCHAR **leaf, DWORD *error)
 {
     const DWORD capacity = GetFullPathNameW(path, 0, NULL, NULL);
     WCHAR *full;
     DWORD length;
     if (!capacity || capacity > 32768)
+    {
+        *error = capacity ? ERROR_FILENAME_EXCED_RANGE : GetLastError();
         return NULL;
+    }
     full = malloc((size_t)capacity * sizeof(*full));
     if (!full)
+    {
+        *error = ERROR_NOT_ENOUGH_MEMORY;
         return NULL;
+    }
     length = GetFullPathNameW(path, capacity, full, leaf);
     if (length && length < capacity)
+    {
+        *error = ERROR_SUCCESS;
         return full;
+    }
+    *error = length ? ERROR_INSUFFICIENT_BUFFER : GetLastError();
     free(full);
     return NULL;
+}
+
+static WCHAR *full_path_wide(const WCHAR *path, WCHAR **leaf)
+{
+    DWORD error;
+    return full_path_result(path, leaf, &error);
 }
 
 static char *utf8_path_result(const WCHAR *wide, DWORD *error)
@@ -244,14 +261,74 @@ static char *utf8_path(const WCHAR *wide)
     return utf8_path_result(wide, NULL);
 }
 
-char *mm_native_absolute_path_utf8(const char *path)
+char *mm_native_absolute_path_utf8_result(const char *path, int *error)
 {
-    WCHAR *wide = wide_path(path, NULL);
-    WCHAR *full = wide ? full_path_wide(wide, NULL) : NULL;
-    char *result = full ? utf8_path(full) : NULL;
+    int status;
+    WCHAR *wide = wide_path(path, &status), *full = NULL;
+    DWORD code;
+    char *result = NULL;
+    if (wide)
+    {
+        full = full_path_result(wide, NULL, &code);
+        if (full)
+            result = utf8_path_result(full, &code);
+    }
+    else
+        code = wide_path_error(status);
+    if (error)
+        *error = (int)code;
     free(full);
     free(wide);
     return result;
+}
+
+char *mm_native_absolute_path_utf8(const char *path)
+{
+    return mm_native_absolute_path_utf8_result(path, NULL);
+}
+
+char *mm_native_legacy_path_utf8(const char *path, int *error)
+{
+    int status, count;
+    UINT page = AreFileApisANSI() ? GetACP() : GetOEMCP();
+    DWORD flags, code;
+    WCHAR *wide = wide_path(path, &status);
+    BOOL replaced = FALSE, *used;
+    char *narrow = NULL;
+    if (!wide)
+    {
+        *error = (int)wide_path_error(status);
+        return NULL;
+    }
+#ifdef _MSC_VER
+    if (___lc_codepage_func() == CP_UTF8)
+        page = CP_UTF8;
+#endif
+    flags = page == CP_UTF8 || page == 54936 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
+    used = flags == WC_NO_BEST_FIT_CHARS ? &replaced : NULL;
+    count = WideCharToMultiByte(page, flags, wide, -1, NULL, 0, NULL, used);
+    if (!count && GetLastError() == ERROR_INVALID_FLAGS)
+    {
+        flags = 0;
+        count = WideCharToMultiByte(page, flags, wide, -1, NULL, 0, NULL, used);
+    }
+    if (replaced)
+        code = ERROR_NO_UNICODE_TRANSLATION;
+    else if (!count)
+        code = GetLastError();
+    else if ((narrow = malloc((size_t)count)) == NULL)
+        code = ERROR_NOT_ENOUGH_MEMORY;
+    else if (WideCharToMultiByte(page, flags, wide, -1, narrow, count, NULL, used) == count && !replaced)
+        code = ERROR_SUCCESS;
+    else
+    {
+        code = replaced ? ERROR_NO_UNICODE_TRANSLATION : GetLastError();
+        free(narrow);
+        narrow = NULL;
+    }
+    free(wide);
+    *error = (int)code;
+    return narrow;
 }
 
 char *mm_native_normalized_path_utf8(const char *path)

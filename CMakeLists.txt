@@ -555,7 +555,8 @@ target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-pac
 
 add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
-  libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_sources.c libraries/expansion/src/stock_iso.c
+  libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_native.c
+  libraries/expansion/src/nick_sources.c libraries/expansion/src/stock_files.c libraries/expansion/src/stock_iso.c
   libraries/expansion/src/nick_fixup_manifest.c libraries/expansion/src/nick_fixup_apply.c
   libraries/expansion/src/nick_import.c libraries/expansion/src/nick_fixup_zip.c libraries/expansion/src/nick_fixup_json.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
@@ -586,7 +587,9 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_images.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_metadata.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_reconstruct.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_native.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_sources.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/stock_files.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/stock_iso.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_manifest.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/nick_fixup_apply.c"

@@ -4,8 +4,13 @@
 #include <cstddef>
 #include <string>
 
+struct MMNickNativeError;
+
 namespace MM
 {
+// Consume the owned path and present the legacy conversion diagnostic.
+[[noreturn]] void ThrowNickNativeError(MMNickNativeError &);
+
 struct NickConversionStats
 {
     std::size_t archives = 0, chunks = 0, images = 0, palettes = 0;

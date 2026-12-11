@@ -3,6 +3,7 @@
 #define MM_NICK_IMPORT_H
 #include "nick_fixup_apply.h"
 #include "nick_fixup_zip.h"
+#include "nick_native.h"
 #include "nick_sources.h"
 
 #ifdef __cplusplus
@@ -25,7 +26,8 @@ extern "C"
         MM_NICK_IMPORT_INPUT_ERROR,
         MM_NICK_IMPORT_ZIP_ERROR,
         MM_NICK_IMPORT_HASH_OPEN_ERROR,
-        MM_NICK_IMPORT_HASH_READ_ERROR
+        MM_NICK_IMPORT_HASH_READ_ERROR,
+        MM_NICK_IMPORT_CONVERTER_ERROR
     } MMNickImportResult;
 
     typedef enum MMNickReadResult
@@ -38,6 +40,7 @@ extern "C"
         MMNickFixupApplyResult fixup;
         MMNickFixupZipResult zip;
         MMNickReadResult input;
+        MMNickNativeError converter;
         int native_error;
         /* Native directory, rename, size and hash-open failures return owned
          * UTF-8 paths. Free with free(). */
@@ -52,7 +55,6 @@ extern "C"
         void *context;
         /* Filesystem arguments borrow UTF-8 paths for the call. Commands return
          * positive on success. The host retains details of callback failures. */
-        int (*convert)(void *, const char *source, const char *base, const char *baseline);
         int (*stream_state)(void *, const char *pack, MMNickStateSink, void *);
         /* Visit each exported filename once. Return zero if the visitor
          * declined a name, or -1 on I/O failure. */

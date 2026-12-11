@@ -1,6 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
-#include "nick_reconstruct.h"
+#include "mm/file_identity.hpp"
+#include "nick_native_paths.h"
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -8,101 +10,31 @@
 #include <memory>
 #include <set>
 #include <stdexcept>
-#include "mm/native_archive_file.h"
 
 namespace MM
 {
 namespace
 {
 namespace fs = std::filesystem;
-using File = std::unique_ptr<MMPrivateArchive, decltype(&mm_private_archive_close)>;
 [[noreturn]] void Fail(const std::string &message)
 {
     throw std::runtime_error(message);
 }
-MMPrivateArchiveProfile ArchiveProfile()
-{
-#ifdef MAC
-    constexpr int mac = 1;
-#else
-    constexpr int mac = 0;
-#endif
-#ifdef CHUNK_BIG_INDEX
-    constexpr int expanded = 1;
-#else
-    constexpr int expanded = 0;
-#endif
-#ifdef DEBUG
-    constexpr int trashUnused = 1;
-#else
-    constexpr int trashUnused = 0;
-#endif
-    // Reconstruction's canonical labels are narrow, including on wide-path builds.
-    return mm_native_archive_platform_profile(mac, 0, expanded, trashUnused);
-}
-File OpenArchive(const fs::path &path, int mode, const MMPrivateArchiveProfile &profile)
-{
-    const auto absolute = fs::absolute(path);
-    const auto value = absolute.string();
-    if (value.size() > MM_STRING_MAX)
-        Fail("Archive path exceeds the core's 255-byte limit");
-#ifdef UNICODE
-    return File(mm_native_private_archive_open_utf8(absolute.u8string().c_str(), mode, &profile),
-                mm_private_archive_close);
-#else
-    return File(mm_native_private_archive_open(value.c_str(), mode, &profile), mm_private_archive_close);
-#endif
-}
 struct ArchivePaths
 {
-    fs::path source, secondary, output;
+    const fs::path output;
+    const std::string sourceName, secondaryName, outputName;
+    MMNickNativeError nativeIssue{};
+    MMNickNativePaths native;
     std::exception_ptr failure;
 
-    fs::path Path(MMNickPathKind kind, const char *name) const
-    {
-        switch (kind)
-        {
-        case MM_NICK_DISC_PATH:
-        case MM_NICK_PACK_PATH: return source / name;
-        case MM_NICK_BASE_PATH: return secondary;
-        case MM_NICK_REFERENCE_PATH: return secondary / name;
-        case MM_NICK_OUTPUT_PATH: return output / name;
-        default: return name;
-        }
-    }
+    ArchivePaths(const fs::path &source, const fs::path &secondary, const fs::path &destination)
+        : output(destination), sourceName(source.u8string()), secondaryName(secondary.u8string()),
+          outputName(destination.u8string()),
+          native{sourceName.c_str(), secondaryName.c_str(), outputName.c_str(), &nativeIssue}
+    {}
 
-    static int HasDiscFile(void *context, const char *name) noexcept
-    {
-        auto &paths = *static_cast<ArchivePaths *>(context);
-        try
-        {
-            return fs::is_regular_file(paths.source / name);
-        }
-        catch (...)
-        {
-            paths.failure = std::current_exception();
-            return 0;
-        }
-    }
-
-    static MMPrivateArchive *Open(void *context, MMNickPathKind kind, const char *name,
-                                  const MMPrivateArchiveProfile *profile) noexcept
-    {
-        auto &paths = *static_cast<ArchivePaths *>(context);
-        try
-        {
-            const auto path = paths.Path(kind, name);
-            const bool writing = kind == MM_NICK_OUTPUT_PATH;
-            if (writing && fs::exists(path))
-                Fail("Output already exists: " + path.string());
-            return OpenArchive(path, writing ? MM_PRIVATE_ARCHIVE_CREATE : MM_PRIVATE_ARCHIVE_READ, *profile).release();
-        }
-        catch (...)
-        {
-            paths.failure = std::current_exception();
-            return nullptr;
-        }
-    }
+    ~ArchivePaths() { std::free(nativeIssue.path); }
 
     static int WriteImage(void *context, const char *name, const void *bytes, MMU32 length) noexcept
     {
@@ -123,19 +55,17 @@ struct ArchivePaths
 
     MMNickReconstructionHost Host()
     {
-        return {this, HasDiscFile, Open};
+        return mm_nick_native_host(&native);
     }
 
-    void Check(bool ok, const MMNickReconstructionError &issue) const
+    void Check(bool ok, const MMNickReconstructionError &issue)
     {
         if (failure)
             std::rethrow_exception(failure);
         if (!ok)
         {
-            std::string message = issue.message;
-            if (issue.path != MM_NICK_NO_PATH)
-                message += Path(issue.path, issue.name).string();
-            Fail(message);
+            mm_nick_native_capture_error(&native, &issue);
+            ThrowNickNativeError(nativeIssue);
         }
     }
 };
@@ -193,6 +123,53 @@ void EmptyDirectory(const fs::path &path)
 }
 } // namespace
 
+[[noreturn]] void ThrowNickNativeError(MMNickNativeError &error)
+{
+    const std::unique_ptr<char, decltype(&std::free)> path(error.path, std::free);
+    error.path = nullptr;
+    const auto native = NativeFileError(error.native_error);
+    switch (error.result)
+    {
+    case MM_NICK_NATIVE_RECONSTRUCTION:
+        Fail(std::string(error.message) + (path ? fs::u8path(path.get()).string() : std::string{}));
+    case MM_NICK_NATIVE_MEMORY:
+        throw std::bad_alloc();
+    case MM_NICK_NATIVE_STATUS:
+        throw FileStatusError(fs::u8path(path.get()), error.native_error);
+    case MM_NICK_NATIVE_ABSOLUTE:
+        if (native == std::errc::not_enough_memory)
+            throw std::bad_alloc();
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        throw fs::filesystem_error("cannot make absolute path", fs::u8path(path.get()), native);
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error("in absolute", fs::u8path(path.get()), native);
+#else
+        throw fs::filesystem_error("absolute", fs::u8path(path.get()), native);
+#endif
+    case MM_NICK_NATIVE_ENCODING:
+        if (native == std::errc::not_enough_memory)
+            throw std::bad_alloc();
+        throw std::system_error(native);
+    case MM_NICK_NATIVE_PATH_LIMIT:
+        Fail("Archive path exceeds the core's 255-byte limit");
+    case MM_NICK_NATIVE_OUTPUT_EXISTS:
+        Fail("Output already exists: " + fs::u8path(path.get()).string());
+    case MM_NICK_NATIVE_STAGE_OCCUPIED:
+        Fail("Conversion output must be an existing empty directory");
+    case MM_NICK_NATIVE_STAGE_SCAN:
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        throw fs::filesystem_error("cannot check if file is empty", fs::u8path(path.get()), native);
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path.get()), native);
+#else
+        throw fs::filesystem_error("is_empty", fs::u8path(path.get()), native);
+#endif
+    case MM_NICK_NATIVE_OK:
+        break;
+    }
+    Fail("Cannot convert expansion archives");
+}
+
 bool ConvertNickExpansion(const std::string &source, const std::string &baseResources, const std::string &output,
                           NickConversionStats &stats, std::string &error)
 {
@@ -200,16 +177,14 @@ bool ConvertNickExpansion(const std::string &source, const std::string &baseReso
     error.clear();
     try
     {
-        if (!fs::is_directory(output) || !fs::is_empty(output))
-            Fail("Conversion output must be an existing empty directory");
-        ArchivePaths paths{source, baseResources, output, {}};
-        const auto host = paths.Host();
-        const auto profile = ArchiveProfile();
         MMNickReconstructionStats converted;
-        MMNickReconstructionError issue;
-        const bool ok = mm_nick_reconstruct(&host, &profile, &converted, &issue);
+        MMNickNativeError issue;
+        const bool ok = mm_nick_native_convert_utf8(fs::path(source).u8string().c_str(),
+                                                   fs::path(baseResources).u8string().c_str(),
+                                                   fs::path(output).u8string().c_str(), &converted, &issue);
         stats = {converted.archives, converted.chunks, converted.images, converted.palettes};
-        paths.Check(ok, issue);
+        if (!ok)
+            ThrowNickNativeError(issue);
         return true;
     }
     catch (const std::exception &failure)
@@ -226,9 +201,9 @@ bool CompareNickExpansion(const std::string &actual, const std::string &referenc
     error.clear();
     try
     {
-        ArchivePaths paths{actual, reference, {}, {}};
+        ArchivePaths paths{actual, reference, {}};
         const auto host = paths.Host();
-        const auto profile = ArchiveProfile();
+        const auto profile = mm_nick_native_profile();
         MMNickComparison compared;
         MMNickReconstructionError issue;
         const bool ok = mm_nick_compare(&host, &profile, &compared, &issue);
@@ -252,9 +227,9 @@ bool ExportNickImages(const std::string &source, const std::string &output, std:
     try
     {
         EmptyDirectory(output);
-        ArchivePaths paths{source, {}, output, {}};
+        ArchivePaths paths{source, {}, output};
         const auto host = paths.Host();
-        const auto profile = ArchiveProfile();
+        const auto profile = mm_nick_native_profile();
         MMNickReconstructionError issue;
         paths.Check(mm_nick_export_images(&host, &profile, ArchivePaths::WriteImage, &paths, &issue), issue);
         return true;
@@ -273,7 +248,7 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
     try
     {
         EmptyDirectory(output);
-        ArchivePaths paths{source, {}, output, {}};
+        ArchivePaths paths{source, {}, output};
         FixupFiles files{paths, images, {}};
         for (const auto &entry : fs::directory_iterator(files.directory))
         {
@@ -282,7 +257,7 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
             files.pending.insert(entry.path().filename().string());
         }
         const auto host = paths.Host();
-        const auto profile = ArchiveProfile();
+        const auto profile = mm_nick_native_profile();
         const MMNickFixupHost fixups{&files, FixupFiles::Size, FixupFiles::Read, FixupFiles::HasPending};
         MMNickReconstructionError issue;
         paths.Check(mm_nick_replace_images(&host, &profile, &fixups, &issue), issue);
@@ -301,9 +276,9 @@ bool StreamNickNonImageState(const std::string &source, int (*write)(void *, con
     error.clear();
     try
     {
-        ArchivePaths paths{source, {}, {}, {}};
+        ArchivePaths paths{source, {}, {}};
         const auto host = paths.Host();
-        const auto profile = ArchiveProfile();
+        const auto profile = mm_nick_native_profile();
         MMNickReconstructionError issue;
         paths.Check(mm_nick_write_state(&host, &profile, write, context, &issue), issue);
         return true;

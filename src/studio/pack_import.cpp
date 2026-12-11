@@ -113,17 +113,6 @@ struct IsoImport
         }
     }
 
-    static int Convert(void *context, const char *source, const char *base, const char *baseline)
-    {
-        return WithHost(context, [&](const IsoImport &) {
-            MM::NickConversionStats stats;
-            std::string error;
-            Require(MM::ConvertNickExpansion(fs::u8path(source).string(), fs::u8path(base).string(),
-                                             fs::u8path(baseline).string(), stats, error), error);
-            return true;
-        });
-    }
-
     static int StreamState(void *context, const char *pack, MMNickStateSink write, void *sink)
     {
         return WithHost(context, [&](const IsoImport &) {
@@ -192,7 +181,7 @@ void CheckFixup(MMNickFixupApplyResult result)
     throw fs::filesystem_error(operation, fs::u8path(failedPath.get()), MM::NativeFileError(nativeError));
 }
 
-void CheckReconstruction(const MMStockIsoImportError &error, const std::exception_ptr &failure)
+void CheckReconstruction(MMStockIsoImportError &error, const std::exception_ptr &failure)
 {
     switch (error.reconstruction)
     {
@@ -231,6 +220,8 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
     }
     case MM_NICK_IMPORT_HASH_READ_ERROR:
         throw std::runtime_error("Cannot finish hashing file");
+    case MM_NICK_IMPORT_CONVERTER_ERROR:
+        MM::ThrowNickNativeError(error.nick.converter);
     case MM_NICK_IMPORT_RENAME_ERROR:
     {
         const std::unique_ptr<char, decltype(&std::free)> source(error.nick.path, std::free);
@@ -252,8 +243,7 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
     IsoImport files{};
-    const MMNickImportServices host{&files, IsoImport::Convert, IsoImport::StreamState, IsoImport::ExportImages,
-                                    IsoImport::ReplaceImages};
+    const MMNickImportServices host{&files, IsoImport::StreamState, IsoImport::ExportImages, IsoImport::ReplaceImages};
     const auto fixupPath = fixups.u8string();
     MMStockIsoImportError error{};
     switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), iso.u8string().c_str(), baseISO.u8string().c_str(),
