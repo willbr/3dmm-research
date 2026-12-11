@@ -644,8 +644,11 @@ It consumes each matching name once, reads the exact measured bytes and
 checks for unmatched names after all archives have been written.
 `mm-expansion-native` links the stock ISO import through publication as C.
 The C++ adapter supplies the standalone tool interface and diagnostics.
-`managed_stage.c` validates the supplied generation, admits the
-`.imports` path under the store root and reserves the ISO directory.
+`managed_path.c` validates generation names and checks the logical pending,
+installed and import paths. It follows the deepest existing component for
+containment and reports symbolic links at the parent or generation leaf.
+Absent directories retain their logical paths. `managed_stage.c` uses
+that result to admit and reserve the ISO import directory.
 It calls the native stock importer and passes the imported archives to
 Studio's folder admission. Marcus calls the same importer from
 `media_pack_files.c`. Both stages borrow the same typed error for

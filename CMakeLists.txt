@@ -548,10 +548,11 @@ target_include_directories(mm-package-json PUBLIC "${PROJECT_SOURCE_DIR}/librari
 target_link_libraries(mm-package-json PUBLIC package-sqlite PRIVATE mm-engine-c89)
 
 add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c libraries/expansion/src/managed_stage.c
-  libraries/expansion/src/managed_preferences.c libraries/expansion/src/managed_runtime.c)
+  libraries/expansion/src/managed_preferences.c libraries/expansion/src/managed_runtime.c
+  libraries/expansion/src/managed_path.c)
 set_target_properties(mm-managed-pack PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-managed-pack PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
-target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json mm-expansion-native)
+target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json mm-expansion-native mm-native-files)
 
 add_library(mm-expansion-native STATIC EXCLUDE_FROM_ALL
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
@@ -579,6 +580,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_preferences.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_runtime.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_path.c"
         "${PROJECT_SOURCE_DIR}/tests/managed_runtime_test.c")
   add_test(NAME nick-expansion-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror

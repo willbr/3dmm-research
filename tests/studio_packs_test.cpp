@@ -183,6 +183,18 @@ void Lifecycle(const fs::path &root)
         Check(!fs::exists(pending));
         stage = store.StageFolder(id, source);
         auto generation = stage.generation;
+        if (id == Id::Nickelodeon)
+        {
+            const auto correctPath = stage.path;
+            stage.path = root / "unowned";
+            Reject([&] { store.Publish(stage); });
+            stage.path = correctPath;
+            const auto collision = store.Root() / def.key / generation;
+            fs::create_directories(collision);
+            Reject([&] { store.Publish(stage); });
+            Check(stage.path == correctPath && fs::exists(correctPath / "pack.json"));
+            Check(fs::remove(collision));
+        }
         store.Publish(stage);
         Preference pref;
         pref.generation = generation;

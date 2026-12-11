@@ -242,12 +242,22 @@ int mm_native_path_is_regular_utf8(const char *path, int *error)
     return path_status_utf8(path, 1, error);
 }
 
-int mm_native_path_is_symlink_utf8(const char *path)
+int mm_native_path_symlink_status_utf8(const char *path, int *error)
 {
     struct stat info;
-    int result;
+    int result, code;
     do { result = lstat(path, &info); } while (result < 0 && errno == EINTR);
-    return result == 0 && S_ISLNK(info.st_mode);
+    code = result < 0 ? errno : 0;
+    if (code == ENOENT || code == ENOTDIR)
+        code = 0;
+    if (error)
+        *error = code;
+    return code ? -1 : result == 0 && S_ISLNK(info.st_mode);
+}
+
+int mm_native_path_is_symlink_utf8(const char *path)
+{
+    return mm_native_path_symlink_status_utf8(path, NULL) == 1;
 }
 
 int mm_native_directory_is_empty_utf8(const char *path, int *error, int *scanning)

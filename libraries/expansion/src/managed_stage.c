@@ -1,9 +1,9 @@
 /* Licensed under the MIT License. */
 #include "mm/iso9660.h"
 #include "mm/managed_pack.h"
-#include "mm/managed_preferences.h"
 #include "mm/native_files.h"
 #include "mm/native_path.h"
+#include "managed_path.h"
 #include "package_json.h"
 #include "stock_files.h"
 #include <stdlib.h>
@@ -203,12 +203,38 @@ done:
     return result;
 }
 
-static int contained_path(const char *root, const char *path)
+static MMManagedResult check_iso_path(const char *root, const char *generation, char **output,
+                                     const MMManagedIsoStageServices *services)
 {
-    size_t bytes = strlen(root);
-    while (bytes && mm_native_is_separator((unsigned char)root[bytes - 1]))
-        --bytes;
-    return !strncmp(root, path, bytes) && mm_native_is_separator((unsigned char)path[bytes]) && path[bytes + 1];
+    MMManagedIsoDirectoryOperation operation;
+    int error;
+    const MMManagedPathResult result = mm_managed_generation_path_utf8(root, ".imports", generation,
+                                                                        strlen(generation), output, &error);
+    switch (result)
+    {
+    case MM_MANAGED_PATH_OK:
+        return MM_MANAGED_OK;
+    case MM_MANAGED_PATH_MEMORY:
+        return MM_MANAGED_MEMORY;
+    case MM_MANAGED_PATH_INVALID:
+        operation = MM_MANAGED_ISO_GENERATION;
+        break;
+    case MM_MANAGED_PATH_LINK:
+        operation = MM_MANAGED_ISO_LINK;
+        break;
+    case MM_MANAGED_PATH_OUTSIDE_ROOT:
+        operation = MM_MANAGED_ISO_OUTSIDE_ROOT;
+        break;
+    case MM_MANAGED_PATH_STATUS:
+    default:
+        operation = MM_MANAGED_ISO_PATH_STATUS;
+        break;
+    case MM_MANAGED_PATH_CANONICAL:
+        operation = MM_MANAGED_ISO_CANONICAL;
+        break;
+    }
+    services->directory_error(services->context, operation, *output ? *output : root, NULL, error);
+    return MM_MANAGED_HOST_ERROR;
 }
 
 static MMManagedResult reserve_iso_import(const char *root, const char *parent, const char *output,
@@ -219,11 +245,6 @@ static MMManagedResult reserve_iso_import(const char *root, const char *parent, 
     const char *path = output;
     MMManagedIsoDirectoryOperation operation;
     int error = 0, created;
-    if (mm_native_path_is_symlink_utf8(parent) || mm_native_path_is_symlink_utf8(output))
-    {
-        operation = MM_MANAGED_ISO_LINK;
-        goto failed;
-    }
     if (mm_native_directory_ensure_utf8(parent, &error) != 1)
     {
         operation = MM_MANAGED_ISO_CREATE_PARENT;
@@ -244,7 +265,7 @@ static MMManagedResult reserve_iso_import(const char *root, const char *parent, 
         path = parent;
         goto failed;
     }
-    if (strcmp(canonical_root, *canonical_parent) && !contained_path(canonical_root, *canonical_parent))
+    if (strcmp(canonical_root, *canonical_parent) && !mm_managed_path_beneath(canonical_root, *canonical_parent))
     {
         operation = MM_MANAGED_ISO_OUTSIDE_ROOT;
         goto failed;
@@ -259,8 +280,8 @@ static MMManagedResult reserve_iso_import(const char *root, const char *parent, 
     if (created == MM_NATIVE_DIRECTORY_EXISTS)
     {
         existing = mm_native_canonical_stage_parent_utf8(output, NULL);
-        operation = existing && !contained_path(canonical_root, existing) ? MM_MANAGED_ISO_OUTSIDE_ROOT :
-                                                                            MM_MANAGED_ISO_COLLISION;
+        operation = existing && !mm_managed_path_beneath(canonical_root, existing) ?
+            MM_MANAGED_ISO_OUTSIDE_ROOT : MM_MANAGED_ISO_COLLISION;
         free(existing);
     }
 failed:
@@ -298,17 +319,18 @@ MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char 
     void *context = services->context;
     char *parent, *output, *canonical_parent = NULL;
     int staged;
-    MMManagedResult result = MM_MANAGED_MEMORY;
+    MMManagedResult result;
     if (!definition)
         return MM_MANAGED_INVALID_SOURCE;
-    if (!mm_managed_generation_valid(generation, strlen(generation)))
+    result = check_iso_path(root, generation, &output, services);
+    if (result != MM_MANAGED_OK)
     {
-        services->directory_error(context, MM_MANAGED_ISO_GENERATION, root, NULL, 0);
-        return MM_MANAGED_HOST_ERROR;
+        free(output);
+        return result;
     }
     parent = mm_stock_path_utf8(root, ".imports");
-    output = parent ? mm_stock_path_utf8(parent, generation) : NULL;
-    if (output)
+    result = MM_MANAGED_MEMORY;
+    if (parent)
     {
         result = reserve_iso_import(root, parent, output, &canonical_parent, services);
         if (result == MM_MANAGED_OK)

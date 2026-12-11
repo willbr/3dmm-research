@@ -50576,3 +50576,32 @@ CTests passed on each Windows architecture. SDL Studio and Marcus matched
 matched all four retail sound requests. Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-managed-iso-directories`.
+
+### Check managed generation paths in C89 (11 December 2026)
+
+The managed-pack lifecycle and retail imports matched `15bebf37`.
+Studio matched all 11,082 Nickelodeon reference chunks in decoded data
+and metadata and all eight Doraemon archives byte for byte. No import or
+pending generations remained after the retail checks. A forged pending path
+was rejected, and a publication collision left the pending manifest
+available for a successful retry.
+
+The C-only tests covered missing directories, counted generation names,
+an embedded NUL and symbolic links at the parent and generation leaf.
+The Windows probe matched the previous path checks for a junction inside
+the store, a linked store root, and junctions to a sibling directory with
+the same name prefix. The sibling's file was preserved. The managed
+runtime test also passed on Linux x64 under QEMU.
+
+All 22 selected Windows tests passed on each architecture, as did all 35
+checks in the x64 C89 gate. Strict C89 compilation passed for Windows x86,
+Linux x64 and arm64 macOS. The Studio adapter compiled for arm64 macOS.
+Marcus was rebuilt and relaunched.
+
+On Text Acid, SDL Studio and headless Marcus matched three absolute seeks
+and all 240 authored playback positions using the retail base-game ISO.
+This smoke check compared frame positions between the two hosts.
+
+Evidence is in `tmp/c89-managed-generation-paths`. The retail output,
+temporary Linux build files and playback working files were removed
+after verification.

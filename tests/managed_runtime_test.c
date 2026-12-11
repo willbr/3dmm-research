@@ -76,6 +76,46 @@ static void iso_fixture_sentinel(const char *path)
     CHECK(file && fputs("owned by someone else", file) >= 0 && fclose(file) == 0);
 }
 
+static void test_generation_paths(void)
+{
+    const char generation[] = "g-0123456789abcdef0123456789abcdef";
+    char counted[sizeof(generation) - 1], parent[1024], expected[1024], *path;
+    int status, error;
+    MMNativeStage *stage = mm_native_stage_open(".", "generation-test-", "store", &status);
+    const char *root;
+    CHECK(stage && status == MM_NATIVE_STAGE_OK);
+    root = mm_native_stage_path(stage);
+    iso_fixture_path(parent, sizeof(parent), root, ".pending");
+    iso_fixture_path(expected, sizeof(expected), parent, generation);
+    memcpy(counted, generation, sizeof(counted));
+    CHECK(mm_managed_generation_path_utf8(root, ".pending", counted, sizeof(counted), &path, &error) ==
+          MM_MANAGED_PATH_OK && !strcmp(path, expected) && !error);
+    free(path);
+    CHECK(mm_native_path_exists_utf8(root, &error) == 0);
+    counted[sizeof(counted) - 1] = 0;
+    CHECK(mm_managed_generation_path_utf8(root, ".pending", counted, sizeof(counted), &path, &error) ==
+          MM_MANAGED_PATH_INVALID && !path && !error);
+    CHECK(mm_native_directory_ensure_utf8(parent, &error) == 1);
+    CHECK(mm_managed_generation_path_utf8(root, ".pending", generation, sizeof(generation) - 1, &path, &error) ==
+          MM_MANAGED_PATH_OK && !strcmp(path, expected));
+    free(path);
+    CHECK(mm_native_path_exists_utf8(expected, &error) == 0);
+#ifndef _WIN32
+    CHECK(symlink("absent-generation", expected) == 0);
+    CHECK(mm_managed_generation_path_utf8(root, ".pending", generation, sizeof(generation) - 1, &path, &error) ==
+          MM_MANAGED_PATH_LINK && !strcmp(path, expected) && !error);
+    free(path);
+    CHECK(mm_native_path_is_symlink_utf8(expected));
+    iso_fixture_path(parent, sizeof(parent), root, "doraemon");
+    CHECK(symlink(".pending", parent) == 0);
+    iso_fixture_path(expected, sizeof(expected), parent, generation);
+    CHECK(mm_managed_generation_path_utf8(root, "doraemon", generation, sizeof(generation) - 1, &path, &error) ==
+          MM_MANAGED_PATH_LINK && !strcmp(path, expected));
+    free(path);
+#endif
+    CHECK(mm_native_stage_remove_tree(stage));
+}
+
 static void iso_directory_error(void *context, MMManagedIsoDirectoryOperation operation, const char *path,
                                 const char *name, int native_error)
 {
@@ -465,6 +505,7 @@ static void test_startup(void)
 
 int main(void)
 {
+    test_generation_paths();
     test_iso_staging();
     test_commit();
     test_edits();

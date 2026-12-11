@@ -8,6 +8,7 @@
 #include "mm/stock_content.h"
 #include "mm/stock_iso_diagnostics.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <fstream>
 #include <memory>
@@ -39,18 +40,29 @@ const MMStockExpansionDefinition &Def(Id id)
 }
 fs::path Checked(const fs::path &root, const std::string &folder, const std::string &generation)
 {
-    if (!mm_managed_generation_valid(generation.data(), generation.size()))
+    char *path = nullptr;
+    int error;
+    const auto result = mm_managed_generation_path_utf8(root.u8string().c_str(), folder.c_str(), generation.data(),
+                                                        generation.size(), &path, &error);
+    const std::unique_ptr<char, decltype(&std::free)> owned(path, std::free);
+    switch (result)
+    {
+    case MM_MANAGED_PATH_OK:
+        return fs::u8path(path);
+    case MM_MANAGED_PATH_MEMORY:
+        throw std::bad_alloc();
+    case MM_MANAGED_PATH_INVALID:
         throw std::runtime_error("Invalid managed pack generation");
-    auto parent = root / folder;
-    auto path = parent / generation;
-    if (fs::is_symlink(parent) || fs::is_symlink(path))
+    case MM_MANAGED_PATH_LINK:
         throw std::runtime_error("A managed pack path is a symbolic link");
-    auto actualRoot = fs::weakly_canonical(root);
-    auto actualPath = fs::weakly_canonical(path);
-    auto relative = actualPath.lexically_relative(actualRoot);
-    if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+    case MM_MANAGED_PATH_OUTSIDE_ROOT:
         throw std::runtime_error("Managed pack path escaped its content folder");
-    return path;
+    case MM_MANAGED_PATH_STATUS:
+        throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
+    case MM_MANAGED_PATH_CANONICAL:
+        throw MM::CanonicalFileError(fs::u8path(path), error);
+    }
+    throw std::runtime_error("Cannot check managed pack path");
 }
 std::vector<const char *> NamePointers(const std::vector<std::string> &names)
 {
@@ -334,6 +346,8 @@ struct IsoStaging
                 throw fs::filesystem_error(createParents, fs::u8path(path), MM::NativeFileError(error));
             case MM_MANAGED_ISO_CANONICAL:
                 throw MM::CanonicalFileError(fs::u8path(path), error);
+            case MM_MANAGED_ISO_PATH_STATUS:
+                throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
             case MM_MANAGED_ISO_CREATE:
                 throw fs::filesystem_error(create, fs::u8path(path), MM::NativeFileError(error));
             case MM_MANAGED_ISO_COLLISION:

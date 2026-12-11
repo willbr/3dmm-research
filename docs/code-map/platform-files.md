@@ -169,7 +169,9 @@ The ISO cache checks both writes and stream close before publication.
 The buffered input service also opens UTF-8 paths. The ISO cache
 reads the exact manifest length and tests for EOF on the same stream.
 The native symbolic-link query tests the leaf's type. It distinguishes
-Windows symbolic links from junctions and uses `lstat` on POSIX.
+Windows symbolic links from junctions and uses `lstat` on POSIX. Its
+checked form reports a native lookup error separately from a missing leaf.
+Managed-generation admission uses it before checking canonical containment.
 The UTF-8 recursive directory service uses ordinary directory permissions
 for the cache root and extracted asset parents. It follows existing
 directory links and reports the native error from an occupied path.

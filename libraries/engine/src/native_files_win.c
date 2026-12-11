@@ -553,26 +553,37 @@ int mm_native_path_is_regular_utf8(const char *path, int *error)
     return path_status_utf8(path, 1, error);
 }
 
-int mm_native_path_is_symlink_utf8(const char *path)
+int mm_native_path_symlink_status_utf8(const char *path, int *error)
 {
-    WCHAR *wide = wide_path(path, NULL);
+    int status;
+    WCHAR *wide = wide_path(path, &status);
     WIN32_FILE_ATTRIBUTE_DATA data;
     int link = 0;
-    if (wide && path_attribute_data(wide, &data) == ERROR_SUCCESS &&
-        (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    DWORD code = wide ? path_attribute_data(wide, &data) : wide_path_error(status);
+    if (code == ERROR_SUCCESS && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
     {
-        DWORD error;
-        HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, FILE_FLAG_OPEN_REPARSE_POINT, &error);
+        HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, FILE_FLAG_OPEN_REPARSE_POINT, &code);
         if (file != INVALID_HANDLE_VALUE)
         {
             FILE_ATTRIBUTE_TAG_INFO info;
-            link = GetFileInformationByHandleEx(file, FileAttributeTagInfo, &info, sizeof(info)) &&
-                   info.ReparseTag == IO_REPARSE_TAG_SYMLINK;
+            if (GetFileInformationByHandleEx(file, FileAttributeTagInfo, &info, sizeof(info)))
+                link = info.ReparseTag == IO_REPARSE_TAG_SYMLINK;
+            else
+                code = GetLastError();
             CloseHandle(file);
         }
     }
     free(wide);
-    return link;
+    if (missing_path_error(code))
+        code = ERROR_SUCCESS;
+    if (error)
+        *error = (int)code;
+    return code == ERROR_SUCCESS ? link : -1;
+}
+
+int mm_native_path_is_symlink_utf8(const char *path)
+{
+    return mm_native_path_symlink_status_utf8(path, NULL) == 1;
 }
 
 static int path_metadata_utf8(const char *path, MMWide *size, MMNativeFileTime *modified)

@@ -98,11 +98,24 @@ extern "C"
                                      const char *const *inputs, size_t input_count, const MMManagedStageServices *,
                                      const char **detail);
 
+    typedef enum MMManagedPathResult
+    {
+        MM_MANAGED_PATH_OK, MM_MANAGED_PATH_MEMORY, MM_MANAGED_PATH_INVALID, MM_MANAGED_PATH_LINK,
+        MM_MANAGED_PATH_OUTSIDE_ROOT, MM_MANAGED_PATH_STATUS, MM_MANAGED_PATH_CANONICAL
+    } MMManagedPathResult;
+
+    /* Resolve a managed generation beneath the absolute, normalized UTF-8
+     * store root. Folder is a single component. Missing paths are allowed.
+     * Return the logical path on success, a link or an escape, or the
+     * failing path on a native error. Free any returned path with free(). */
+    MMManagedPathResult mm_managed_generation_path_utf8(const char *root, const char *folder, const char *generation,
+                                                       size_t length, char **path, int *native_error);
+
     typedef enum MMManagedIsoDirectoryOperation
     {
         MM_MANAGED_ISO_GENERATION, MM_MANAGED_ISO_LINK, MM_MANAGED_ISO_OUTSIDE_ROOT,
         MM_MANAGED_ISO_CREATE_PARENT, MM_MANAGED_ISO_CANONICAL, MM_MANAGED_ISO_CREATE,
-        MM_MANAGED_ISO_COLLISION, MM_MANAGED_ISO_REMOVE
+        MM_MANAGED_ISO_COLLISION, MM_MANAGED_ISO_REMOVE, MM_MANAGED_ISO_PATH_STATUS
     } MMManagedIsoDirectoryOperation;
 
     typedef struct MMManagedIsoStageServices

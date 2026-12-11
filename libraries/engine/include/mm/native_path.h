@@ -40,6 +40,9 @@ int mm_native_directory_is_empty_utf8(const char *path, int *error, int *scannin
 /* Check the symbolic-link type at the leaf, without following that leaf.
  * Windows junctions have a distinct type. Return zero if lookup fails. */
 int mm_native_path_is_symlink_utf8(const char *path);
+/* As above, with -1 and a native error on lookup failure. Missing paths
+ * return zero, while a dangling symbolic link still returns one. */
+int mm_native_path_symlink_status_utf8(const char *path, int *error);
 /* Query the size of a regular file by UTF-8 path, following links. Publish
  * both words on success. This needs only metadata access and leaves the
  * output untouched on failure. */

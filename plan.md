@@ -6519,9 +6519,15 @@ Unknown files survive. C reports the first error and discards the pending
 generation when the import directory cannot be retired. Studio supplies
 generation entropy and stages the imported archives through folder admission.
 
-Next, move the managed folder and installed generation path checks into
-C89. Preserve manifest ownership and the pending generation's publish,
-discard and retry behavior.
+C89 now checks the logical paths for pending, installed and ISO import
+generations. It validates the counted generation name, rejects symbolic
+links and checks the deepest existing path against the canonical store root.
+Missing destinations retain their logical paths. Studio uses the result
+when staging, inspecting, publishing, discarding and removing packs.
+
+Next, move managed-folder reservation and publication into C89. Keep
+source admission before reservation, manifest verification before
+publication, and retry when the destination already exists.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
