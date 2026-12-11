@@ -901,7 +901,7 @@ MMNativeInputStatus mm_native_directory_status_utf8(const char *path)
         ? MM_NATIVE_INPUT_MISSING : MM_NATIVE_INPUT_ERROR;
 }
 
-int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
+MMU32 mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {
     OVERLAPPED operation = {0};
     DWORD transferred;
@@ -913,9 +913,9 @@ int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 c
         return 0;
     ok = ReadFile(file, bytes, count, NULL, &operation);
     if (ok || GetLastError() == ERROR_IO_PENDING)
-        ok = GetOverlappedResult(file, &operation, &transferred, TRUE) && transferred == count;
+        ok = GetOverlappedResult(file, &operation, &transferred, TRUE);
     CloseHandle(operation.hEvent);
-    return ok != FALSE;
+    return ok ? (MMU32)transferred : 0;
 }
 
 void *mm_native_file_temporary(void)

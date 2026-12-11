@@ -553,6 +553,15 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
 void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)
 {
     const auto path = root / "wide.vmm";
+    struct RemoveFixture
+    {
+        const fs::path &path;
+        ~RemoveFixture()
+        {
+            std::error_code error;
+            fs::remove(path, error);
+        }
+    } cleanup{path};
     std::string header = "v3dmm\1\2";
     header.append(3, '\0');
     header.append("\xff\xff\xff\xff\1\0A", 7);
@@ -576,6 +585,22 @@ void WideBundleTest(const fs::path &root, const std::string &vxp, const std::str
     stream.write(movie.data(), movie.size());
     stream.close();
     Check(bool(stream));
+
+    MM::Content::Vfs files;
+    files.Mount("bundles", {{"wide.3cn", path}});
+    const std::unique_ptr<MMVfsFile, decltype(&mm_vfs_close)> opened(
+        mm_vfs_open(files.Handle(), "bundles", "wide.3cn"), mm_vfs_close);
+    char bytes[8];
+    Check(opened && mm_vfs_seek(opened.get(), {0, 0xfffffffeUL}));
+    Check(mm_vfs_read(opened.get(), bytes, 4) == 4);
+    const auto position = mm_vfs_tell(opened.get());
+    Check(position.low == 2 && position.high == 1);
+    Check(mm_vfs_seek(opened.get(), {1, static_cast<unsigned long>(header.size() - 1)}));
+    Check(mm_vfs_read(opened.get(), bytes, 4) == 4 && std::string(bytes, 4) == "\xfe\xeb\xf0\x0b");
+    Check(mm_vfs_seek(opened.get(), {0x7fffffffUL, 0xffffffffUL}));
+    Check(mm_vfs_read(opened.get(), bytes, sizeof(bytes)) == 0);
+    Check(mm_vfs_seek(opened.get(), {0x80000000UL, 0}));
+    Check(mm_vfs_read(opened.get(), bytes, sizeof(bytes)) == 0);
 
     const auto bundle = V::ReadBundle(path);
     Check(bundle.DependencyCount() == 2 && bundle.DependencyAt(0).archive.length == UINT32_MAX);

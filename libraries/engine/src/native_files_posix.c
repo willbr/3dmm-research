@@ -550,23 +550,22 @@ MMNativeInputStatus mm_native_directory_status_utf8(const char *path)
     return errno == ENOENT ? MM_NATIVE_INPUT_MISSING : MM_NATIVE_INPUT_ERROR;
 }
 
-int mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
+MMU32 mm_native_input_read_block(void *file, MMWide position, void *bytes, MMU32 count)
 {
     off_t offset = (off_t)position.high * 65536 * 65536 + position.low;
     unsigned char *output = bytes;
+    MMU32 transferred = 0;
     ssize_t read_count;
-    while (count)
+    while (transferred < count)
     {
-        read_count = pread(descriptor(file), output, count, offset);
+        read_count = pread(descriptor(file), output + transferred, count - transferred, offset + transferred);
         if (read_count < 0 && errno == EINTR)
             continue;
         if (read_count <= 0)
-            return 0;
-        output += read_count;
-        offset += read_count;
-        count -= (MMU32)read_count;
+            break;
+        transferred += (MMU32)read_count;
     }
-    return 1;
+    return transferred;
 }
 
 void *mm_native_file_temporary(void)

@@ -6580,8 +6580,13 @@ content adapter. The shared stock policy keeps explicit roots direct, checks
 for the base archive before searching child directories, and visits retail
 aliases in the filesystem's enumeration order.
 
-Next, move the directory VFS read-at provider from C++ streams to native C89
-input handles while preserving wide offsets and open file lifetimes.
+Studio and Marcus now open mounted VFS files through the same native C89
+input provider. Reads preserve wide offsets and return the bytes available
+at EOF. An open file keeps its own handle when the mount table is released.
+
+Next, route Marcus's stock path probes and directory mounting directly
+through the native C89 content adapter. Keep the pack store and diagnostics
+at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

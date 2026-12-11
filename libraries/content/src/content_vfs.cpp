@@ -1,9 +1,6 @@
 #include "mm/content_vfs.hpp"
 #include "mm/file_identity.hpp"
-#include <cstdint>
 #include <exception>
-#include <limits>
-#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -11,35 +8,6 @@ namespace MM::Content
 {
 namespace
 {
-void *OpenFile(void *, const char *location)
-{
-    try
-    {
-        auto stream = std::make_unique<std::ifstream>(std::filesystem::u8path(location), std::ios::binary);
-        return *stream ? stream.release() : nullptr;
-    }
-    catch (...)
-    {
-        return nullptr;
-    }
-}
-std::size_t ReadAt(void *, void *handle, MMVfsPosition position, void *buffer, std::size_t capacity)
-{
-    auto &stream = *static_cast<std::ifstream *>(handle);
-    const auto offset = (std::uint64_t(position.high) << 32) | position.low;
-    if (offset > std::uint64_t(std::numeric_limits<std::streamoff>::max()))
-        return 0;
-    if (capacity > std::uint64_t(std::numeric_limits<std::streamsize>::max()))
-        capacity = std::size_t(std::numeric_limits<std::streamsize>::max());
-    stream.clear();
-    stream.seekg(std::streamoff(offset));
-    stream.read(static_cast<char *>(buffer), std::streamsize(capacity));
-    return std::size_t(stream.gcount());
-}
-void CloseFile(void *, void *handle)
-{
-    delete static_cast<std::ifstream *>(handle);
-}
 void Mount(MMVfs *vfs, const std::string &source, const std::vector<File> &files, bool replace)
 {
     std::vector<std::string> locations;
@@ -71,10 +39,8 @@ std::string SourceKey(const std::string &title, const std::string &folder)
                ? std::string(output.data())
                : std::string();
 }
-Vfs::Vfs()
+Vfs::Vfs() : vfs(mm_vfs_create_native())
 {
-    const MMVfsProvider provider{nullptr, OpenFile, ReadAt, CloseFile};
-    vfs = mm_vfs_create(&provider);
     if (!vfs)
         throw std::bad_alloc();
 }

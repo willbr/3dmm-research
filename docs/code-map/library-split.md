@@ -599,6 +599,9 @@ Studio's retail root discovery also uses `mm-native-content`. It supplies
 the root and archive probes and streams child directories in native order
 to the retail mount policy in `stock_content.c`, which Marcus also uses for
 direct mounts.
+Both hosts construct their VFS through `mm_vfs_create_native`. Its C89 provider
+opens each mounted UTF-8 path as an owned native input and returns the byte
+count from positional reads. A VFS file can outlive its mount table.
 `managed_runtime.c` imports stock source IDs before initial inspection
 and save. It borrows the existing product catalogue in enumeration order
 and retains the last valid ID per stock expansion. `stock_content.c`
@@ -4308,6 +4311,8 @@ path for the title and save name.
 inner movies, embedded and standalone VXP packages, and browser posters.
 It measures the opened file and bounds every relative read. Windows uses
 explicit offsets with overlapped I/O, and POSIX uses `pread`.
+The VFS uses the same positional reader for partial reads against the live
+file, so subsequent reads can see data appended after the file was opened.
 `vmm_source.c` owns each retained file handle and its UTF-8 filename.
 Embedded dependency rows retain that C owner directly and use the offsets
 stored in the directory. Opened ranges have independent references, so

@@ -301,6 +301,45 @@ static void test_native_retail_directory(void)
     CHECK(mm_native_stage_remove_tree(workspace));
 }
 
+static void test_native_vfs_input(void)
+{
+    MMVfs *vfs = mm_vfs_create_native();
+    MMVfsMount mount;
+    MMVfsFile *opened, *replacement;
+    MMVfsPosition start = {0, 0};
+    char path[1024], moved[1024], bytes[8];
+    void *append;
+    int status;
+    MMNativeStage *workspace = mm_native_stage_open(".", "vfs-input-", NULL, &status);
+    CHECK(vfs && workspace && status == MM_NATIVE_STAGE_OK);
+    iso_fixture_path(path, sizeof(path), mm_native_stage_directory(workspace), "caf\xc3\xa9.3cn");
+    iso_fixture_path(moved, sizeof(moved), mm_native_stage_directory(workspace), "original.3cn");
+    mount.name = "test.3cn";
+    mount.location = path;
+    CHECK(mm_vfs_mount(vfs, "3dmovie", &mount, 1, 0) == MM_VFS_OK);
+    CHECK(!mm_vfs_open(vfs, "3dmovie", mount.name));
+
+    write_pack_fixture(path, "abc");
+    opened = mm_vfs_open(vfs, "3dmovie", mount.name);
+    CHECK(opened && mm_vfs_read(opened, bytes, sizeof(bytes)) == 3 && !memcmp(bytes, "abc", 3));
+    CHECK(mm_vfs_tell(opened).low == 3 && mm_vfs_read(opened, bytes, sizeof(bytes)) == 0);
+    append = mm_native_file_open_append_utf8(path);
+    CHECK(append && mm_native_file_write(append, "d", 1) && mm_native_file_close_checked(append));
+    CHECK(mm_vfs_read(opened, bytes, sizeof(bytes)) == 1 && bytes[0] == 'd');
+
+    CHECK(mm_native_path_rename_utf8(path, moved));
+    write_pack_fixture(path, "new");
+    replacement = mm_vfs_open(vfs, "3dmovie", mount.name);
+    CHECK(replacement);
+    mm_vfs_destroy(vfs);
+    CHECK(mm_vfs_seek(opened, start));
+    CHECK(mm_vfs_read(opened, bytes, sizeof(bytes)) == 4 && !memcmp(bytes, "abcd", 4));
+    CHECK(mm_vfs_read(replacement, bytes, sizeof(bytes)) == 3 && !memcmp(bytes, "new", 3));
+    mm_vfs_close(replacement);
+    mm_vfs_close(opened);
+    CHECK(mm_native_stage_remove_tree(workspace));
+}
+
 typedef struct FolderFixture
 {
     const char *path;
@@ -1133,6 +1172,7 @@ int main(void)
     test_directory_publication();
     test_external_directory();
     test_native_retail_directory();
+    test_native_vfs_input();
     test_folder_admission();
     test_pack_inspection_and_retirement();
     test_iso_staging();

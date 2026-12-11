@@ -1,6 +1,41 @@
 /* Licensed under the MIT License. */
 #include "mm/native_content.h"
+#include "mm/native_input.h"
 #include <stdlib.h>
+
+static void *open_content(void *context, const char *path)
+{
+    MMNativeInput *input = calloc(1, sizeof(*input));
+    (void)context;
+    if (input && mm_native_input_open(input, path))
+        return input;
+    free(input);
+    return NULL;
+}
+
+static size_t read_content(void *context, void *file, MMVfsPosition position, void *bytes, size_t capacity)
+{
+    MMWide offset;
+    (void)context;
+    if (position.high > 0x7fffffffUL)
+        return 0;
+    offset.low = (MMU32)position.low;
+    offset.high = (MMI32)position.high;
+    return mm_native_input_read_some_at(file, offset, bytes, capacity);
+}
+
+static void close_content(void *context, void *file)
+{
+    (void)context;
+    mm_native_input_close(file);
+    free(file);
+}
+
+MMVfs *mm_vfs_create_native(void)
+{
+    const MMVfsProvider provider = {NULL, open_content, read_content, close_content};
+    return mm_vfs_create(&provider);
+}
 
 typedef struct NativeDirectory
 {

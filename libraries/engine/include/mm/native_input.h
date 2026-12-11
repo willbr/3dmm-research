@@ -44,6 +44,11 @@ int mm_native_input_open_observed(MMNativeInput *, const char *path, char stamp[
 MMNativeInputStatus mm_native_directory_status_utf8(const char *path);
 void mm_native_input_close(MMNativeInput *);
 
+/* Read up to capacity from a live file at a signed 64-bit offset. Return
+ * bytes transferred before EOF or an error. This uses the open handle,
+ * leaves its position alone, and does not use the length measured at open. */
+size_t mm_native_input_read_some_at(const MMNativeInput *, MMWide offset, void *bytes, size_t capacity);
+
 /* Build a bounded view that borrows an open input. Failure leaves the view
  * untouched. Reads are exact and positional, with no shared seek position. */
 int mm_native_input_range(const MMNativeInput *, MMWide offset, MMWide length, MMNativeInputRange *);
