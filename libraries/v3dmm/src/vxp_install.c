@@ -11,6 +11,8 @@
 static const MMWide start = {0, 0};
 static const char archive_leaf[] = "package.vxp";
 static const char manifest_leaf[] = "content.json";
+static const char sqlite_catalog_leaf[] = "catalog.sqlite3";
+static const char legacy_catalog_leaf[] = "catalog.json";
 
 static int add_digest(void *context, const void *bytes, size_t count)
 {
@@ -467,16 +469,15 @@ static int import_legacy_installation(void *context, const char *hash, int enabl
 
 static int read_legacy_catalog(void *context, MMVxpDbImportRow *append, void *writer)
 {
-    static const char legacy_leaf[] = "catalog.json";
     LegacyCatalog *catalog = context;
-    char *leaf, *path = path_buffer(catalog->root, sizeof(legacy_leaf), &leaf);
+    char *leaf, *path = path_buffer(catalog->root, sizeof(legacy_catalog_leaf), &leaf);
     MMVxpJsonStatus status;
     if (!path)
     {
         catalog->status = MM_VXP_INSTALL_MEMORY;
         return 0;
     }
-    strcpy(leaf, legacy_leaf);
+    strcpy(leaf, legacy_catalog_leaf);
     catalog->append = append;
     catalog->writer = writer;
     status = mm_vxp_read_legacy_json(path, import_legacy_installation, catalog);
@@ -650,6 +651,86 @@ static void refresh_installed_catalog(MMVxpInstalledCatalog *catalog, const MMVx
         catalog->entries = entries;
     memcpy(catalog->retryable, refresh.retryable, refresh.count);
     result->refreshed = 1;
+}
+
+static MMVxpCatalogPathStatus catalog_path_error(MMVxpCatalogPathError *report, void *context,
+    MMVxpCatalogPathOperation operation, const char *path, int native_error)
+{
+    if (report)
+        report(context, operation, path, native_error);
+    return MM_VXP_CATALOG_PATH_FAILED;
+}
+
+static MMVxpCatalogPathStatus probe_catalog_leaf(const char *directory, const char *leaf,
+    MMVxpCatalogPathError *report, void *context)
+{
+    char *path = mm_native_child_path_utf8(directory, leaf);
+    MMVxpCatalogPathStatus status;
+    int found, error;
+    if (!path)
+        return MM_VXP_CATALOG_PATH_MEMORY;
+    found = mm_native_path_exists_utf8(path, &error);
+    status = found > 0 ? MM_VXP_CATALOG_PATH_READY : MM_VXP_CATALOG_PATH_ABSENT;
+    if (found < 0)
+        status = catalog_path_error(report, context, MM_VXP_CATALOG_PATH_STATUS, path, error);
+    free(path);
+    return status;
+}
+
+MMVxpCatalogPathStatus mm_vxp_installed_catalog_paths_utf8(const char *directory, int create,
+    char **root, char **database, MMVxpCatalogPathError *report, void *context)
+{
+    char *absolute = NULL, *canonical = NULL, *path = NULL;
+    MMVxpCatalogPathStatus status;
+    int error, link;
+    if (create)
+    {
+        absolute = mm_native_absolute_path_utf8_result(directory, &error);
+        if (!absolute)
+            return catalog_path_error(report, context, MM_VXP_CATALOG_PATH_ABSOLUTE, directory, error);
+        directory = absolute;
+        if (mm_native_directory_ensure_utf8(directory, &error) != 1)
+        {
+            status = catalog_path_error(report, context, MM_VXP_CATALOG_PATH_CREATE, directory, error);
+            goto done;
+        }
+    }
+    else
+    {
+        status = probe_catalog_leaf(directory, sqlite_catalog_leaf, report, context);
+        if (status == MM_VXP_CATALOG_PATH_ABSENT)
+            status = probe_catalog_leaf(directory, legacy_catalog_leaf, report, context);
+        if (status != MM_VXP_CATALOG_PATH_READY)
+            return status;
+    }
+    canonical = mm_native_canonical_path_utf8(directory, &error);
+    if (!canonical)
+    {
+        status = catalog_path_error(report, context, MM_VXP_CATALOG_PATH_CANONICAL, directory, error);
+        goto done;
+    }
+    path = mm_native_child_path_utf8(canonical, sqlite_catalog_leaf);
+    if (!path)
+    {
+        status = MM_VXP_CATALOG_PATH_MEMORY;
+        goto done;
+    }
+    link = mm_native_path_symlink_status_utf8(path, &error);
+    if (link)
+    {
+        status = catalog_path_error(report, context,
+            link > 0 ? MM_VXP_CATALOG_PATH_SYMLINK : MM_VXP_CATALOG_PATH_LINK_STATUS, path, error);
+        goto done;
+    }
+    *root = canonical;
+    *database = path;
+    free(absolute);
+    return MM_VXP_CATALOG_PATH_READY;
+done:
+    free(path);
+    free(canonical);
+    free(absolute);
+    return status;
 }
 
 MMVxpInstalledCatalog *mm_vxp_installed_catalog_open(const char *root, const char *database,

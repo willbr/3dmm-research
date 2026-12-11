@@ -1,9 +1,16 @@
 /* Licensed under the MIT License. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#endif
+#include "mm/native_path.h"
 #include "mm/native_stage.h"
+#include "mm/native_stdio.h"
 #include "mm/vxp_installed.h"
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char first_id[] = "1111111111111111111111111111111111111111111111111111111111111111";
@@ -47,6 +54,77 @@ static int count_installation(void *context, const MMVxpInstallation *row, MMVxp
     ++*count;
     mm_vxp_files_close(members);
     return 1;
+}
+
+typedef struct PathFailure
+{
+    MMVxpCatalogPathOperation operation;
+    int calls, error;
+} PathFailure;
+
+static void catalog_path_error(void *context, MMVxpCatalogPathOperation operation, const char *path, int error)
+{
+    PathFailure *failure = context;
+    assert(path && *path);
+    failure->operation = operation;
+    failure->error = error;
+    ++failure->calls;
+}
+
+static void test_catalog_paths(void)
+{
+    char *root = NULL, *database = NULL, *blocked, *expected, *legacy;
+    PathFailure failure = {MM_VXP_CATALOG_PATH_STATUS, 0, 0};
+    const MMVxpInstallServices services = {0};
+    MMVxpCatalogResult result;
+    MMVxpInstalledCatalog *catalog;
+    MMNativeStage *stage;
+    FILE *json;
+    const char *directory;
+    int stage_status;
+    stage = mm_native_stage_open(".", "vxp-catalog-paths-", "caf\xc3\xa9", &stage_status);
+    assert(stage && stage_status == MM_NATIVE_STAGE_OK);
+    directory = mm_native_stage_path(stage);
+    assert(mm_vxp_installed_catalog_paths_utf8(directory, 0, &root, &database, NULL, NULL) ==
+           MM_VXP_CATALOG_PATH_ABSENT && !root && !database && mm_native_path_exists_utf8(directory, NULL) == 0);
+    assert(mm_vxp_installed_catalog_paths_utf8(directory, 1, &root, &database, NULL, NULL) ==
+           MM_VXP_CATALOG_PATH_READY && mm_native_path_is_directory_utf8(root, NULL) == 1 &&
+           mm_native_path_exists_utf8(database, NULL) == 0);
+    expected = mm_native_child_path_utf8(root, "catalog.sqlite3");
+    assert(expected && !strcmp(database, expected));
+    free(root);
+    free(database);
+    root = database = NULL;
+
+    legacy = mm_native_child_path_utf8(directory, "catalog.json");
+    json = legacy ? mm_native_stdio_open_output_utf8(legacy) : NULL;
+    assert(json && fputs("[]", json) >= 0 && fclose(json) == 0);
+    assert(mm_vxp_installed_catalog_paths_utf8(directory, 0, &root, &database, NULL, NULL) ==
+           MM_VXP_CATALOG_PATH_READY && !strcmp(database, expected));
+    catalog = mm_vxp_installed_catalog_open(root, database, &services, NULL, NULL, &result);
+    assert(catalog && result.status == MM_VXP_INSTALL_OK && mm_native_path_is_regular_utf8(database, NULL) == 1);
+    mm_vxp_installed_catalog_close(catalog);
+    free(root);
+    free(database);
+    root = database = NULL;
+
+    blocked = mm_native_child_path_utf8(legacy, "catalogue");
+    assert(blocked && mm_vxp_installed_catalog_paths_utf8(blocked, 1, &root, &database, catalog_path_error, &failure) ==
+           MM_VXP_CATALOG_PATH_FAILED && !root && !database);
+    assert(failure.calls == 1 && failure.operation == MM_VXP_CATALOG_PATH_CREATE && failure.error);
+#ifndef _WIN32
+    assert(unlink(expected) == 0 && symlink("missing.sqlite3", expected) == 0);
+    assert(mm_vxp_installed_catalog_paths_utf8(directory, 0, &root, &database, catalog_path_error, &failure) ==
+           MM_VXP_CATALOG_PATH_FAILED && !root && !database);
+    assert(failure.calls == 2 && failure.operation == MM_VXP_CATALOG_PATH_SYMLINK && !failure.error);
+    assert(unlink(legacy) == 0);
+    assert(mm_vxp_installed_catalog_paths_utf8(directory, 0, &root, &database, catalog_path_error, &failure) ==
+           MM_VXP_CATALOG_PATH_ABSENT && failure.calls == 2);
+#endif
+    free(blocked);
+    free(expected);
+    free(legacy);
+    assert(mm_native_stage_remove_tree(stage));
 }
 
 static void test_installed_catalog(void)
@@ -114,6 +192,7 @@ int main(void)
     mm_vxp_files_close(input.files);
     mm_vxp_db_close(db);
     test_installed_catalog();
+    test_catalog_paths();
     puts("VXP catalogue transactions, installed snapshots and fingerprint rollback passed.");
     return 0;
 }

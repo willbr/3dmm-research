@@ -30,6 +30,27 @@ typedef struct MMVxpCatalogView
     MMVxpDbVisit *visit;
 } MMVxpCatalogView;
 
+typedef enum MMVxpCatalogPathStatus
+{
+    MM_VXP_CATALOG_PATH_READY, MM_VXP_CATALOG_PATH_ABSENT, MM_VXP_CATALOG_PATH_MEMORY, MM_VXP_CATALOG_PATH_FAILED
+} MMVxpCatalogPathStatus;
+
+typedef enum MMVxpCatalogPathOperation
+{
+    MM_VXP_CATALOG_PATH_STATUS, MM_VXP_CATALOG_PATH_ABSOLUTE, MM_VXP_CATALOG_PATH_CREATE,
+    MM_VXP_CATALOG_PATH_CANONICAL, MM_VXP_CATALOG_PATH_LINK_STATUS, MM_VXP_CATALOG_PATH_SYMLINK
+} MMVxpCatalogPathOperation;
+
+/* Borrow the failing UTF-8 path during the report. */
+typedef void MMVxpCatalogPathError(void *, MMVxpCatalogPathOperation, const char *path, int native_error);
+
+/* With create, ensure the directory exists. Otherwise require an existing
+ * SQLite or legacy catalogue and leave missing stores alone. Return owned
+ * canonical root and SQLite paths on success (free with free()), leaving
+ * both outputs untouched otherwise. Reject a SQLite symlink at the leaf. */
+MMVxpCatalogPathStatus mm_vxp_installed_catalog_paths_utf8(const char *directory, int create, char **root,
+    char **database, MMVxpCatalogPathError *, void *context);
+
 /* Borrow a canonical root and checked SQLite path. Open and migrate using
  * the supplied diagnostic services, then retain the ordered identities.
  * Package files are verified only when a selected entry is resolved. */

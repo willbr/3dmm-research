@@ -6600,9 +6600,13 @@ selection. A nonempty override wins, with the default under the settings
 directory. Stock callers require an absolute root. The VXP catalogue
 keeps its existing path admission and resolution.
 
-Next, move installed VXP catalogue path admission into the native
-catalogue service. Preserve Marcus's lazy open and Studio's creation
-and legacy migration behavior.
+The native VXP catalogue service now admits the UTF-8 store root and
+SQLite path. Marcus checks for an existing SQLite or legacy catalogue
+when first needed. Studio can create the directory. Both check the SQLite
+leaf for symlinks before opening it and use the same legacy migration.
+
+Next, move Marcus's lazy catalogue handle and open state into a C89 owner.
+Preserve the cached absence result and allow retry after a failed open.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

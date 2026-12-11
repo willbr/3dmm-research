@@ -1,7 +1,9 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
+#include "mm/file_identity.hpp"
 #include "mm/vmm_private.h"
 #include "mm/vxp_selection.h"
+#include <cstdlib>
 #include <exception>
 #include <stdexcept>
 namespace StudioV3dmm
@@ -135,11 +137,29 @@ const char *DescribeLegacyFailure(void *context, MMVxpInstallStatus status, cons
     return nullptr;
 }
 
-fs::path CatalogPath(const fs::path &root)
+void CaptureCatalogPathError(void *context, MMVxpCatalogPathOperation operation, const char *path, int error) noexcept
 {
-    const auto path = root / "catalog.sqlite3";
-    Require(!fs::is_symlink(path), "VXP catalog is a symbolic link");
-    return path;
+    try
+    {
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        constexpr auto absolute = "cannot make absolute path", create = "cannot create directories";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        constexpr auto absolute = "in absolute", create = "in create_directories";
+#else
+        constexpr auto absolute = "absolute", create = "create_directories";
+#endif
+        const auto nativePath = fs::u8path(path);
+        switch (operation)
+        {
+        case MM_VXP_CATALOG_PATH_STATUS: throw MM::FileStatusError(nativePath, error);
+        case MM_VXP_CATALOG_PATH_ABSOLUTE: throw fs::filesystem_error(absolute, nativePath, MM::NativeFileError(error));
+        case MM_VXP_CATALOG_PATH_CREATE: throw fs::filesystem_error(create, nativePath, MM::NativeFileError(error));
+        case MM_VXP_CATALOG_PATH_CANONICAL: throw MM::CanonicalFileError(nativePath, error);
+        case MM_VXP_CATALOG_PATH_LINK_STATUS: throw fs::filesystem_error("symlink_status", nativePath, MM::NativeFileError(error));
+        case MM_VXP_CATALOG_PATH_SYMLINK: throw std::runtime_error("VXP catalog is a symbolic link");
+        }
+    }
+    catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); }
 }
 
 struct CatalogView
@@ -205,15 +225,28 @@ struct SelectionAccess
     }
 };
 
-InstalledCatalog OpenCatalog(const fs::path &root, std::vector<Installation> *entries)
+InstalledCatalog OpenCatalog(const fs::path &directory, bool create, fs::path &root, std::vector<Installation> *entries)
 {
-    const auto path = CatalogPath(root);
+    const auto input = directory.u8string();
+    char *nativeRoot = nullptr, *nativeDatabase = nullptr;
+    std::exception_ptr failure;
+    const auto status = mm_vxp_installed_catalog_paths_utf8(input.c_str(), create, &nativeRoot, &nativeDatabase,
+                                                            CaptureCatalogPathError, &failure);
+    const std::unique_ptr<char, decltype(&std::free)> rootPath(nativeRoot, std::free), database(nativeDatabase, std::free);
+    if (failure) std::rethrow_exception(failure);
+    if (status == MM_VXP_CATALOG_PATH_ABSENT)
+        return {nullptr, mm_vxp_installed_catalog_close};
+    if (status == MM_VXP_CATALOG_PATH_MEMORY)
+        throw std::bad_alloc();
+    if (status != MM_VXP_CATALOG_PATH_READY)
+        throw std::runtime_error("Cannot open the VXP catalog");
+    root = fs::u8path(rootPath.get());
     InstallAccess access(root);
     const auto services = access.Services();
     CatalogView view{root, {}, {}};
     const auto visitor = view.Services();
     MMVxpCatalogResult result;
-    InstalledCatalog catalog(mm_vxp_installed_catalog_open(root.u8string().c_str(), path.u8string().c_str(),
+    InstalledCatalog catalog(mm_vxp_installed_catalog_open(rootPath.get(), database.get(),
         &services, DescribeLegacyFailure, entries ? &visitor : nullptr, &result), mm_vxp_installed_catalog_close);
     if (entries)
         view.Publish(result, access, *entries);
@@ -226,9 +259,8 @@ InstalledCatalog OpenCatalog(const fs::path &root, std::vector<Installation> *en
 
 InstalledCatalog OpenInstalledCatalog(const fs::path &directory)
 {
-    if (!fs::exists(directory / "catalog.sqlite3") && !fs::exists(directory / "catalog.json"))
-        return {nullptr, mm_vxp_installed_catalog_close};
-    return OpenCatalog(fs::canonical(directory), nullptr);
+    fs::path root;
+    return OpenCatalog(directory, false, root, nullptr);
 }
 
 void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,
@@ -305,11 +337,9 @@ fs::path Installation::MemberPath(const std::string &name) const
 }
 
 Store::Store(std::filesystem::path directory)
-    : root(fs::absolute(std::move(directory))), catalog(nullptr, mm_vxp_installed_catalog_close)
+    : catalog(nullptr, mm_vxp_installed_catalog_close)
 {
-    fs::create_directories(root);
-    root = fs::canonical(root);
-    catalog = OpenCatalog(root, &entries);
+    catalog = OpenCatalog(directory, true, root, &entries);
 }
 Store::~Store() = default;
 

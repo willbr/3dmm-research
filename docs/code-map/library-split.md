@@ -4363,6 +4363,11 @@ Resolved member files and their directory have independent lifetimes.
 Default content uses the same resolver and retains the enabled packages'
 archive ranges in the shared mount transaction. Studio uses that C89
 catalogue owner for imports, enable changes, and member verification.
+`mm_vxp_installed_catalog_paths_utf8` admits the catalogue directory and
+SQLite leaf before the shared open and legacy migration. Studio requests
+directory creation. Marcus probes SQLite and legacy JSON on its first lazy
+lookup and can leave an absent catalogue unopened. Both use the canonical
+root and reject a symlink at the SQLite leaf.
 The optional listing visitor receives rows from the same database read
 that prepares the native identity snapshot. Studio publishes its display
 rows only after that read succeeds and takes ownership of verified member
