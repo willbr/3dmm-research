@@ -458,6 +458,76 @@ static int published_product(void *context, const MMStockProduct *row)
         !memcmp(row->title, expected->title, row->unit * row->title_length);
 }
 
+typedef struct RegistryProducts
+{
+    ProductPublication publication;
+    const MMStockRegistryValue *values;
+    unsigned long count, reads, oversized, failure;
+} RegistryProducts;
+
+static MMStockRegistryReadResult registry_product(void *context, unsigned long index, MMStockRegistryValue *value)
+{
+    RegistryProducts *test = context;
+    if (index != test->reads++ || index == test->failure)
+        return MM_STOCK_REGISTRY_ERROR;
+    if (index == test->count)
+        return MM_STOCK_REGISTRY_DONE;
+    if (index == test->oversized)
+        return MM_STOCK_REGISTRY_OVERSIZED;
+    *value = test->values[index];
+    return MM_STOCK_REGISTRY_VALUE;
+}
+
+static int registry_publication(void *context, const MMStockProduct *row)
+{
+    return published_product(&((RegistryProducts *)context)->publication, row);
+}
+
+static int stock_registry_products(void)
+{
+    static const MMStockRegistryValue values[] = {
+        {"1", "First\0extra", 1, sizeof("First\0extra") - 1, 1}, {0},
+        {"2", "Binary", 1, 6, 0}, {"", "", 0, 0, 1},
+        {"3", "Last", 1, 4, 1}, {"4", "Overlong name", MM_STOCK_PRODUCT_FIELD_LIMIT + 1, 13, 1},
+        {"5", "Overlong data", 1, MM_STOCK_PRODUCT_FIELD_LIMIT + 2, 1}};
+    static const MMStockProduct expected[] = {
+        {"1", "First", 1, 5, 1}, {"", "", 0, 0, 1}, {"3", "Last", 1, 4, 1}};
+    static const unsigned short wide_name[] = {0x0200, '8'};
+    static const unsigned short wide_title[] = {0x0100, 'X', 0, 'Y'};
+    static unsigned short limit[MM_STOCK_PRODUCT_FIELD_LIMIT + 1];
+    static const MMStockRegistryValue wide[] = {
+        {wide_name, wide_title, 2, sizeof(wide_title), 1}, {wide_name, wide_title, 2, sizeof(wide_title) - 1, 1},
+        {wide_name, limit, 2, sizeof(limit), 1}, {wide_name, limit, 2, sizeof(limit) - sizeof(*limit), 1}};
+    static const MMStockProduct wide_expected[] = {
+        {wide_name, wide_title, 2, 2, 2}, {wide_name, limit, 2, MM_STOCK_PRODUCT_FIELD_LIMIT, 2}};
+    RegistryProducts test = {{expected, 3, 0}, values, sizeof(values) / sizeof(values[0]), 0, 1, ULONG_MAX};
+    size_t i;
+    CHECK(!mm_stock_read_registry_products(3, registry_product, registry_publication, &test) && !test.reads);
+    CHECK(mm_stock_read_registry_products(1, registry_product, registry_publication, &test));
+    CHECK(test.reads == test.count + 1 && test.publication.seen == test.publication.count);
+    test.reads = test.publication.seen = 0;
+    test.failure = 3;
+    CHECK(!mm_stock_read_registry_products(1, registry_product, registry_publication, &test));
+    CHECK(test.reads == 4 && test.publication.seen == 1);
+    test.reads = test.publication.seen = 0;
+    test.failure = ULONG_MAX;
+    test.publication.count = 1;
+    CHECK(!mm_stock_read_registry_products(1, registry_product, registry_publication, &test));
+    CHECK(test.reads == 4 && test.publication.seen == 1);
+
+    for (i = 0; i < sizeof(limit) / sizeof(limit[0]); ++i)
+        limit[i] = 0x0100;
+    test.reads = test.publication.seen = 0;
+    test.values = wide;
+    test.count = sizeof(wide) / sizeof(wide[0]);
+    test.oversized = ULONG_MAX;
+    test.publication.expected = wide_expected;
+    test.publication.count = sizeof(wide_expected) / sizeof(wide_expected[0]);
+    CHECK(mm_stock_read_registry_products(2, registry_product, registry_publication, &test));
+    CHECK(test.reads == test.count + 1 && test.publication.seen == test.publication.count);
+    return 0;
+}
+
 static int stock_products_tsv(void)
 {
     static const char valid[] = "# comment\twith\rbytes\r\n\r\n001\tFirst\r\n+2\tCaf\xe9/CAFE\n001\tLast\r";
@@ -663,6 +733,7 @@ int main(void)
     CHECK(stock_mounts() == 0);
     CHECK(stock_external_archives() == 0);
     CHECK(stock_source_access() == 0);
+    CHECK(stock_registry_products() == 0);
     CHECK(stock_products_tsv() == 0);
     CHECK(stock_product_source_ids() == 0);
     CHECK(stock_products() == 0);

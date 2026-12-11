@@ -131,7 +131,27 @@ typedef enum MMStockProductsResult
 } MMStockProductsResult;
 typedef int MMStockProductVisit(void *, const MMStockProduct *);
 
-enum { MM_STOCK_PRODUCTS_TSV_LIMIT = 1024 * 1024 };
+enum { MM_STOCK_PRODUCT_FIELD_LIMIT = 255, MM_STOCK_PRODUCTS_TSV_LIMIT = 1024 * 1024 };
+
+typedef struct MMStockRegistryValue
+{
+    const void *name, *data;
+    size_t name_length, data_bytes;
+    int is_string; /* A native plain string value. */
+} MMStockRegistryValue;
+
+typedef enum MMStockRegistryReadResult
+{
+    MM_STOCK_REGISTRY_ERROR = -1, MM_STOCK_REGISTRY_DONE, MM_STOCK_REGISTRY_VALUE, MM_STOCK_REGISTRY_OVERSIZED
+} MMStockRegistryReadResult;
+typedef MMStockRegistryReadResult MMStockRegistryRead(void *, unsigned long index, MMStockRegistryValue *);
+
+/* Read values in native enumeration order, borrowing each row during its
+ * visit. unit is the native character width in bytes (1 or 2). Skip oversized
+ * values, non-strings and misaligned data. Return zero on a read or visit
+ * failure so the caller can discard staged rows and report its diagnostic. */
+int mm_stock_read_registry_products(unsigned unit, MMStockRegistryRead *, MMStockProductVisit *, void *);
+
 typedef enum MMStockTsvResult
 {
     MM_STOCK_TSV_OK, MM_STOCK_TSV_INVALID, MM_STOCK_TSV_VISITOR

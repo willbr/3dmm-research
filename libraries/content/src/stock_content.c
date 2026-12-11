@@ -236,6 +236,42 @@ MMStockExpansion mm_stock_product_source_id(const MMStockProduct *product, int *
     return expansion;
 }
 
+int mm_stock_read_registry_products(unsigned unit, MMStockRegistryRead *read, MMStockProductVisit *visit, void *context)
+{
+    unsigned long index;
+    if (unit != 1 && unit != 2)
+        return 0;
+    for (index = 0;; ++index)
+    {
+        MMStockRegistryValue value;
+        MMStockProduct product;
+        const unsigned char *title;
+        size_t length = 0;
+        const MMStockRegistryReadResult result = read(context, index, &value);
+        if (result == MM_STOCK_REGISTRY_DONE)
+            return 1;
+        if (result == MM_STOCK_REGISTRY_OVERSIZED)
+            continue;
+        if (result != MM_STOCK_REGISTRY_VALUE)
+            return 0;
+        if (!value.is_string || value.name_length > MM_STOCK_PRODUCT_FIELD_LIMIT ||
+            value.data_bytes > (MM_STOCK_PRODUCT_FIELD_LIMIT + 1) * unit || value.data_bytes % unit)
+            continue;
+        title = value.data;
+        while (length < value.data_bytes && (title[length] || (unit == 2 && title[length + 1])))
+            length += unit;
+        if (length / unit > MM_STOCK_PRODUCT_FIELD_LIMIT)
+            continue;
+        product.id = value.name;
+        product.id_length = value.name_length;
+        product.title = value.data;
+        product.title_length = length / unit;
+        product.unit = unit;
+        if (!visit(context, &product))
+            return 0;
+    }
+}
+
 MMStockTsvResult mm_stock_parse_products_tsv(const char *bytes, size_t length, MMStockProductVisit *visit, void *context)
 {
     if (length > MM_STOCK_PRODUCTS_TSV_LIMIT || (length && memchr(bytes, '\0', length)))
@@ -255,7 +291,8 @@ MMStockTsvResult mm_stock_parse_products_tsv(const char *bytes, size_t length, M
                 return MM_STOCK_TSV_INVALID;
             product.id_length = (size_t)(tab - bytes);
             product.title_length = line_length - product.id_length - 1;
-            if (!product.id_length || product.id_length > 255 || !product.title_length || product.title_length > 255 ||
+            if (!product.id_length || product.id_length > MM_STOCK_PRODUCT_FIELD_LIMIT ||
+                !product.title_length || product.title_length > MM_STOCK_PRODUCT_FIELD_LIMIT ||
                 memchr(tab + 1, '\t', product.title_length) || memchr(bytes, '\r', line_length))
                 return MM_STOCK_TSV_INVALID;
             product.id = bytes;

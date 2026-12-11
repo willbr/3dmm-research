@@ -595,6 +595,10 @@ the counted native row. Subsequent startups use the saved preferences.
 enforces the byte limits and lends source and title fields to Studio
 in file order. The POSIX adapter owns file reads, and Studio publishes
 the staged native strings after the decoder succeeds.
+The Windows registry catalogue uses the same product row interface.
+C89 enumerates values in registry order and checks their type and
+native widths before borrowing the counted name and bounded title.
+Studio supplies the registry handle, native diagnostics and row storage.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

@@ -49490,3 +49490,22 @@ Both hosts reproduced the prior storyboard VMM seek image and matched
 32 retained retail scene-cut frame positions. Studio matched all four
 retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-products-tsv`.
+
+### Read Windows registry product catalogue rows in C89 (11 December 2026)
+
+The old and rebuilt readers matched ordered source IDs, title fields,
+status and native errors for disposable Windows catalogues in ANSI and
+UTF-16 builds on x86 and x64. Each fixture supplied 435 values, including
+non-string types, empty fields, unterminated text, oversized names and
+data, and UTF-16 strings containing a zero low byte. Both readers returned
+236 ANSI rows and 230 UTF-16 rows. The C VFS test also injected a read
+failure and a rejected visit after a valid row.
+
+Eleven selected x64 tests and eight x86 tests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports retained their dependency names, order and archive hashes.
+Both hosts reproduced the prior storyboard VMM seek image and matched
+32 retained retail scene-cut frame positions. Studio matched all four
+retail sound requests. The reader compiled in strict C89 mode for Windows
+x86, Linux x64 and arm64 macOS. Marcus was relaunched. Evidence is in
+`tmp/c89-registry-products`.

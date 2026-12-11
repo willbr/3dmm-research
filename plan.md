@@ -6256,10 +6256,15 @@ fields in file order. Studio stages those rows and publishes the catalogue
 after parsing succeeds. Native file access retains its missing-file and I/O
 results.
 
-Next, move Windows product catalogue row admission into C89. Preserve the
-registry enumeration order, string type and size checks, and bounded handling
-of unterminated native strings. Keep registry calls and native diagnostics at
-the host boundary.
+Windows product catalogue enumeration and admission now run in C89. The
+reader preserves registry order, checks the value type and native length,
+and lends counted names and bounded titles to Studio. The Windows adapter
+supplies registry calls and reports native errors. Studio publishes the
+catalogue after enumeration succeeds.
+
+Next, move Studio's configured content root validation into C89, including
+the root supplied by ISO bootstrap. Preserve the platform's absolute path
+rules, the counted path limit, and the empty override used by discovery.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
