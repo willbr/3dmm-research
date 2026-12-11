@@ -6244,9 +6244,15 @@ precedence. External discovery chooses the title directory first and
 checks its immediate regular files against the expected archive names
 case-insensitively. Studio supplies native directory access and paths.
 
-Next, move the first-run import of Studio's legacy stock expansion source
-IDs into C89. Preserve the existing preference gate, product catalogue
-order, and acceptance of complete positive source IDs.
+Studio's first-run legacy stock expansion source IDs now import in C89.
+The startup coordinator borrows product rows in catalogue order before
+inspecting packs and saving initial preferences. The last recognized row
+with a complete positive decimal ID wins for each pack. Studio supplies
+the native product catalogue and publishes the resulting preferences.
+
+Next, move POSIX `products.tsv` decoding into C89. Preserve input limits,
+row order, comments, line endings, and counted product fields. Keep the
+native file access and its missing-file and I/O results at the boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

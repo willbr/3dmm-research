@@ -61,11 +61,7 @@ std::string Settings(bool write, const std::string &input = {})
     }
     return result;
 }
-std::string Narrow(const StudioContent::Text &text)
-{
-    return {text.begin(), text.end()};
-}
-MMStockProduct ProductView(const StudioContent::Product &product)
+MMStockProduct ProductView(const StudioContent::Product &product) noexcept
 {
     return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
             sizeof(StudioContent::Char)};
@@ -167,6 +163,7 @@ struct StartupPacks
                 preference.generation.clear();
             preference.enabled = row->enabled != 0;
             preference.remove = row->remove != 0;
+            preference.sourceId = row->source_id;
             infos[pack] = store->Inspect(Id(pack), preference);
             external[pack] = External(host.root, pack);
             return 1;
@@ -179,6 +176,11 @@ struct StartupPacks
             SavePreferences(active);
             return 1;
         });
+    }
+
+    static void ReadProduct(void *, std::size_t index, MMStockProduct *row) noexcept
+    {
+        *row = ProductView(legacy.entries[index]);
     }
 };
 } // namespace
@@ -212,28 +214,9 @@ void Initialize(const StudioContent::Text &contentRoot)
     if (!root.is_absolute())
         throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
     store.reset(new Store(root));
-    auto text = Settings(false);
+    const auto text = Settings(false);
     active = Parse(text);
     legacy = StudioContent::ReadProducts(contentRoot.c_str());
-    if (text.empty() && legacy.status == StudioContent::Status::Ready)
-        for (const auto &product : legacy.entries)
-        {
-            const auto view = ProductView(product);
-            const auto index = mm_stock_product_expansion(&view);
-            if (index == MM_STOCK_UNKNOWN_EXPANSION)
-                continue;
-            try
-            {
-                auto text = Narrow(product.sourceId);
-                std::size_t end = 0;
-                auto id = std::stoi(text, &end);
-                if (end == text.size() && id > 0)
-                    active[index].sourceId = id;
-            }
-            catch (...)
-            {
-            }
-        }
     const fs::path contentPath(contentRoot);
     MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT];
     static_assert(std::tuple_size<Preferences>::value == MM_STOCK_EXPANSION_COUNT);
@@ -243,7 +226,8 @@ void Initialize(const StudioContent::Text &contentRoot)
         packs[i] = {row.generation.data(), row.generation.size(), row.enabled, row.remove, row.sourceId};
     }
     StartupPacks startup{contentPath, {}};
-    const MMManagedStartupServices services{&startup, StartupPacks::Remove, StartupPacks::Inspect, StartupPacks::Save};
+    const MMManagedStartupServices services{&startup, StartupPacks::Remove, StartupPacks::Inspect, StartupPacks::Save,
+        legacy.status == StudioContent::Status::Ready ? legacy.entries.size() : 0, StartupPacks::ReadProduct};
     if (!mm_managed_startup(packs, text.empty(), &services))
         std::rethrow_exception(startup.error);
     filesystem = MM::Content::Vfs{};

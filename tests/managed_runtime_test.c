@@ -19,6 +19,7 @@ typedef struct Fixture
     char calls[32];
     size_t steps;
     int pending[MM_STOCK_EXPANSION_COUNT], staged[MM_STOCK_EXPANSION_COUNT];
+    int expected_source[MM_STOCK_EXPANSION_COUNT];
     MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT];
     MMStockExpansion stage_fail, discard_fail, publish_fail, remove_pending, inspect_fail;
     int save_fail;
@@ -201,8 +202,21 @@ static int inspect(void *context, MMStockExpansion pack, const MMManagedPreferen
 {
     Fixture *fixture = (Fixture *)context;
     record(fixture, (char)('A' + pack));
-    CHECK(row->source_id == 3 + pack);
+    CHECK(row->source_id == fixture->expected_source[pack]);
     return pack != fixture->inspect_fail;
+}
+
+static const MMStockProduct products[] = {
+    {"17", "N3DMMExp", 2, sizeof("N3DMMExp") - 1, 1},
+    {" +023", "Localized/Doraemon", 5, sizeof("Localized/Doraemon") - 1, 1},
+    {"31", "N3DMM EXPANSION", 2, sizeof("N3DMM EXPANSION") - 1, 1},
+    {"83 ", "N3DMMExp", 3, sizeof("N3DMMExp") - 1, 1},
+    {"47", "Unrecognized", 2, sizeof("Unrecognized") - 1, 1}};
+
+static void read_product(void *context, size_t index, MMStockProduct *row)
+{
+    record((Fixture *)context, (char)('0' + index));
+    *row = products[index];
 }
 
 static void test_startup(void)
@@ -210,10 +224,16 @@ static void test_startup(void)
     const char generation[] = "g-0123456789abcdef0123456789abcdef";
     MMManagedPreferenceView saved[MM_STOCK_EXPANSION_COUNT] = {
         {NULL, 34, 1, 1, 3}, {NULL, 34, 1, 1, 4}, {"", 0, 1, 1, 5}};
+    const MMManagedPreferenceView initial[MM_STOCK_EXPANSION_COUNT] = {
+        {"", 0, 1, 0, 3}, {"", 0, 1, 0, 4}, {"", 0, 1, 0, 5}};
     MMManagedPreferenceView rows[MM_STOCK_EXPANSION_COUNT];
     Fixture fixture = {0};
-    MMManagedStartupServices services = {NULL, remove_generation, inspect, save};
+    MMManagedStartupServices services = {NULL, remove_generation, inspect, save,
+                                         sizeof(products) / sizeof(products[0]), read_product};
     services.context = &fixture;
+    fixture.expected_source[0] = 3;
+    fixture.expected_source[1] = 4;
+    fixture.expected_source[2] = 5;
     fixture.remove_pending = MM_STOCK_DORAEMON;
     fixture.inspect_fail = MM_STOCK_UNKNOWN_EXPANSION;
     saved[0].generation = saved[1].generation = generation;
@@ -236,13 +256,20 @@ static void test_startup(void)
     rows[1] = saved[1];
     CHECK(mm_managed_startup(rows, 0, &services));
     expect(&fixture, "AbBCS");
-    CHECK(mm_managed_startup(rows, 1, &services));
-    expect(&fixture, "ABCS");
-
     fixture.inspect_fail = MM_STOCK_DORAEMON;
     memcpy(rows, saved, sizeof(rows));
     CHECK(!mm_managed_startup(rows, 0, &services));
     expect(&fixture, "aAbB");
+
+    fixture.inspect_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    memcpy(rows, initial, sizeof(rows));
+    fixture.expected_source[0] = 31;
+    fixture.expected_source[1] = 23;
+    CHECK(mm_managed_startup(rows, 1, &services));
+    expect(&fixture, "01234ABCS");
+    CHECK(rows[0].source_id == 31 && rows[1].source_id == 23 && rows[2].source_id == 5);
+    CHECK(mm_managed_startup(rows, 0, &services));
+    expect(&fixture, "ABC");
 }
 
 int main(void)

@@ -49447,3 +49447,26 @@ retained retail scene-cut frame positions. Studio matched all four retail
 sound requests. The stock content module compiled in strict C89 mode
 for Windows x86 and Linux x64. Marcus was relaunched. Evidence is in
 `tmp/c89-stock-access`.
+
+### Import legacy stock expansion source IDs in C89 (11 December 2026)
+
+The x64 and x86 consumers each matched the previous `std::stoi` policy
+on 207,098 inputs. They covered byte and wide characters, leading
+whitespace, signs, embedded zeros, partial numbers and range limits.
+The C startup test supplied legacy rows in catalogue order and checked
+that the final valid ID reached inspection before settings were saved.
+Subsequent startups used the saved IDs without reading legacy rows.
+
+The previous and rebuilt Studio executables reported identical source
+IDs and mounted archive paths with missing, empty and saved settings.
+The Windows registry catalogue used the standard IDs 3, 4 and 5. The C
+startup test supplied non-default IDs and repeated aliases.
+
+Eleven selected x64 tests and seven x86 tests passed, along with seven
+Studio stock expansion workflow checks and nine V3DMM workflow checks.
+Five VMM exports retained their dependency names, order and archive hashes.
+Both hosts reproduced the prior storyboard VMM seek image and matched
+32 retained retail scene-cut frame positions. Studio matched all four
+retail sound requests. Both modules compiled in strict C89 mode for
+Windows x86 and Linux x64. Marcus was relaunched. Evidence is in
+`tmp/c89-stock-source-ids`.

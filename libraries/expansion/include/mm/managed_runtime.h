@@ -69,9 +69,14 @@ extern "C"
         int (*remove)(void *, MMStockExpansion, const MMManagedPreferenceView *);
         int (*inspect)(void *, MMStockExpansion, const MMManagedPreferenceView *);
         int (*save)(void *);
+        size_t product_count;
+        /* Borrow an available legacy product row by catalogue index. Use a
+         * zero count when there is no usable catalogue. */
+        void (*read_product)(void *, size_t, MMStockProduct *);
     } MMManagedStartupServices;
 
-    /* Process removal and inspection in stock order. Save initial preferences
+    /* For initial preferences, apply valid legacy IDs in catalogue order.
+     * Process removal and inspection in stock order. Save initial preferences
      * or any completed removals after all inspections succeed. */
     int mm_managed_startup(MMManagedPreferenceView[MM_STOCK_EXPANSION_COUNT], int save_initial,
                            const MMManagedStartupServices *);

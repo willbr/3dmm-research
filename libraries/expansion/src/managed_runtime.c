@@ -115,6 +115,20 @@ int mm_managed_startup(MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], 
 {
     int index, save = save_initial;
     void *context = services->context;
+    if (save_initial)
+    {
+        size_t product_index;
+        for (product_index = 0; product_index < services->product_count; ++product_index)
+        {
+            MMStockProduct product;
+            MMStockExpansion pack;
+            int source_id;
+            services->read_product(context, product_index, &product);
+            pack = mm_stock_product_source_id(&product, &source_id);
+            if (pack != MM_STOCK_UNKNOWN_EXPANSION)
+                packs[pack].source_id = source_id;
+        }
+    }
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
         const MMStockExpansion pack = (MMStockExpansion)index;

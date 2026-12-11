@@ -1,5 +1,6 @@
 #include "mm/stock_content.h"
 #include "mm/content_vfs.h"
+#include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -209,6 +210,30 @@ MMStockExpansion mm_stock_product_expansion(const MMStockProduct *product)
     if (expansion != MM_STOCK_UNKNOWN_EXPANSION || slash == product->title_length)
         return expansion;
     return identify(product->title, product->unit, slash + 1, product->title_length - slash - 1);
+}
+
+MMStockExpansion mm_stock_product_source_id(const MMStockProduct *product, int *source_id)
+{
+    const MMStockExpansion expansion = mm_stock_product_expansion(product);
+    size_t position = 0;
+    int value = 0;
+    if (expansion == MM_STOCK_UNKNOWN_EXPANSION)
+        return expansion;
+    while (position < product->id_length && isspace(product_byte(product->id, product->unit, position)))
+        ++position;
+    if (position < product->id_length && product_byte(product->id, product->unit, position) == '+')
+        ++position;
+    for (; position < product->id_length; ++position)
+    {
+        const int digit = product_byte(product->id, product->unit, position) - '0';
+        if (digit < 0 || digit > 9 || value > (INT_MAX - digit) / 10)
+            return MM_STOCK_UNKNOWN_EXPANSION;
+        value = value * 10 + digit;
+    }
+    if (!value)
+        return MM_STOCK_UNKNOWN_EXPANSION;
+    *source_id = value;
+    return expansion;
 }
 
 static int title_starts_with(const MMStockProduct *product, const char *prefix)

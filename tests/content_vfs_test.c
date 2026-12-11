@@ -1,5 +1,6 @@
 #include "mm/content_vfs.h"
 #include "mm/stock_content.h"
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -456,6 +457,44 @@ static int published_product(void *context, const MMStockProduct *row)
         !memcmp(row->title, expected->title, row->unit * row->title_length);
 }
 
+static int stock_product_source_ids(void)
+{
+    static const char *const invalid[] = {"", " ", "+", "-17", "0", "+000", "17 ", "+ 17", "0x17", "12tail"};
+    static const char counted[] = {'0', '1', '7', '\0', '9'};
+    static const unsigned short wide_id[] = {0x0120, '+', '0', 0x0132, '3'};
+    static const unsigned short wide_title[] = {'K', 'i', 't', '/', 'D', 'o', 'r', 'a', 'e', 'm', 'o', 'n'};
+    char limit[sizeof(int) * CHAR_BIT + 2];
+    MMStockProduct row = {NULL, "n3dmm EXPANSION/Doraemon", 0, sizeof("n3dmm EXPANSION/Doraemon") - 1, 1};
+    size_t i;
+    int source = -1;
+    for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+    {
+        row.id = invalid[i];
+        row.id_length = strlen(invalid[i]);
+        CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_UNKNOWN_EXPANSION && source == -1);
+    }
+    row.id = counted;
+    row.id_length = sizeof(counted);
+    CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_UNKNOWN_EXPANSION && source == -1);
+    row.id_length = 3;
+    CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_NICK && source == 17);
+    row.id = limit;
+    row.id_length = (size_t)sprintf(limit, "%d0", INT_MAX) - 1;
+    CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_NICK && source == INT_MAX);
+    ++row.id_length;
+    CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_UNKNOWN_EXPANSION && source == INT_MAX);
+
+    row.id = wide_id;
+    row.id_length = sizeof(wide_id) / sizeof(wide_id[0]);
+    row.title = wide_title;
+    row.title_length = sizeof(wide_title) / sizeof(wide_title[0]);
+    row.unit = 2;
+    CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_DORAEMON && source == 23);
+    row.title_length = 3;
+    CHECK(mm_stock_product_source_id(&row, &source) == MM_STOCK_UNKNOWN_EXPANSION && source == 23);
+    return 0;
+}
+
 static int stock_products(void)
 {
     static const unsigned short padded[] = {'0', '2', '3'};
@@ -589,6 +628,7 @@ int main(void)
     CHECK(stock_mounts() == 0);
     CHECK(stock_external_archives() == 0);
     CHECK(stock_source_access() == 0);
+    CHECK(stock_product_source_ids() == 0);
     CHECK(stock_products() == 0);
     CHECK(retail_mounts() == 0);
     puts("C89 VFS: aliases, namespaces, precedence, atomic mounts, portable budgets, casing, traversal and 64-bit streams passed.");

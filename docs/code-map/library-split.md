@@ -586,6 +586,11 @@ generation precedence, and leaves enabled external packs on the legacy
 source lookup. It also checks external installations against the expected
 archive set using immediate regular filenames. Studio supplies the directory
 probe and enumeration through the content VFS adapter.
+`managed_runtime.c` imports stock source IDs before initial inspection
+and save. It borrows the existing product catalogue in enumeration order
+and retains the last valid ID per stock expansion. `stock_content.c`
+recognizes the stock alias and parses the complete positive ID from
+the counted native row. Subsequent startups use the saved preferences.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

@@ -113,6 +113,10 @@ typedef struct MMStockProduct
     unsigned unit; /* One byte or one unsigned short per native character. */
 } MMStockProduct;
 MMStockExpansion mm_stock_product_expansion(const MMStockProduct *);
+/* Return the expansion for a wholly consumed positive decimal ID. Keep the
+ * native product reader's low-byte interpretation of wide characters.
+ * An unrecognized title or invalid ID leaves source_id untouched. */
+MMStockExpansion mm_stock_product_source_id(const MMStockProduct *, int *source_id);
 
 typedef struct MMStockExpansionProduct
 {
