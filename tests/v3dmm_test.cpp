@@ -1135,11 +1135,17 @@ void Tests(const fs::path &root)
         auto work = V::CreateWorkingFiles(root / "crc-extract", "resolve-test-");
         const auto workspace = fs::u8path(mm_vmm_work_directory(work.get()));
         MM::Content::Vfs filesystem;
-        const auto noCatalog = []() -> MMVxpInstalledCatalog * { return nullptr; };
+        const auto mountPackages = [&](const MMVmmDependencyList &dependencies, MMVxpLazyCatalog *catalog = nullptr,
+                                       const char *directory = nullptr) {
+            StudioV3dmm::PrivateMovieAdmission admission(filesystem, catalog, directory);
+            const auto status = mm_vmm_admit_private_packages(admission.Handle(), &dependencies, work.get());
+            admission.Check();
+            Check(status == MM_VMM_OK);
+        };
         const auto resolve = [&](const char *name, const V::Range &source) {
             auto dependencies = V::CreateDependencies();
             V::AppendDependency(*dependencies, name, source);
-            StudioV3dmm::MountPrivateMoviePackages(filesystem, *dependencies, *work, noCatalog);
+            mountPackages(*dependencies);
         };
         Reject([&] { resolve("Wrong package", V::WholeFile(root / "fixture.vxp")); },
                "Embedded VXP name does not match its VMM dependency");
@@ -1157,7 +1163,7 @@ void Tests(const fs::path &root)
         Check(mm_vmm_dependency_list_add_library(dependencies.get(), "Localized/Nickelodeon"));
         V::AppendDependency(*dependencies, package.name, V::WholeFile(root / "fixture.vxp"));
         V::AppendDependency(*dependencies, package.name, V::WholeFile(root / "crc.vxp"));
-        const auto mount = [&] { StudioV3dmm::MountPrivateMoviePackages(filesystem, *dependencies, *work, noCatalog); };
+        const auto mount = [&] { mountPackages(*dependencies); };
         Reject(mount, "This VMM requires an unavailable or disabled library: Localized/Nickelodeon");
         filesystem.Mount("n3dmmexp", {{"stock.3cn", root / "fixture.3mm"}});
         const auto checkPreserved = [&] {
@@ -1185,26 +1191,26 @@ void Tests(const fs::path &root)
         corrupt.back() ^= 1;
         Write(cached, corrupt);
         fs::last_write_time(cached, stamp + std::chrono::seconds(2));
-        auto catalog = StudioV3dmm::OpenInstalledCatalog(privateStore.Root());
-        int catalogOpens = 0;
+        struct LazyCatalog
+        {
+            MMVxpLazyCatalog native{};
+            ~LazyCatalog() { mm_vxp_lazy_catalog_close(&native); }
+        } catalog;
+        const auto directory = privateStore.Root().u8string();
         mm_vmm_dependency_list_truncate(dependencies.get(), 1);
         V::AppendDependency(*dependencies, package.name, V::WholeFile(root / "fixture.vxp"));
         V::AppendDependency(*dependencies, "Lower", V::WholeFile(lower));
-        const auto mountMixed = [&] {
-            StudioV3dmm::MountPrivateMoviePackages(filesystem, *dependencies, *work, [&] {
-                ++catalogOpens;
-                return catalog.get();
-            });
-        };
+        const auto mountMixed = [&] { mountPackages(*dependencies, &catalog.native, directory.c_str()); };
         Reject(mountMixed, "Installed VXP content has changed: " +
             cached.parent_path().u8string() + "/" + cached.filename().u8string());
-        Check(catalogOpens == 1);
+        const auto *opened = catalog.native.catalog;
+        Check(opened != nullptr);
         checkPreserved();
 
         Write(cached, cachedBytes);
         mountMixed();
-        Check(catalogOpens == 2);
-        catalog.reset();
+        Check(catalog.native.catalog == opened);
+        mm_vxp_lazy_catalog_close(&catalog.native);
         const auto next = filesystem.Resolve("v3dmm", "fixture.3cn");
         Check(next.parent_path() == workspace / "package-1" && Read(next) == movieBytes && Read(mounted) == movieBytes);
         Check(!fs::exists(workspace / "package-2") &&

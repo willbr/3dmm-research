@@ -4,8 +4,8 @@
 #include "studio_vxp_store.h"
 #include "mm/content_vfs.hpp"
 #include "mm/movie_package.h"
+#include "mm/vmm_private.h"
 #include <exception>
-#include <functional>
 #include <string_view>
 
 namespace StudioV3dmm
@@ -20,8 +20,39 @@ void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::
 void MountInstalledDefaults(MM::Content::Vfs &, MMVxpInstalledCatalog *, MMVmmDependencyList &);
 void PrepareMovieSource(MM::Content::Vfs &, MMVxpLazyCatalog &, const char *directory, MMVmmDependencyList &,
                         std::string_view name, int bundled, int &defaultsLoaded);
-void MountPrivateMoviePackages(MM::Content::Vfs &, const MMVmmDependencyList &, MMVmmWork &,
-                               const std::function<MMVxpInstalledCatalog *()> &openCatalog);
+struct InstallAccess
+{
+    const std::filesystem::path &root;
+    std::exception_ptr error;
+    MM::V3dmm::PublicationChecks checks;
+    MMVmmWriteHooks hooks;
+    std::string diagnostic;
+
+    explicit InstallAccess(const std::filesystem::path &);
+    MMVxpInstallServices Services();
+    void FileError(const char *) noexcept;
+    static void ReportFileError(void *, const char *) noexcept;
+};
+
+class PrivateMovieAdmission
+{
+    std::filesystem::path root;
+    InstallAccess access;
+    std::exception_ptr catalogError;
+    MMVxpInstallServices install;
+    MMVxpCatalogLookup lookup;
+    MMVmmPrivateCatalog catalog;
+    MMVmmPrivateAdmission admission;
+
+    static void Failed(void *, const MMVmmDependencyList *, MMVmmDependencyResult, const MMVmmPrivateResult *) noexcept;
+
+  public:
+    PrivateMovieAdmission(MM::Content::Vfs &, MMVxpLazyCatalog *, const char *directory);
+    PrivateMovieAdmission(const PrivateMovieAdmission &) = delete;
+    PrivateMovieAdmission &operator=(const PrivateMovieAdmission &) = delete;
+    MMVmmPrivateAdmission *Handle() { return &admission; }
+    void Check() const;
+};
 
 struct PackageFileAccess
 {

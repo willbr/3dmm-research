@@ -2,7 +2,6 @@
 #include "studio_vmm_content.h"
 #include "mm/file_identity.hpp"
 #include "mm/movie_content_resolver.h"
-#include "mm/vmm_private.h"
 #include "mm/vxp_selection.h"
 #include <cstdlib>
 #include <exception>
@@ -30,39 +29,34 @@ bool HashIdentity(const std::string &hash)
     throw std::runtime_error(error.message);
 }
 
-struct InstallAccess
+} // namespace
+
+InstallAccess::InstallAccess(const fs::path &root) : root(root), hooks(checks.Hooks()) {}
+
+MMVxpInstallServices InstallAccess::Services()
 {
-    const fs::path &root;
-    std::exception_ptr error;
-    V::PublicationChecks checks;
-    MMVmmWriteHooks hooks;
-    std::string diagnostic;
+    return {this,
+        [](void *context, const char *name) noexcept {
+            auto &store = *static_cast<InstallAccess *>(context);
+            try { throw std::runtime_error(std::string("A different VXP with this name is already installed: ") + name); }
+            catch (...) { store.error = std::current_exception(); }
+        },
+        &hooks};
+}
 
-    explicit InstallAccess(const fs::path &root) : root(root), hooks(checks.Hooks()) {}
+void InstallAccess::FileError(const char *location) noexcept
+{
+    try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location); }
+    catch (...) { error = std::current_exception(); }
+}
 
-    MMVxpInstallServices Services()
-    {
-        return {this,
-            [](void *context, const char *name) noexcept {
-                auto &store = *static_cast<InstallAccess *>(context);
-                try { throw std::runtime_error(std::string("A different VXP with this name is already installed: ") + name); }
-                catch (...) { store.error = std::current_exception(); }
-            },
-            &hooks};
-    }
+void InstallAccess::ReportFileError(void *context, const char *path) noexcept
+{
+    static_cast<InstallAccess *>(context)->FileError(path);
+}
 
-    void FileError(const char *location) noexcept
-    {
-        try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location); }
-        catch (...) { error = std::current_exception(); }
-    }
-
-    static void ReportFileError(void *context, const char *path) noexcept
-    {
-        static_cast<InstallAccess *>(context)->FileError(path);
-    }
-};
-
+namespace
+{
 [[noreturn]] void ThrowVerification(const MMVxpInstallResult &result, const fs::path &root)
 {
     const char *message;
@@ -299,52 +293,34 @@ InstalledCatalog OpenInstalledCatalog(const fs::path &directory)
     return OpenCatalog(directory, false, root, nullptr);
 }
 
-MMVxpInstalledCatalog *FindInstalledCatalog(MMVxpLazyCatalog &owner, const char *directory)
+PrivateMovieAdmission::PrivateMovieAdmission(MM::Content::Vfs &files, MMVxpLazyCatalog *owner, const char *directory)
+    : access(root), install(access.Services()), lookup{owner, directory, OpenAdmittedPath, CaptureCatalogPathError,
+        &catalogError}, catalog{owner ? &lookup : nullptr, &install, InstallAccess::ReportFileError},
+      admission{files.Handle(), &catalog, this, Failed}
 {
-    std::exception_ptr failure;
-    MMVxpInstalledCatalog *catalog = nullptr;
-    const auto status = mm_vxp_lazy_catalog_get_utf8(&owner, directory, OpenAdmittedPath, CaptureCatalogPathError,
-                                                    &failure, &catalog);
-    CheckCatalogPath(status, failure);
-    return catalog;
 }
 
-void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,
-                               const std::function<MMVxpInstalledCatalog *()> &openCatalog)
+void PrivateMovieAdmission::Failed(void *context, const MMVmmDependencyList *dependencies, MMVmmDependencyResult status,
+                                  const MMVmmPrivateResult *result) noexcept
 {
-    fs::path root;
-    InstallAccess access(root);
-    const auto install = access.Services();
-    struct Host
+    auto &self = *static_cast<PrivateMovieAdmission *>(context);
+    try
     {
-        const std::function<MMVxpInstalledCatalog *()> &openCatalog;
-        fs::path &root;
-        InstallAccess &access;
-    } host{openCatalog, root, access};
-    const MMVmmPrivateCatalog catalog{&host,
-        [](void *context, MMVxpInstalledCatalog **output) noexcept -> int {
-            auto &self = *static_cast<Host *>(context);
-            try
-            {
-                auto *opened = self.openCatalog();
-                if (opened)
-                    self.root = fs::u8path(mm_vxp_installed_catalog_root(opened));
-                *output = opened;
-                return 1;
-            }
-            catch (...) { self.access.error = std::current_exception(); return 0; }
-        },
-        &install,
-        [](void *context, const char *location) noexcept {
-            static_cast<Host *>(context)->access.FileError(location);
-        }};
-    MMVmmPrivateResult result;
-    const auto status = mm_vmm_mount_private_dependencies(&work, filesystem.Handle(), &dependencies, &catalog, &result);
-    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
-    if (result.staged == MM_VXP_MEMORY) throw std::bad_alloc();
-    if (result.staged != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(result.staged));
-    PackageFileAccess{}.CheckMount(result.mount);
-    CheckDependencies(status, dependencies, result.failed, access.checks, result.opened, true);
+        CheckCatalogPath(result->catalog, self.catalogError);
+        if (result->package.status == MM_VXP_INSTALL_VERIFY)
+            self.root = fs::u8path(mm_vxp_installed_catalog_root(self.lookup.owner->catalog));
+        CheckInstall(result->package.status, result->package.install, &result->package.database, self.access);
+        if (result->staged == MM_VXP_MEMORY) throw std::bad_alloc();
+        if (result->staged != MM_VXP_OK) throw std::runtime_error(mm_vxp_error(result->staged));
+        PackageFileAccess{}.CheckMount(result->mount);
+        CheckDependencies(status, *dependencies, result->failed, self.access.checks, result->opened, true);
+    }
+    catch (...) { self.access.error = std::current_exception(); }
+}
+
+void PrivateMovieAdmission::Check() const
+{
+    if (access.error) std::rethrow_exception(access.error);
 }
 
 void MountInstalledDefaults(MM::Content::Vfs &files, MMVxpInstalledCatalog *catalog, MMVmmDependencyList &dependencies)
@@ -365,8 +341,8 @@ void PrepareMovieSource(MM::Content::Vfs &files, MMVxpLazyCatalog &catalog, cons
     InstallAccess access(root);
     const auto services = access.Services();
     std::exception_ptr failure;
-    MMVxpDefaultSource source{&catalog, directory, files.Handle(), OpenAdmittedPath, CaptureCatalogPathError,
-                              &failure, &services, InstallAccess::ReportFileError, {}, {}, {}};
+    const MMVxpCatalogLookup lookup{&catalog, directory, OpenAdmittedPath, CaptureCatalogPathError, &failure};
+    MMVxpDefaultSource source{&lookup, files.Handle(), &services, InstallAccess::ReportFileError, {}, {}, {}};
     if (mm_movie_content_prepare_source(name.data(), name.size(), bundled, &defaultsLoaded, &dependencies,
                                         mm_vxp_load_default_source, &source))
         return;

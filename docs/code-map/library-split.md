@@ -4376,6 +4376,10 @@ retained handle when Marcus releases the content.
 resolver. It mounts enabled defaults for a loose movie's first portable
 source and lets the resolver mark the native movie input loaded after the
 dependency and VFS transaction succeeds.
+`mm_vmm_admit_private_packages` is Marcus's native VMM admission callback.
+The private resolver shares the C89 lazy catalogue lookup with installed
+defaults. It reports failures before admission releases the authored
+dependency list, so the host can format the original names.
 The optional listing visitor receives rows from the same database read
 that prepares the native identity snapshot. Studio publishes its display
 rows only after that read succeeds and takes ownership of verified member

@@ -6616,9 +6616,15 @@ and dependency rows together. It records the loaded state on the native
 movie input after success. A failed open or mount leaves the source
 eligible for retry.
 
-Next, connect Marcus's private VMM package admission directly to the
-native lazy catalogue and mount services. Keep the exception formatting
-at the host boundary.
+Marcus's private VMM admission now invokes the C89 mount transaction
+directly. The native resolver reaches the lazy installed catalogue only
+when it needs an embedded dependency. It preserves authored order and
+releases newly staged packages on failure. The host formats errors while
+the authored dependency names are still available.
+
+Next, connect Studio's writable VMM admission directly to the C89
+installed-catalogue selection. Preserve its display row publication and
+the durability of completed imports.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -50951,3 +50951,18 @@ The seven Studio Options checks passed. Retail comparison matched all
 eight Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio and
 headless Marcus matched three seeks and 240 playback positions on Text
 Acid. Evidence is in `tmp/c89-vxp-default-preparation`.
+
+### Native private VMM package admission in Marcus
+
+The V3DMM and Marcus content tests covered authored ordering, embedded
+extraction failures, installed package verification, and preservation of
+prior mounts and workspace files. The Linux fixture confirmed that a
+missing stock library stops admission before catalogue lookup, and that
+a failed catalogue open leaves the prior portable mount available. The
+selected Windows groups passed 52 tests on x64 and 25 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64.
+
+The seven Studio Options checks passed. Retail pack comparison matched
+all eight Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio
+and headless Marcus matched three seeks and 240 playback positions on
+Text Acid. Evidence is in `tmp/c89-vxp-private-admission`.

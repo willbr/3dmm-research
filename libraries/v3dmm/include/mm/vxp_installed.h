@@ -77,6 +77,18 @@ MMVxpCatalogPathStatus mm_vxp_lazy_catalog_get_utf8(MMVxpLazyCatalog *, const ch
     MMVxpOpenAdmittedCatalog *, MMVxpCatalogPathError *, void *context, MMVxpInstalledCatalog **);
 void mm_vxp_lazy_catalog_close(MMVxpLazyCatalog *);
 
+typedef struct MMVxpCatalogLookup
+{
+    MMVxpLazyCatalog *owner;
+    const char *directory;
+    MMVxpOpenAdmittedCatalog *open;
+    MMVxpCatalogPathError *path_error;
+    void *context;
+} MMVxpCatalogLookup;
+
+/* A null lookup means there is no installed catalogue. */
+MMVxpCatalogPathStatus mm_vxp_catalog_lookup(const MMVxpCatalogLookup *, MMVxpInstalledCatalog **);
+
 MMVxpInstalledMembers *mm_vxp_installed_catalog_resolve(MMVxpInstalledCatalog *, const char *id, int force,
     const MMVxpInstallServices *, const MMVxpCatalogView *, MMVxpCatalogResult *);
 /* The returned views remain valid until the member owner is closed. */
@@ -147,12 +159,8 @@ MMVmmDependencyResult mm_vxp_installed_mount_defaults(MMVxpInstalledCatalog *, s
 
 typedef struct MMVxpDefaultSource
 {
-    MMVxpLazyCatalog *catalog;
-    const char *directory;
+    const MMVxpCatalogLookup *lookup;
     struct MMVfs *files;
-    MMVxpOpenAdmittedCatalog *open;
-    MMVxpCatalogPathError *path_error;
-    void *catalog_context;
     const MMVxpInstallServices *install;
     MMVxpMountFileError *file_error;
     MMVxpCatalogPathStatus catalog_status;
@@ -162,7 +170,7 @@ typedef struct MMVxpDefaultSource
 
 /* Load defaults for mm_movie_content_prepare_source. Resolve the catalogue
  * lazily and mount in one dependency/VFS transaction. File diagnostics use
- * the install context, while catalogue diagnostics use catalog_context. */
+ * the install context. */
 int mm_vxp_load_default_source(void *, MMVmmDependencyList *);
 
 #ifdef __cplusplus

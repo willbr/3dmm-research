@@ -12,13 +12,11 @@ struct MMVfs;
 
 typedef struct MMVmmPrivateCatalog
 {
-    void *context;
-    /* Borrow a catalogue for the mount. A missing catalogue is a successful
-     * null result. Open is called only when an embedded dependency is reached. */
-    int (*open)(void *, MMVxpInstalledCatalog **);
-    /* Required when open returns a catalogue. Package error hooks are optional. */
+    /* Look up installed content only when an embedded dependency is reached. */
+    const MMVxpCatalogLookup *lookup;
+    /* Required for installed content or file diagnostics. Package hooks are optional. */
     const MMVxpInstallServices *install;
-    void (*file_error)(void *, const char *location); /* Optional size-read diagnostic. */
+    MMVxpMountFileError *file_error; /* Uses the install context. */
 } MMVmmPrivateCatalog;
 
 typedef struct MMVmmPrivateResult
@@ -27,6 +25,7 @@ typedef struct MMVmmPrivateResult
     MMVmmResult opened;
     MMVxpResult staged;
     MMVxpCatalogResult package;
+    MMVxpCatalogPathStatus catalog;
     int mount;
 } MMVmmPrivateResult;
 
@@ -35,6 +34,18 @@ typedef struct MMVmmPrivateResult
  * outlive their mounts. Failure preserves earlier mounts and workspace files. */
 MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *, struct MMVfs *, const MMVmmDependencyList *,
     const MMVmmPrivateCatalog *, MMVmmPrivateResult *);
+
+typedef struct MMVmmPrivateAdmission
+{
+    struct MMVfs *files;
+    const MMVmmPrivateCatalog *catalog;
+    void *context;
+    /* Borrow the failing declarations before native admission releases them. */
+    void (*failed)(void *, const MMVmmDependencyList *, MMVmmDependencyResult, const MMVmmPrivateResult *);
+} MMVmmPrivateAdmission;
+
+/* Package callback for mm_vmm_admit_movie in private mode. */
+MMVmmResult mm_vmm_admit_private_packages(void *, const MMVmmDependencyList *, MMVmmWork *);
 
 #ifdef __cplusplus
 }

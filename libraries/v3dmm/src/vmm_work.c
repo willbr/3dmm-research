@@ -395,7 +395,11 @@ static int private_library_available(void *opaque, size_t slot)
 static int open_private_catalog(void *opaque, const MMVmmPackageCatalog **snapshot)
 {
     PrivateContent *content = opaque;
-    if (content->catalog && !content->catalog->open(content->catalog->context, &content->installed))
+    content->result->catalog = mm_vxp_catalog_lookup(content->catalog ? content->catalog->lookup : NULL,
+                                                     &content->installed);
+    if (content->result->catalog == MM_VXP_CATALOG_PATH_MEMORY)
+        content->memory = 1;
+    if (content->result->catalog != MM_VXP_CATALOG_PATH_READY && content->result->catalog != MM_VXP_CATALOG_PATH_ABSENT)
         return 0;
     *snapshot = mm_vxp_installed_catalog_entries(content->installed);
     return 1;
@@ -459,7 +463,7 @@ static int private_mount_size(void *opaque, const char *location, MMVfsPosition 
     if (mm_vxp_mount_file_size(location, size))
         return 1;
     if (content->catalog && content->catalog->file_error)
-        content->catalog->file_error(content->catalog->context, location);
+        content->catalog->file_error(content->catalog->install->context, location);
     return 0;
 }
 
@@ -477,6 +481,7 @@ MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *
     result->opened = MM_VMM_OK;
     result->staged = MM_VXP_OK;
     memset(&result->package, 0, sizeof(result->package));
+    result->catalog = MM_VXP_CATALOG_PATH_READY;
     result->mount = MM_VFS_OK;
     content.selection = mm_movie_package_selection_create(close_private_package);
     if (!content.selection)
@@ -500,4 +505,17 @@ MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *
     if (status != MM_VMM_DEPENDENCIES_OK)
         release_paths(work, before, 1);
     return content.memory ? MM_VMM_DEPENDENCIES_MEMORY : status;
+}
+
+MMVmmResult mm_vmm_admit_private_packages(void *context, const MMVmmDependencyList *dependencies, MMVmmWork *work)
+{
+    const MMVmmPrivateAdmission *admission = context;
+    MMVmmPrivateResult result;
+    const MMVmmDependencyResult status = mm_vmm_mount_private_dependencies(work, admission->files, dependencies,
+                                                                           admission->catalog, &result);
+    if (status == MM_VMM_DEPENDENCIES_OK)
+        return MM_VMM_OK;
+    if (admission->failed)
+        admission->failed(admission->context, dependencies, status, &result);
+    return status == MM_VMM_DEPENDENCIES_MEMORY ? MM_VMM_NO_MEMORY : MM_VMM_READ_FAILED;
 }

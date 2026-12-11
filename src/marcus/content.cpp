@@ -56,10 +56,6 @@ struct MarcusContent::Impl
         marcus_movie_open_input_close(&input);
         mm_vxp_lazy_catalog_close(&packages);
     }
-    MMVxpInstalledCatalog *Catalog()
-    {
-        return StudioV3dmm::FindInstalledCatalog(packages, catalogDirectory.c_str());
-    }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
     : MarcusContent(MarcusFileFromPath(fs::u8path(input)).get(), baseDirectory)
@@ -86,25 +82,10 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
         if (mountError.source) throw std::runtime_error(std::string(mm_vfs_error(mountError.vfs_status)) + " in " + mountError.source);
         throw std::runtime_error("Cannot mount stock movie content.");
     }
-    struct InputHost
-    {
-        Impl &content;
-        C::Vfs &files;
-        std::exception_ptr error;
-    } host{*impl, files, {}};
-    const MarcusMovieInputServices services{&host,
-        [](void *p, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> MMVmmResult {
-            auto &state = *static_cast<InputHost *>(p);
-            try
-            {
-                StudioV3dmm::MountPrivateMoviePackages(state.files, *dependencies, *work,
-                    [&] { return state.content.Catalog(); });
-                return MM_VMM_OK;
-            }
-            catch (...) { state.error = std::current_exception(); return MM_VMM_READ_FAILED; }
-        }};
+    StudioV3dmm::PrivateMovieAdmission admission(files, &impl->packages, impl->catalogDirectory.c_str());
+    const MarcusMovieInputServices services{admission.Handle(), mm_vmm_admit_private_packages};
     const auto result = marcus_movie_open_input(&impl->input, input, &services);
-    if (host.error) std::rethrow_exception(host.error);
+    admission.Check();
     if (result == MM_VMM_NO_MEMORY) throw std::bad_alloc();
     if (result != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(result));
 }
