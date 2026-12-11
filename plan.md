@@ -6482,12 +6482,16 @@ returns the paths and native error on failure.
 
 C89 now measures and reads the Nickelodeon fixup ZIP, owns each predictor
 and mutable residual, and hashes the reopened saved images before publishing
-the archives. The host still supplies the source disc views, converter
-operations and diagnostic formatting.
+the archives. The host supplies converter operations and formats diagnostics.
 
-Next, give the stock ISO importer ownership of the disc member buffers
-through the native ISO reader. Preserve each pack's member order and the
-retail and base-disc read diagnostics.
+The native ISO reader now fills C89-owned disc member buffers directly for
+both stock importers. Doraemon reads the complete archive set before writing.
+Nickelodeon reads the expansion and base discs before opening the fixup ZIP.
+On error C89 releases partial buffers and reports the disc and member.
+
+Next, move the Nickelodeon converter's archive path handling into C89 so
+stock imports can call the native reconstructor directly. Preserve the
+legacy path encoding, archive profile and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

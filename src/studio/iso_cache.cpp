@@ -220,15 +220,20 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
     std::size_t failed;
     int sizeError;
     const auto status = mm_native_iso_read_members_utf8(image.u8string().c_str(), &requests, &failed, &sizeError);
-    if (sizeError)
-        throw MM::FileMetadataError(image, true, sizeError);
     if (host.error)
         std::rethrow_exception(host.error);
-    if (status == MM_ISO_REQUEST_FILE)
-        Fail("Missing or invalid ISO file: " + names[failed]);
     if (status != MM_ISO_OK)
-        FailDecode(status);
+        FailRead(status, image, sizeError, status == MM_ISO_REQUEST_FILE ? names[failed].c_str() : nullptr);
     return result;
+}
+
+[[noreturn]] void FailRead(MMIsoResult result, const fs::path &image, int sizeError, const char *failedMember)
+{
+    if (sizeError)
+        throw MM::FileMetadataError(image, true, sizeError);
+    if (result == MM_ISO_REQUEST_FILE)
+        Fail(std::string("Missing or invalid ISO file: ") + failedMember);
+    FailDecode(result);
 }
 Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,
               ProductNames names)

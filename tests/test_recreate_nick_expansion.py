@@ -397,6 +397,45 @@ class ReconstructionTests(unittest.TestCase):
         self.fixups.write_bytes(data)
         self.studio_rejects("Damaged image fixup member")
 
+    def test_studio_reads_expansion_and_base_discs_before_fixups(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Studio pack importer unavailable")
+        make_iso(self.iso, {name: data for name, data in self.sources.items() if name != "NICK3D.CHK"})
+        make_iso(self.base_iso, {}, "3DMOVIE")
+        self.studio_rejects("Missing or invalid ISO file: NICK3D.CHK")
+        make_iso(self.iso, self.sources)
+        self.studio_rejects("Missing or invalid ISO file: 3DMOVIE.CHK")
+        make_iso(self.base_iso, {"3DMOVIE.CHK": (self.root / "base.chk").read_bytes()}, "3DMOVIE")
+        self.fixups.write_bytes(b"not a ZIP")
+        self.studio_rejects("Cannot read image fixups ZIP")
+
+    def test_studio_doraemon_import_uses_catalogue_order(self):
+        if not STUDIO_PACKS:
+            self.skipTest("Studio pack importer unavailable")
+        names = ["DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN",
+                 "DORAPROP.3TH", "DORASNDS.3CN", "DORASNDS.3TH", "DORATMPL.3CN"]
+        dora = self.root / "dora.iso"
+        scratch = self.root / "dora-studio"
+
+        def stage(sources):
+            make_iso(dora, sources, "CONTENTS")
+            return subprocess.run([str(STUDIO_PACKS), "--dora", str(dora), str(scratch)],
+                                  capture_output=True, text=True)
+
+        archives = sorted(self.reference.glob("NICK*"))
+        self.assertGreaterEqual(len(archives), len(names))
+        sources = {name: archive.read_bytes() for name, archive in zip(reversed(names), archives)}
+        trial = stage(sources)
+        self.assertEqual(trial.returncode, 0, trial.stdout + trial.stderr)
+        self.assertIn("all eight imported archives match", trial.stdout)
+        del sources[names[7]]
+        del sources[names[3]]
+        trial = stage(sources)
+        self.assertNotEqual(trial.returncode, 0)
+        self.assertIn("Missing or invalid ISO file: DORAPROP.3CN", trial.stderr)
+        self.assertFalse(list(scratch.glob("run-*/store/.imports/*")))
+        self.assertFalse(list(scratch.glob("run-*/store/.pending/*")))
+
     def test_existing_files_are_preserved(self):
         self.build()
         original = self.fixups.read_bytes()

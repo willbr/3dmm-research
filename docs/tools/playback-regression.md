@@ -50420,3 +50420,28 @@ previous VMM seek pixels. Studio matched four retail sound requests.
 Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-nick-image-io`.
+
+### Own stock ISO disc member buffers in C89 (11 December 2026)
+
+The retail Nickelodeon direct import matched all 11,082 decoded reference
+chunks and metadata. Each of its ten archive SHA-256 hashes matched
+`f241ff1f`. Six Windows comparisons matched the previous messages for
+short or missing discs and a missing fixup ZIP. The synthetic Studio tests
+checked that the first missing Doraemon member follows catalogue order and
+that Nickelodeon reports the expansion member before the base member or
+fixup ZIP. The same cases passed on the previous Studio importer.
+
+The C-only Linux x64 QEMU probe read both packs from synthetic ISO files.
+It checked Doraemon's eight output files, an empty read-only output stage,
+and an empty stage after a late missing member. Nickelodeon checked the
+disc and member reported for each failure, verified all twelve staged
+source inputs against independent fixture bytes, and published all ten
+archives. Strict C89 compilation covered Windows x86, Linux x64 and arm64
+macOS. The Studio import and ISO diagnostic adapters compiled for arm64 macOS.
+
+All 22 selected x64 and 15 x86 CTests passed. Studio matched all eight
+retail Doraemon archives byte for byte. Studio and Marcus matched 32
+retained retail frame positions and their previous VMM seek pixels.
+Studio matched four retail sound requests. Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-stock-disc-buffers`.

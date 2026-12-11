@@ -20,5 +20,6 @@ struct CacheParent
 
 [[noreturn]] void FailPrepare(MMNativeIsoCachePrepareResult, const MMNativeIsoCachePrepareFailure &,
                               const std::filesystem::path &image, const std::exception_ptr &parentError);
+[[noreturn]] void FailRead(MMIsoResult, const std::filesystem::path &image, int sizeError, const char *failedMember);
 }
 #endif

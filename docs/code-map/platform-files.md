@@ -122,6 +122,9 @@ The fixup ZIP and predictor reader measures the path before allocating
 the bounded input and performs an exact buffered read. The saved-image
 verifier hashes each reopened stream and distinguishes open errors from
 incomplete reads. The host formats the original file diagnostics.
+The stock ISO importer allocates and releases its own disc buffers through
+the native member reader. Error details identify the source disc, the
+selected member if it was missing, and any native size-query error.
 
 Recursive stage cleanup checks the recorded parent and admits only a
 real directory at the reserved leaf. POSIX opens each parent component

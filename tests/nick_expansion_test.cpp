@@ -1,7 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
 #include "mm/nick_sources.h"
-#include "mm/native_path.h"
 #include "mm/native_stage.h"
 #include "mm/sha256.h"
 #include "mm/stock_iso.h"
@@ -172,119 +171,33 @@ const char *expNames[] = {"NICKACTOR.3TH", "NICKBKGDS.3CN", "NICKBKGDS.3TH", "NI
                           "NICKPROP.3TH",  "NICKSNDS.3CN",  "NICKSOUND.3TH", "NICKTDFS.3CN", "NICKTMPLS.3CN"};
 void CheckStockIsoImport(const fs::path &root)
 {
-    static const char *const doraemon[] = {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN",
-        "DORAPROP.3TH", "DORASNDS.3CN", "DORASNDS.3TH", "DORATMPL.3CN"};
     const auto stage = root / "stock-stage";
     Check(fs::create_directory(stage));
     const auto output = stage.u8string();
-    struct Trace
-    {
-        bool doraemon = false;
-        unsigned calls = 0, fail = 0;
-        unsigned char bytes[MM_NICK_INPUT_COUNT] = {};
-        const fs::path *blocked = nullptr;
-    } trace;
-    const auto read = [](void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views) -> int {
-        auto &trace = *static_cast<Trace *>(context);
-        const auto call = ++trace.calls;
-        if (trace.doraemon)
-        {
-            Check(call == 1 && disc == MM_STOCK_ISO_EXPANSION_DISC && views);
-            Check(!std::strcmp(batch->directory, "CONTENTS") && batch->count == sizeof(doraemon) / sizeof(doraemon[0]));
-            for (std::size_t i = 0; i < batch->count; ++i)
-            {
-                Check(!std::strcmp(batch->names[i], doraemon[i]));
-                trace.bytes[i] = static_cast<unsigned char>(i + 1);
-                views[i] = {trace.bytes + i, 1};
-            }
-            if (trace.blocked)
-                Check(fs::create_directory(*trace.blocked));
-        }
-        else if (call == 1)
-        {
-            Check(disc == MM_STOCK_ISO_EXPANSION_DISC && views);
-            Check(!std::strcmp(batch->directory, "NICK3D") && batch->count == MM_NICK_BASE_INPUT);
-            for (std::size_t i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
-                Check(!std::strcmp(batch->names[i], discNames[i]));
-            Check(!std::strcmp(batch->names[MM_NICK_PALETTE_INPUT], "NICK3D.CHK"));
-            for (std::size_t i = 0; i < batch->count; ++i)
-                views[i] = {trace.bytes + i, 1};
-        }
-        else
-        {
-            Check(call == 2 && disc == MM_STOCK_ISO_BASE_DISC && views);
-            Check(!std::strcmp(batch->directory, "3DMOVIE") && batch->count == 1);
-            Check(!std::strcmp(batch->names[0], "3DMOVIE.CHK"));
-            *views = {trace.bytes + MM_NICK_BASE_INPUT, 1};
-        }
-        return call == trace.fail ? -1 : 1;
-    };
+    const auto missing = (root / "missing.iso").u8string();
     const auto convert = [](void *, const char *, const char *, const char *) -> int { Check(false); return 0; };
-    const MMStockIsoImportServices host{&trace, read, {nullptr, convert, nullptr, nullptr, nullptr}};
-    const auto fixupPath = root / fs::u8path(u8"fixups-\u00e9.zip");
-    const auto fixups = fixupPath.u8string();
+    const MMNickImportServices host{nullptr, convert, nullptr, nullptr, nullptr};
     MMStockIsoImportError error{};
-    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, 1, fixups.c_str(), output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, missing.c_str(), nullptr, nullptr, output.c_str(), &host, &error) ==
           MM_STOCK_ISO_LOOSE_ONLY);
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 0, fixups.c_str(), output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "", "fixups.zip", output.c_str(), &host, &error) ==
           MM_STOCK_ISO_NEEDS_SUPPORT);
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, "", output.c_str(), &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
-    Check(trace.calls == 0);
-
-    for (unsigned failed : {1U, 2U})
-    {
-        trace = {false, 0, failed, {}};
-        Check(mm_stock_import_iso(MM_STOCK_NICK, 1, fixups.c_str(), output.c_str(), &host, &error) == MM_STOCK_ISO_IO);
-        Check(trace.calls == failed);
-    }
-    trace = {};
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, fixups.c_str(), output.c_str(), &host, &error) ==
-          MM_STOCK_ISO_FIXUP_READ_ERROR);
-    Check(trace.calls == 2 && error.fixup_input == MM_NICK_READ_SIZE_ERROR && error.native_error && fs::is_empty(stage));
-    trace = {};
-    std::ofstream(fixupPath, std::ios::binary) << "invalid zip";
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, fixups.c_str(), output.c_str(), &host, &error) == MM_STOCK_ISO_ZIP_ERROR);
-    Check(trace.calls == 2 && error.zip == MM_NICK_ZIP_INVALID && fs::is_empty(stage));
-    Check(fs::remove(fixupPath));
-
-    trace = {true};
+    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "base.iso", "", output.c_str(), &host, &error) ==
+          MM_STOCK_ISO_NEEDS_SUPPORT);
     const auto emptyFile = stage / "empty.file";
     std::ofstream(emptyFile).close();
-    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, 0, 0, output.c_str(), &host, &error) == MM_STOCK_ISO_STAGE_OCCUPIED);
-    Check(trace.calls == 0 && fs::remove(emptyFile));
-
-    trace = {true, 0, 1, {}};
-    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, 0, 0, output.c_str(), &host, &error) == MM_STOCK_ISO_IO);
-    Check(trace.calls == 1 && fs::is_empty(stage));
-
-    const auto blocked = stage / doraemon[3];
-    trace = {true, 0, 0, {}, &blocked};
-    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, 0, 0, output.c_str(), &host, &error) == MM_STOCK_ISO_WRITE_ERROR);
-    Check(trace.calls == 1 && fs::is_directory(blocked) && !fs::exists(stage / doraemon[4]));
-    Check(fs::remove(blocked));
-    for (std::size_t i = 0; i < 3; ++i)
-        Check(fs::remove(stage / doraemon[i]));
-
-    trace = {true};
-    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, 0, 0, output.c_str(), &host, &error) == MM_STOCK_ISO_OK);
-    Check(trace.calls == 1);
-    for (std::size_t i = 0; i < sizeof(doraemon) / sizeof(doraemon[0]); ++i)
-    {
-        std::ifstream input(stage / doraemon[i], std::ios::binary);
-        Check(input.get() == int(i + 1) && input.get() == EOF);
-    }
-    const auto published = root / "stock-published";
-    Check(fs::create_directory(published));
-    const auto first = (stage / doraemon[0]).u8string();
-    const auto destination = (published / doraemon[0]).u8string();
-    std::ofstream(published / doraemon[0]).put('X');
-    Check(mm_native_file_rename_utf8(first.c_str(), destination.c_str()) == 0);
-    Check(!fs::exists(stage / doraemon[0]) && std::ifstream(published / doraemon[0], std::ios::binary).get() == 1);
-    Check(mm_native_file_rename_utf8(first.c_str(), destination.c_str()) > 0);
-    Check(fs::remove(published / doraemon[0]) && fs::remove(published));
-    for (std::size_t i = 1; i < sizeof(doraemon) / sizeof(doraemon[0]); ++i)
-        Check(fs::remove(stage / doraemon[i]));
-    Check(fs::remove(stage));
+    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, missing.c_str(), nullptr, nullptr, output.c_str(), &host, &error) ==
+          MM_STOCK_ISO_STAGE_OCCUPIED);
+    Check(fs::remove(emptyFile));
+    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "base.iso", "fixups.zip", output.c_str(), &host, &error) ==
+          MM_STOCK_ISO_DISC_ERROR);
+    Check(error.disc == MM_STOCK_ISO_EXPANSION_DISC && error.native_error && !error.disc_member);
+    const auto shortPath = root / "short.iso";
+    std::ofstream(shortPath, std::ios::binary).put('X');
+    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, shortPath.u8string().c_str(), nullptr, nullptr, output.c_str(),
+                              &host, &error) == MM_STOCK_ISO_DISC_ERROR);
+    Check(error.disc == MM_STOCK_ISO_EXPANSION_DISC && error.disc_status == MM_ISO_SHORT_IMAGE && !error.native_error);
+    Check(fs::is_empty(stage) && fs::remove(stage) && fs::remove(shortPath));
 }
 void CheckStockWorkspace(const fs::path &root)
 {

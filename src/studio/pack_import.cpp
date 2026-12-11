@@ -1,6 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_packs.h"
-#include "iso_cache.h"
+#include "iso_cache_host.hpp"
 #include "mm/file_identity.hpp"
 #include "mm/nick_expansion.h"
 #include "mm/stock_iso.h"
@@ -13,7 +13,6 @@ namespace StudioPacks
 namespace
 {
 namespace fs = std::filesystem;
-using Bytes = std::vector<unsigned char>;
 void CheckInput(MMNickReadResult result, const char *path, int nativeError)
 {
     switch (result)
@@ -98,8 +97,6 @@ void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
 
 struct IsoImport
 {
-    const fs::path &image, &baseImage;
-    std::map<std::string, Bytes> expansion, base;
     std::exception_ptr failure;
 
     template <class Callback> static int WithHost(void *context, Callback callback)
@@ -114,22 +111,6 @@ struct IsoImport
             host.failure = std::current_exception();
             return -1;
         }
-    }
-
-    static int ReadDisc(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views)
-    {
-        return WithHost(context, [&](IsoImport &host) {
-            const auto &image = disc == MM_STOCK_ISO_BASE_DISC ? host.baseImage : host.image;
-            auto &files = disc == MM_STOCK_ISO_BASE_DISC ? host.base : host.expansion;
-            files = StudioISO::ReadFiles(image, batch->directory,
-                                         std::vector<std::string>(batch->names, batch->names + batch->count));
-            for (std::size_t index = 0; index < batch->count; ++index)
-            {
-                const auto &file = files.at(batch->names[index]);
-                views[index] = {file.data(), file.size()};
-            }
-            return true;
-        });
     }
 
     static int Convert(void *context, const char *source, const char *base, const char *baseline)
@@ -270,13 +251,13 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
-    IsoImport files{iso, baseISO, {}, {}, {}};
-    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc,
-        {&files, IsoImport::Convert, IsoImport::StreamState, IsoImport::ExportImages, IsoImport::ReplaceImages}};
+    IsoImport files{};
+    const MMNickImportServices host{&files, IsoImport::Convert, IsoImport::StreamState, IsoImport::ExportImages,
+                                    IsoImport::ReplaceImages};
     const auto fixupPath = fixups.u8string();
     MMStockIsoImportError error{};
-    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), fixupPath.c_str(),
-                                output.u8string().c_str(), &host, &error))
+    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), iso.u8string().c_str(), baseISO.u8string().c_str(),
+                                fixupPath.c_str(), output.u8string().c_str(), &host, &error))
     {
     case MM_STOCK_ISO_OK:
         return;
@@ -284,8 +265,9 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
         throw std::runtime_error("Install Frankie's Expansion from its extracted content folder");
     case MM_STOCK_ISO_NEEDS_SUPPORT:
         throw std::runtime_error("Nickelodeon ISO installation needs the base-game ISO and image fixups");
-    case MM_STOCK_ISO_IO:
-        std::rethrow_exception(files.failure);
+    case MM_STOCK_ISO_DISC_ERROR:
+        StudioISO::FailRead(error.disc_status, error.disc == MM_STOCK_ISO_BASE_DISC ? baseISO : iso,
+                            error.native_error, error.disc_member);
     case MM_STOCK_ISO_ZIP_ERROR:
         CheckZip(error.zip);
         return;
