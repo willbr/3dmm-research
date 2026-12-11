@@ -3,7 +3,9 @@
 #define STUDIO_PACKS_H
 #include <array>
 #include <filesystem>
+#include <memory>
 #include <string>
+struct MMManagedStage;
 namespace StudioPacks
 {
 enum class Id
@@ -26,11 +28,20 @@ struct Info
     bool installed = false, valid = false;
     std::string path, error;
 };
-struct Staged
+class Staged
 {
-    Id id = Id::Nickelodeon;
-    std::string generation;
-    std::filesystem::path path;
+    struct Deleter
+    {
+        void operator()(MMManagedStage *) const noexcept;
+    };
+    std::unique_ptr<MMManagedStage, Deleter> stage;
+    friend class Store;
+
+  public:
+    Staged() = default;
+    // Borrow the generation until the stage is discarded or released.
+    const char *Generation() const noexcept;
+    std::filesystem::path PendingPath() const;
 };
 class Store
 {

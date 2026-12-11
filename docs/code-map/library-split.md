@@ -564,14 +564,16 @@ manifests. It requires the canonical filenames, keeps records in authored
 order, and reads full unsigned 64-bit sizes. It loads pending and installed
 manifests through native text streams. It inspects installed archive sizes
 and digests, verifies pending digests before publication, and retires owned
-files through the native nonrecursive removal service. Studio compares the
-pending path with its staged handle and formats native diagnostics.
+files through the native nonrecursive removal service. Its stage operations
+use the bound store, pack and generation from the opaque C record. Studio
+formats native diagnostics and releases that record after committing settings.
 `managed_stage.c` enumerates the UTF-8 source directory and rejects
 case-folded ambiguities before reserving a pending generation. It copies
 stock archives to canonical names, validates the compact archive graph and
 payloads, hashes the staged files, and writes the existing ownership JSON
-through checked native output. Studio supplies generation entropy, path
-conversion and diagnostics.
+through checked native output. The resulting C record owns its root and
+pending path. Studio supplies entropy and diagnostics and reads the stage
+path for display when needed.
 `managed_preferences.c` owns the stock setting keys and source defaults,
 generation identifiers, and compact settings JSON. The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric
@@ -583,7 +585,7 @@ INI and inspection services.
 The managed edit session holds the draft and saved preference rows,
 removal undo flags, and pending or published stages in the same C89
 module. Studio's Options page updates the draft through the edit API and
-keeps each stage's native path in its file binding.
+holds each opaque stage through a move-only binding.
 `stock_content.c` resolves Studio's source access from the inspected pack
 states. It applies disabled and pending removal flags, gives the managed
 generation precedence, and leaves enabled external packs on the legacy

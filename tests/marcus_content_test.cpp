@@ -295,7 +295,7 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
             fs::copy_file(root / "first.3cn", packFiles / nick.archives[i]);
         StudioPacks::Store store(root / "packs");
         auto stage = store.StageFolder(StudioPacks::Id::Nickelodeon, packFiles);
-        const auto generation = stage.generation;
+        const std::string generation = stage.Generation();
         store.Publish(stage);
         const auto installed = store.Inspect(StudioPacks::Id::Nickelodeon, {generation});
         Check(installed.valid);

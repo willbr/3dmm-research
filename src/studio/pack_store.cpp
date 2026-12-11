@@ -15,15 +15,11 @@ namespace StudioPacks
 namespace
 {
 namespace fs = std::filesystem;
-std::string NewGeneration()
+void GenerationWords(MMU32 *words)
 {
     std::random_device random;
-    MMU32 words[4];
-    for (auto &word : words)
-        word = static_cast<MMU32>(random());
-    char text[MM_MANAGED_GENERATION_BYTES];
-    mm_managed_generation_format(words, text);
-    return text;
+    for (std::size_t i = 0; i < 4; ++i)
+        words[i] = static_cast<MMU32>(random());
 }
 const MMStockExpansionDefinition &Def(Id id)
 {
@@ -35,26 +31,25 @@ const MMStockExpansionDefinition &Def(Id id)
 }
 struct ManagedFiles
 {
-    const fs::path &directory;
     std::exception_ptr failure;
 
-    template <class Operation> int Attempt(Operation operation, int onError = 0)
+    template <class Operation> int Attempt(Operation operation)
     {
         try
         {
-            return operation(directory);
+            return operation();
         }
         catch (...)
         {
             failure = std::current_exception();
-            return onError;
+            return 0;
         }
     }
 
     void DirectoryError(MMManagedDirectoryOperation operation, const char *path, const char *other,
                         int error, const char *collision)
     {
-        Attempt([&](const fs::path &) -> int {
+        Attempt([&]() -> int {
 #if defined(__GLIBCXX__) && !defined(_WIN32)
             constexpr auto createParents = "cannot create directories", create = "cannot create directory",
                            remove = "cannot remove", rename = "cannot rename", size = "cannot get file size",
@@ -128,15 +123,6 @@ struct ManagedFiles
                                                            "Pack staging directory already exists");
     }
 
-    static int MatchPending(void *context, const char *directory)
-    {
-        return static_cast<ManagedFiles *>(context)->Attempt([&](const fs::path &path) {
-            if (path != fs::u8path(directory))
-                throw std::runtime_error("Invalid staged pack path");
-            return 1;
-        });
-    }
-
     void Check(MMManagedResult result, const char *detail = nullptr, const char *changedMessage = nullptr) const
     {
         switch (result)
@@ -166,37 +152,17 @@ struct ManagedFiles
             throw std::runtime_error("Ambiguous source filenames");
         case MM_MANAGED_INVALID_SOURCE:
             throw std::runtime_error(std::string("Missing or invalid expansion file: ") + detail);
+        case MM_MANAGED_WRONG_STORE:
+            throw std::runtime_error("The staged pack belongs to another store");
         case MM_MANAGED_HOST_ERROR:
             std::rethrow_exception(failure);
         }
     }
-};
-struct FolderStaging
-{
-    Staged &stage;
-    ManagedFiles files;
 
-    static const char *Generate(void *context)
+    static int Generate(void *context, MMU32 words[4])
     {
-        auto &binding = *static_cast<FolderStaging *>(context);
-        const int ready = binding.files.Attempt([&](const fs::path &) {
-            binding.stage.generation = NewGeneration();
-            return 1;
-        });
-        return ready ? binding.stage.generation.c_str() : nullptr;
-    }
-
-    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
-                               const char *other, int error)
-    {
-        ManagedFiles::OperationError(&static_cast<FolderStaging *>(context)->files, operation, path, other, error);
-    }
-
-    static int StagePath(void *context, const char *directory)
-    {
-        auto &binding = *static_cast<FolderStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &) {
-            binding.stage.path = fs::u8path(directory);
+        return static_cast<ManagedFiles *>(context)->Attempt([&] {
+            GenerationWords(words);
             return 1;
         });
     }
@@ -204,22 +170,21 @@ struct FolderStaging
     static void ImportDirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
                                      const char *other, int error)
     {
-        static_cast<FolderStaging *>(context)->files.DirectoryError(operation, path, other, error,
-                                                                   "ISO staging directory already exists");
+        static_cast<ManagedFiles *>(context)->DirectoryError(operation, path, other, error,
+                                                            "ISO staging directory already exists");
     }
 
     static void ImportError(void *context, const MMStockIsoSource *source, const char *output,
                             MMStockIsoResult result, const MMStockIsoImportError *error)
     {
-        auto &binding = *static_cast<FolderStaging *>(context);
-        binding.files.Attempt([&](const fs::path &) -> int {
+        static_cast<ManagedFiles *>(context)->Attempt([&]() -> int {
             MM::ThrowStockIsoError(*source, output, result, *error);
         });
     }
 
-    MMManagedStageServices Services()
+    MMManagedStageServices StageServices()
     {
-        return {this, Generate, DirectoryError, StagePath};
+        return {this, Generate, OperationError, nullptr};
     }
 };
 
@@ -319,7 +284,7 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
     {
         char *path = nullptr;
         const char *detail = nullptr;
-        ManagedFiles files{root, {}};
+        ManagedFiles files;
         const auto result = mm_managed_inspect(root.u8string().c_str(), &Def(id), preference.generation.data(),
                                                preference.generation.size(), hashes, &path, &detail,
                                                ManagedFiles::OperationError, &files);
@@ -335,15 +300,30 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
     }
     return info;
 }
+void Staged::Deleter::operator()(MMManagedStage *stage) const noexcept
+{
+    mm_managed_stage_destroy(stage);
+}
+const char *Staged::Generation() const noexcept
+{
+    return mm_managed_stage_generation(stage.get());
+}
+fs::path Staged::PendingPath() const
+{
+    const char *path = mm_managed_stage_pending_path(stage.get());
+    return path ? fs::u8path(path) : fs::path{};
+}
 Staged Store::StageFolder(Id id, const fs::path &source)
 {
-    Staged stage{id, {}, {}};
-    FolderStaging binding{stage, {stage.path, {}}};
-    const auto services = binding.Services();
+    ManagedFiles files;
+    const auto services = files.StageServices();
     const char *detail = nullptr;
+    MMManagedStage *native;
     const auto result = mm_managed_stage(root.u8string().c_str(), source.u8string().c_str(), &Def(id),
-                                         &services, &detail);
-    binding.files.Check(result, detail);
+                                         &services, &native, &detail);
+    Staged stage;
+    stage.stage.reset(native);
+    files.Check(result, detail);
     return stage;
 }
 Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups)
@@ -351,14 +331,20 @@ Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, cons
     Def(id);
     const auto image = iso.u8string(), base = baseISO.u8string(), corrections = fixups.u8string();
     const MMStockIsoSource source{static_cast<MMStockExpansion>(id), image.c_str(), base.c_str(), corrections.c_str()};
-    const auto storeRoot = root.u8string(), generation = NewGeneration();
-    Staged stage{id, {}, {}};
-    FolderStaging binding{stage, {stage.path, {}}};
-    const MMManagedIsoStageServices services{binding.Services(), FolderStaging::ImportDirectoryError,
-                                             FolderStaging::ImportError};
+    const auto storeRoot = root.u8string();
+    MMU32 words[4];
+    char generation[MM_MANAGED_GENERATION_BYTES];
+    GenerationWords(words);
+    mm_managed_generation_format(words, generation);
+    ManagedFiles files;
+    const MMManagedIsoStageServices services{files.StageServices(), ManagedFiles::ImportDirectoryError,
+                                             ManagedFiles::ImportError};
     const char *detail = nullptr;
-    const auto result = mm_managed_stage_iso(&source, storeRoot.c_str(), generation.c_str(), &services, &detail);
-    binding.files.Check(result, detail);
+    MMManagedStage *native;
+    const auto result = mm_managed_stage_iso(&source, storeRoot.c_str(), generation, &services, &native, &detail);
+    Staged stage;
+    stage.stage.reset(native);
+    files.Check(result, detail);
     return stage;
 }
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
@@ -377,40 +363,29 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
 }
 void Store::Publish(Staged &stage)
 {
-    if (stage.path.empty())
-        return;
-    ManagedFiles files{stage.path, {}};
-    const MMManagedPublishServices services{&files, ManagedFiles::OperationError, ManagedFiles::MatchPending};
+    ManagedFiles files;
     const char *detail = nullptr;
-    const auto result = mm_managed_publish(root.u8string().c_str(), &Def(stage.id), stage.generation.data(),
-                                          stage.generation.size(), &services, &detail);
+    const auto result = mm_managed_publish(root.u8string().c_str(), stage.stage.get(), &detail,
+                                          ManagedFiles::OperationError, &files);
     files.Check(result, detail, "Staged content changed before installation");
-    stage.path.clear();
 }
 void Store::Discard(Staged &stage)
 {
-    if (stage.generation.empty())
-        return;
-    const auto action = stage.path.empty() ? MM_MANAGED_DISCARD_INSTALLED : MM_MANAGED_DISCARD_PENDING;
-    ManagedFiles files{root, {}};
+    ManagedFiles files;
     const char *detail = nullptr;
-    std::size_t kept;
-    const auto result = mm_managed_retire(root.u8string().c_str(), &Def(stage.id), stage.generation.data(),
-                                         stage.generation.size(), action, &kept, &detail,
-                                         ManagedFiles::OperationError, &files);
+    const auto result = mm_managed_discard(root.u8string().c_str(), stage.stage.get(), &detail,
+                                          ManagedFiles::OperationError, &files);
     files.Check(result, detail);
-    stage.path.clear();
-    stage.generation.clear();
 }
 unsigned Store::Remove(Id id, const Preference &preference)
 {
     if (preference.generation.empty())
         return 0;
-    ManagedFiles files{root, {}};
+    ManagedFiles files;
     const char *detail = nullptr;
     std::size_t kept;
-    const auto result = mm_managed_retire(root.u8string().c_str(), &Def(id), preference.generation.data(),
-                                         preference.generation.size(), MM_MANAGED_REMOVE_INSTALLED, &kept, &detail,
+    const auto result = mm_managed_remove(root.u8string().c_str(), &Def(id), preference.generation.data(),
+                                         preference.generation.size(), &kept, &detail,
                                          ManagedFiles::OperationError, &files);
     files.Check(result, detail);
     return static_cast<unsigned>(kept);

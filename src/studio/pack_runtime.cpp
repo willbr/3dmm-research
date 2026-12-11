@@ -416,7 +416,7 @@ Info Edits::Inspect(std::size_t index) const
 {
     const auto pack = State::Pack(index);
     if (mm_managed_edits_has_stage(&state->edits, pack))
-        return {true, true, state->stages[pack].path.u8string(), {}};
+        return {true, true, state->stages[pack].PendingPath().u8string(), {}};
     auto info = ManagedStore().Inspect(Id(pack), State::PreferenceFrom(state->edits.values[pack]));
     return info.installed ? info : external[pack];
 }
@@ -442,7 +442,7 @@ void Edits::Install(std::size_t index, const fs::path &source, const fs::path &b
                 stage = fs::is_directory(host.source)
                             ? ManagedStore().StageFolder(Id(pack), host.source)
                             : ManagedStore().StageISO(Id(pack), host.source, host.baseISO, host.fixups);
-                std::copy_n(stage.generation.c_str(), stage.generation.size() + 1, generation);
+                std::copy_n(stage.Generation(), MM_MANAGED_GENERATION_BYTES, generation);
                 return 1;
             });
         },
@@ -475,9 +475,7 @@ void Edits::Commit()
             });
         },
         [](void *context, MMStockExpansion pack) {
-            auto &stage = static_cast<State *>(context)->stages[pack];
-            stage.path.clear();
-            stage.generation.clear();
+            static_cast<State *>(context)->stages[pack] = {};
         }};
     if (!mm_managed_edits_commit(&state->edits, &services))
         std::rethrow_exception(state->error);

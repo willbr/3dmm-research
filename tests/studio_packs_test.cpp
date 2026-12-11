@@ -232,35 +232,39 @@ void Lifecycle(const fs::path &root)
             fs::copy_file(root / "fixture.3cn", source / (i == 0 ? firstSourceName : def.archives[i]));
         Write(source / "installer.exe", "unrelated source sentinel");
         auto stage = store.StageFolder(id, source);
-        auto pending = stage.path;
+        auto pending = stage.PendingPath();
         Check(fs::exists(pending / "pack.json") && !fs::exists(pending / "installer.exe"));
         ManifestBytes(def, pending);
         store.Discard(stage);
         Check(!fs::exists(pending));
         stage = store.StageFolder(id, source);
-        pending = stage.path;
-        auto generation = stage.generation;
+        pending = stage.PendingPath();
+        const std::string generation = stage.Generation();
         if (id == Id::Nickelodeon)
         {
-            const auto correctPath = stage.path;
-            stage.path = root / "unowned";
-            Reject([&] { store.Publish(stage); });
-            stage.path = correctPath;
+            const auto correctPath = stage.PendingPath();
+            Store wrongStore(root / "unowned");
+            Reject([&] { wrongStore.Publish(stage); });
+            Reject([&] { wrongStore.Discard(stage); });
+            auto moved = std::move(stage);
+            store.Discard(stage);
+            stage = std::move(moved);
+            Check(stage.PendingPath() == correctPath && !fs::exists(wrongStore.Root()));
             const auto destinationParent = store.Root() / def.key;
             const auto stagedArchive = correctPath / firstName;
             const auto contents = Read(stagedArchive);
             Write(stagedArchive, std::string(contents.size(), 'x'));
             Reject([&] { store.Publish(stage); });
-            Check(stage.path == correctPath && !fs::exists(destinationParent));
+            Check(stage.PendingPath() == correctPath && !fs::exists(destinationParent));
             Write(stagedArchive, contents);
             const auto collision = destinationParent / generation;
             fs::create_directories(collision);
             Reject([&] { store.Publish(stage); });
-            Check(stage.path == correctPath && fs::exists(correctPath / "pack.json"));
+            Check(stage.PendingPath() == correctPath && fs::exists(correctPath / "pack.json"));
             Check(fs::is_empty(collision) && fs::remove(collision));
         }
         store.Publish(stage);
-        Check(stage.path.empty() && !fs::exists(pending));
+        Check(stage.PendingPath().empty() && !fs::exists(pending));
         Preference pref;
         pref.generation = generation;
         auto info = store.Inspect(id, pref, true);
@@ -282,16 +286,16 @@ void Lifecycle(const fs::path &root)
         Check(fs::exists(installed / "my-file.txt") && fs::exists(installed / firstName));
         Check(!fs::exists(installed / lastName) && fs::exists(source / "installer.exe"));
         Check(store.Remove(id, pref) == 1); // Retry after manifest removal preserves unknown data.
-        stage.generation.clear();
+        stage = {};
         auto rollback = store.StageFolder(id, source);
-        pref.generation = rollback.generation;
+        pref.generation = rollback.Generation();
         store.Publish(rollback);
         auto published = store.Inspect(id, pref).path;
         store.Discard(rollback);
         Check(!fs::exists(fs::u8path(published)));
 #ifdef _WIN32
         auto lockedStage = store.StageFolder(id, source);
-        pref.generation = lockedStage.generation;
+        pref.generation = lockedStage.Generation();
         store.Publish(lockedStage);
         auto lockedPath = fs::u8path(store.Inspect(id, pref).path);
         {
@@ -325,7 +329,7 @@ int main(int argc, char **argv)
             auto stage = store.StageISO(Id::Nickelodeon, argv[2], argv[3], argv[4]);
             MM::NickComparison result;
             std::string error;
-            Check(MM::CompareNickExpansion(stage.path.string(), argv[5], result, error));
+            Check(MM::CompareNickExpansion(stage.PendingPath().string(), argv[5], result, error));
             Check(!result.imageDifferences && !result.otherDifferences &&
                   (fixture ? result.chunks > 0 : result.chunks == 11082));
             if (fixture)
@@ -354,7 +358,7 @@ int main(int argc, char **argv)
             const std::vector<std::string> names(def.archives, def.archives + def.archive_count);
             auto originals = StudioISO::ReadFiles(argv[2], "CONTENTS", names);
             for (const auto &file : originals)
-                Check(HashFile(stage.path / file.first) == Hash(file.second.data(), file.second.size()));
+                Check(HashFile(stage.PendingPath() / file.first) == Hash(file.second.data(), file.second.size()));
             store.Discard(stage);
             std::puts("Doraemon: all eight imported archives match original disc bytes.");
         }

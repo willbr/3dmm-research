@@ -6,6 +6,7 @@
 #include "mm/native_path.h"
 #include "managed_files.h"
 #include "managed_path.h"
+#include "managed_stage.h"
 #include "package_json.h"
 #include "stock_files.h"
 #include <stdlib.h>
@@ -270,19 +271,39 @@ static MMManagedResult stage_archive(const char *directory, const char *name, St
     return result;
 }
 
-static MMManagedResult stage_folder(const char *root, const char *source, const MMStockExpansionDefinition *definition,
-                                     const MMManagedStageServices *services, const char **staged_generation,
-                                     const char **detail)
+void mm_managed_stage_destroy(MMManagedStage *stage)
+{
+    if (stage)
+    {
+        free(stage->root);
+        free(stage->pending);
+        free(stage);
+    }
+}
+
+const char *mm_managed_stage_generation(const MMManagedStage *stage)
+{
+    return stage ? stage->generation : "";
+}
+
+const char *mm_managed_stage_pending_path(const MMManagedStage *stage)
+{
+    return stage ? stage->pending : NULL;
+}
+
+MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *definition,
+                                 const MMManagedStageServices *services, MMManagedStage **output, const char **detail)
 {
     void *context = services->context;
     const size_t count = definition->archive_count;
     StagedFile *files = NULL;
     StageDirectory directory = {NULL, NULL};
-    const char *generation;
+    MMManagedStage *stage = NULL;
+    MMU32 words[4];
     size_t index, copied = 0;
     int manifest_created = 0;
     MMManagedResult result;
-    *staged_generation = NULL;
+    *output = NULL;
     *detail = NULL;
     if (count)
     {
@@ -295,16 +316,24 @@ static MMManagedResult stage_folder(const char *root, const char *source, const 
     result = find_sources(source, definition, services, files, detail);
     if (result != MM_MANAGED_OK)
         goto done;
-    generation = services->new_generation(context);
-    if (!generation)
+    if (!services->generation_words(context, words))
     {
         result = MM_MANAGED_HOST_ERROR;
         goto done;
     }
-    result = prepare_stage(root, ".pending", generation, context, services->directory_error, &directory);
+    result = MM_MANAGED_MEMORY;
+    stage = calloc(1, sizeof(*stage));
+    if (!stage)
+        goto done;
+    stage->root = mm_stock_path_utf8("", root);
+    if (!stage->root)
+        goto done;
+    stage->definition = definition;
+    mm_managed_generation_format(words, stage->generation);
+    result = prepare_stage(root, ".pending", stage->generation, context, services->directory_error, &directory);
     if (result != MM_MANAGED_OK)
         goto done;
-    if (!services->stage_path(context, directory.output))
+    if (services->stage_reserved && !services->stage_reserved(context, directory.output))
         result = MM_MANAGED_HOST_ERROR;
     for (index = 0; index < count && result == MM_MANAGED_OK; ++index)
     {
@@ -317,27 +346,26 @@ static MMManagedResult stage_folder(const char *root, const char *source, const 
     if (result != MM_MANAGED_OK)
     {
         for (index = 0; index < copied; ++index)
-            mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, definition->archives[index]);
+            mm_native_remove_stage_entry_utf8(directory.canonical_parent, stage->generation, definition->archives[index]);
         if (manifest_created)
-            mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, "pack.json");
-        mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, NULL);
+            mm_native_remove_stage_entry_utf8(directory.canonical_parent, stage->generation, "pack.json");
+        mm_native_remove_stage_entry_utf8(directory.canonical_parent, stage->generation, NULL);
     }
     else
-        *staged_generation = generation;
+    {
+        stage->pending = directory.output;
+        directory.output = NULL;
+        *output = stage;
+        stage = NULL;
+    }
 done:
+    mm_managed_stage_destroy(stage);
     free(directory.canonical_parent);
     free(directory.output);
     for (index = 0; index < count; ++index)
         free(files[index].source);
     free(files);
     return result;
-}
-
-MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *definition,
-                                 const MMManagedStageServices *services, const char **detail)
-{
-    const char *staged_generation;
-    return stage_folder(root, source, definition, services, &staged_generation, detail);
 }
 
 static MMManagedResult reserve_directory(const char *root, const char *parent, StageDirectory *stage,
@@ -440,13 +468,14 @@ static void ignore_rollback_error(void *context, MMManagedDirectoryOperation ope
 }
 
 MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char *root, const char *generation,
-                                     const MMManagedIsoStageServices *services, const char **detail)
+                                     const MMManagedIsoStageServices *services, MMManagedStage **output,
+                                     const char **detail)
 {
     const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(source->pack);
     void *context = services->pending.context;
     StageDirectory directory = {NULL, NULL};
-    const char *pending = NULL;
     MMManagedResult result;
+    *output = NULL;
     *detail = NULL;
     if (!definition)
         return MM_MANAGED_INVALID_SOURCE;
@@ -454,7 +483,7 @@ MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char 
     if (result == MM_MANAGED_OK)
     {
         if (mm_stock_import_iso_report(source, directory.output, services->import_error, context) == MM_STOCK_ISO_OK)
-            result = stage_folder(root, directory.output, definition, &services->pending, &pending, detail);
+            result = mm_managed_stage(root, directory.output, definition, &services->pending, output, detail);
         else
             result = MM_MANAGED_HOST_ERROR;
         if (result == MM_MANAGED_OK &&
@@ -463,12 +492,12 @@ MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char 
         if (result != MM_MANAGED_OK)
         {
             remove_iso_import(definition, &directory, generation, NULL, NULL);
-            if (pending)
+            if (*output)
             {
-                size_t kept;
                 const char *rollback_detail;
-                mm_managed_retire(root, definition, pending, strlen(pending), MM_MANAGED_DISCARD_PENDING, &kept,
-                                  &rollback_detail, ignore_rollback_error, NULL);
+                mm_managed_discard(root, *output, &rollback_detail, ignore_rollback_error, NULL);
+                mm_managed_stage_destroy(*output);
+                *output = NULL;
             }
         }
     }

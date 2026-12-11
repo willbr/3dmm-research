@@ -1,9 +1,11 @@
 /* Licensed under the MIT License. */
 #include "mm/managed_pack.h"
+#include "mm/native_files.h"
 #include "mm/native_path.h"
 #include "mm/native_stdio.h"
 #include "managed_files.h"
 #include "managed_path.h"
+#include "managed_stage.h"
 #include "package_json.h"
 #include "stock_files.h"
 #include <stdlib.h>
@@ -524,11 +526,11 @@ static MMManagedResult retire_directory(const ManagedDirectory *directory, const
     return result;
 }
 
-MMManagedResult mm_managed_retire(const char *root, const MMStockExpansionDefinition *definition,
-                                  const char *generation, size_t length, MMManagedRetirement action, size_t *kept,
-                                  const char **detail, MMManagedDirectoryError report, void *context)
+static MMManagedResult retire_generation(const char *root, const char *folder,
+                                         const MMStockExpansionDefinition *definition, const char *generation,
+                                         size_t length, int allow_retired, size_t *kept, const char **detail,
+                                         MMManagedDirectoryError report, void *context)
 {
-    const char *folder = action == MM_MANAGED_DISCARD_PENDING ? ".pending" : definition->key;
     char *checked;
     ManagedDirectory directory;
     MMManagedResult result = mm_managed_check_path(root, folder, generation, length, &checked, context, report);
@@ -539,14 +541,58 @@ MMManagedResult mm_managed_retire(const char *root, const MMStockExpansionDefini
         directory.path = checked;
         directory.report = report;
         directory.context = context;
-        result = retire_directory(&directory, definition, action == MM_MANAGED_REMOVE_INSTALLED, kept, detail);
+        result = retire_directory(&directory, definition, allow_retired, kept, detail);
     }
     free(checked);
     return result;
 }
 
+MMManagedResult mm_managed_remove(const char *root, const MMStockExpansionDefinition *definition,
+                                  const char *generation, size_t length, size_t *kept, const char **detail,
+                                  MMManagedDirectoryError report, void *context)
+{
+    return retire_generation(root, definition->key, definition, generation, length, 1, kept, detail, report, context);
+}
+
+static int same_store(const char *first, const char *second)
+{
+    while (*first && *second && (*first == *second || (mm_native_is_separator(*first) && mm_native_is_separator(*second))))
+    {
+        ++first;
+        ++second;
+    }
+    while (mm_native_is_separator(*first))
+        ++first;
+    while (mm_native_is_separator(*second))
+        ++second;
+    return !*first && !*second;
+}
+
+MMManagedResult mm_managed_discard(const char *root, MMManagedStage *stage, const char **detail,
+                                   MMManagedDirectoryError report, void *context)
+{
+    const char *folder;
+    size_t kept;
+    MMManagedResult result;
+    *detail = NULL;
+    if (!stage || !*stage->generation)
+        return MM_MANAGED_OK;
+    if (!same_store(root, stage->root))
+        return MM_MANAGED_WRONG_STORE;
+    folder = stage->pending ? ".pending" : stage->definition->key;
+    result = retire_generation(stage->root, folder, stage->definition, stage->generation, strlen(stage->generation),
+                               0, &kept, detail, report, context);
+    if (result == MM_MANAGED_OK)
+    {
+        free(stage->pending);
+        stage->pending = NULL;
+        stage->generation[0] = 0;
+    }
+    return result;
+}
+
 static MMManagedResult publish_directory(const char *parent, const char *pending, const char *destination,
-                                          const MMManagedPublishServices *services)
+                                          MMManagedDirectoryError report, void *context)
 {
     MMManagedDirectoryOperation operation;
     const char *path = destination, *other = NULL;
@@ -578,39 +624,45 @@ static MMManagedResult publish_directory(const char *parent, const char *pending
             }
         }
     }
-    services->directory_error(services->context, operation, path, other, error);
+    report(context, operation, path, other, error);
     return MM_MANAGED_HOST_ERROR;
 }
 
-MMManagedResult mm_managed_publish(const char *root, const MMStockExpansionDefinition *definition,
-                                   const char *generation, size_t length, const MMManagedPublishServices *services,
-                                   const char **detail)
+MMManagedResult mm_managed_publish(const char *root, MMManagedStage *stage, const char **detail,
+                                   MMManagedDirectoryError report, void *context)
 {
-    void *context = services->context;
     char *pending, *destination = NULL, *parent = NULL;
+    const char *pack, *generation;
+    size_t length;
     ManagedDirectory directory;
-    MMManagedResult result = mm_managed_check_path(root, ".pending", generation, length, &pending, context,
-                                                  services->directory_error);
+    MMManagedResult result;
     *detail = NULL;
+    if (!stage || !stage->pending)
+        return MM_MANAGED_OK;
+    if (!same_store(root, stage->root))
+        return MM_MANAGED_WRONG_STORE;
+    generation = stage->generation;
+    length = strlen(generation);
+    pack = stage->definition->key;
+    result = mm_managed_check_path(stage->root, ".pending", generation, length, &pending, context, report);
     if (result != MM_MANAGED_OK)
         goto done;
-    if (!services->match_pending(context, pending))
-    {
-        result = MM_MANAGED_HOST_ERROR;
-        goto done;
-    }
     directory.path = pending;
-    directory.report = services->directory_error;
+    directory.report = report;
     directory.context = context;
-    result = verify_directory(&directory, definition, CHECK_PENDING, detail);
+    result = verify_directory(&directory, stage->definition, CHECK_PENDING, detail);
     if (result != MM_MANAGED_OK)
         goto done;
-    result = mm_managed_check_path(root, definition->key, generation, length, &destination, context,
-                                   services->directory_error);
+    result = mm_managed_check_path(stage->root, pack, generation, length, &destination, context, report);
     if (result == MM_MANAGED_OK)
     {
-        parent = mm_stock_path_utf8(root, definition->key);
-        result = parent ? publish_directory(parent, pending, destination, services) : MM_MANAGED_MEMORY;
+        parent = mm_stock_path_utf8(stage->root, pack);
+        result = parent ? publish_directory(parent, pending, destination, report, context) : MM_MANAGED_MEMORY;
+    }
+    if (result == MM_MANAGED_OK)
+    {
+        free(stage->pending);
+        stage->pending = NULL;
     }
 done:
     free(pending);

@@ -157,17 +157,19 @@ static void write_pack_fixture(const char *path, const char *text)
 
 typedef struct FolderFixture
 {
-    const char *path, *generation;
+    const char *path;
     int reserve_calls, occupy;
     MMManagedDirectoryOperation expected_error;
     int errors;
 } FolderFixture;
 
-static const char *folder_generation(void *context)
+static int folder_generation(void *context, MMU32 words[4])
 {
+    static const MMU32 entropy[] = {0x01234567UL, 0x89abcdefUL, 0x01234567UL, 0x89abcdefUL};
     FolderFixture *fixture = context;
     ++fixture->reserve_calls;
-    return fixture->generation;
+    memcpy(words, entropy, sizeof(entropy));
+    return 1;
 }
 
 static int bind_folder(void *context, const char *directory)
@@ -202,6 +204,7 @@ static void test_folder_admission(void)
     int status, error;
     FolderFixture fixture = {0};
     MMManagedStageServices services = {NULL, folder_generation, folder_error, bind_folder};
+    MMManagedStage *staged;
     MMNativeStage *stage = mm_native_stage_open(".", "folder-stage-", "store", &status);
     FILE *sentinel;
     CHECK(stage && status == MM_NATIVE_STAGE_OK);
@@ -213,14 +216,13 @@ static void test_folder_admission(void)
     iso_fixture_path(pending, sizeof(pending), parent, generation);
     iso_fixture_path(output, sizeof(output), pending, names[0]);
     fixture.path = pending;
-    fixture.generation = generation;
     services.context = &fixture;
-    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_INVALID_SOURCE);
-    CHECK(detail == names[0] && !fixture.reserve_calls && !fixture.errors);
+    CHECK(mm_managed_stage(root, source, &definition, &services, &staged, &detail) == MM_MANAGED_INVALID_SOURCE);
+    CHECK(!staged && detail == names[0] && !fixture.reserve_calls && !fixture.errors);
 #ifndef _WIN32
     CHECK(symlink("absent.3cn", archive) == 0);
-    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_INVALID_SOURCE);
-    CHECK(detail == names[0] && !fixture.reserve_calls && !fixture.errors);
+    CHECK(mm_managed_stage(root, source, &definition, &services, &staged, &detail) == MM_MANAGED_INVALID_SOURCE);
+    CHECK(!staged && detail == names[0] && !fixture.reserve_calls && !fixture.errors);
     CHECK(mm_native_remove_entry_utf8(archive, &error) == 1);
     {
         char first[1024], second[1024];
@@ -232,8 +234,8 @@ static void test_folder_admission(void)
         if (duplicate)
         {
             CHECK(mm_native_file_close_checked(duplicate));
-            CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_AMBIGUOUS_SOURCE);
-            CHECK(!detail && !fixture.reserve_calls && !fixture.errors);
+            CHECK(mm_managed_stage(root, source, &definition, &services, &staged, &detail) == MM_MANAGED_AMBIGUOUS_SOURCE);
+            CHECK(!staged && !detail && !fixture.reserve_calls && !fixture.errors);
             CHECK(mm_native_remove_entry_utf8(second, &error) == 1);
         }
         CHECK(mm_native_remove_entry_utf8(first, &error) == 1);
@@ -242,12 +244,12 @@ static void test_folder_admission(void)
     CHECK(mm_native_path_exists_utf8(parent, &error) == 0);
     write_pack_fixture(archive, "not a content archive");
     fixture.expected_error = MM_MANAGED_FILE_ARCHIVE_INDEX;
-    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_HOST_ERROR);
-    CHECK(fixture.reserve_calls == 1 && fixture.errors == 1 && mm_native_path_exists_utf8(pending, &error) == 0);
+    CHECK(mm_managed_stage(root, source, &definition, &services, &staged, &detail) == MM_MANAGED_HOST_ERROR);
+    CHECK(!staged && fixture.reserve_calls == 1 && fixture.errors == 1 && mm_native_path_exists_utf8(pending, &error) == 0);
     fixture.occupy = 1;
     fixture.expected_error = MM_MANAGED_FILE_COPY;
-    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_HOST_ERROR);
-    CHECK(fixture.reserve_calls == 2 && fixture.errors == 2);
+    CHECK(mm_managed_stage(root, source, &definition, &services, &staged, &detail) == MM_MANAGED_HOST_ERROR);
+    CHECK(!staged && fixture.reserve_calls == 2 && fixture.errors == 2);
     sentinel = mm_native_stdio_open_input_utf8(output);
     CHECK(sentinel && fgetc(sentinel) == 'f' && fclose(sentinel) == 0);
     CHECK(mm_native_stage_remove_tree(stage));
@@ -292,15 +294,15 @@ static void test_pack_inspection_and_retirement(void)
 #ifndef _WIN32
     CHECK(mm_native_remove_entry_utf8(changed, &error) == 1 && symlink("keep.txt", changed) == 0);
 #endif
-    CHECK(mm_managed_retire(root, &definition, generation, sizeof(generation) - 1, MM_MANAGED_REMOVE_INSTALLED,
-                            &kept, &detail, pack_io_error, NULL) == MM_MANAGED_OK && kept == 1);
+    CHECK(mm_managed_remove(root, &definition, generation, sizeof(generation) - 1, &kept, &detail,
+                            pack_io_error, NULL) == MM_MANAGED_OK && kept == 1);
     CHECK(!mm_native_path_exists_utf8(owned, &error) && !mm_native_path_exists_utf8(manifest, &error));
     CHECK(mm_native_path_exists_utf8(changed, &error) == 1 && mm_native_path_exists_utf8(unknown, &error) == 1);
 #ifndef _WIN32
     CHECK(mm_native_path_is_symlink_utf8(changed));
 #endif
-    CHECK(mm_managed_retire(root, &definition, generation, sizeof(generation) - 1, MM_MANAGED_REMOVE_INSTALLED,
-                            &kept, &detail, pack_io_error, NULL) == MM_MANAGED_OK && kept == 1);
+    CHECK(mm_managed_remove(root, &definition, generation, sizeof(generation) - 1, &kept, &detail,
+                            pack_io_error, NULL) == MM_MANAGED_OK && kept == 1);
     CHECK(mm_native_stage_remove_tree(stage));
 }
 
@@ -378,10 +380,12 @@ static void iso_import_error(void *context, const MMStockIsoSource *source, cons
     CHECK(result == MM_STOCK_ISO_DISC_ERROR && error->disc == MM_STOCK_ISO_EXPANSION_DISC && error->native_error);
 }
 
-static const char *iso_pending_name(void *context)
+static int iso_pending_name(void *context, MMU32 words[4])
 {
+    static const MMU32 entropy[] = {0xfedcba98UL, 0x76543210UL, 0xfedcba98UL, 0x76543210UL};
     iso_step(context, 'N');
-    return iso_pending_generation;
+    memcpy(words, entropy, sizeof(entropy));
+    return 1;
 }
 
 static int iso_pending_path(void *context, const char *directory)
@@ -463,6 +467,37 @@ static int write_stock_archive_iso(const char *path)
     return write_stock_iso_fixture_bytes(path, archive, sizeof(archive));
 }
 
+static void check_iso_stage_identity(const char *root, const char *other_root, const char *pending,
+                                     const MMStockExpansionDefinition *pack, MMManagedStage *stage)
+{
+    char parent[1024], installed[1024], same_root[1024], manifest[1024], saved[1024];
+    const char *detail;
+    CHECK(stage && !strcmp(mm_managed_stage_generation(stage), iso_pending_generation));
+    CHECK(!strcmp(mm_managed_stage_pending_path(stage), pending));
+    CHECK(mm_managed_publish(other_root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_WRONG_STORE);
+    CHECK(mm_managed_discard(other_root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_WRONG_STORE);
+    CHECK(mm_native_path_exists_utf8(pending, NULL) == 1);
+
+    iso_fixture_path(same_root, sizeof(same_root), root, "");
+    CHECK(mm_managed_publish(same_root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_OK);
+    CHECK(!mm_managed_stage_pending_path(stage) && !strcmp(mm_managed_stage_generation(stage), iso_pending_generation));
+    iso_fixture_path(parent, sizeof(parent), root, pack->key);
+    iso_fixture_path(installed, sizeof(installed), parent, iso_pending_generation);
+    CHECK(mm_native_path_exists_utf8(pending, NULL) == 0 && mm_native_path_exists_utf8(installed, NULL) == 1);
+    CHECK(mm_managed_publish(root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_OK);
+    CHECK(mm_managed_discard(other_root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_WRONG_STORE);
+    iso_fixture_path(manifest, sizeof(manifest), installed, "pack.json");
+    iso_fixture_path(saved, sizeof(saved), parent, "saved.json");
+    CHECK(!mm_native_file_rename_utf8(manifest, saved));
+    CHECK(mm_managed_discard(root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_INVALID_JSON);
+    CHECK(!mm_managed_stage_pending_path(stage) && !strcmp(mm_managed_stage_generation(stage), iso_pending_generation));
+    CHECK(!mm_native_file_rename_utf8(saved, manifest));
+    CHECK(mm_managed_discard(root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_OK);
+    CHECK(!*mm_managed_stage_generation(stage) && !mm_managed_stage_pending_path(stage));
+    CHECK(mm_native_path_exists_utf8(installed, NULL) == 0);
+    CHECK(mm_managed_discard(root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_OK);
+}
+
 static void test_iso_staging(void)
 {
     static const struct { const char *expected; char failure; } cases[] = {
@@ -485,6 +520,7 @@ static void test_iso_staging(void)
     {
         MMStockIsoSource source = {MM_STOCK_DORAEMON, NULL, NULL, NULL};
         MMNativeStage *stage;
+        MMManagedStage *staged;
         char image[1024], parent[1024], archive[1024], outside[1024];
         const char *root, *detail;
         int status, error;
@@ -523,9 +559,9 @@ static void test_iso_staging(void)
             CHECK(symlink(mm_native_stage_directory(stage), parent) == 0);
         }
 #endif
-        CHECK(mm_managed_stage_iso(&source, root, fixture.failure == 'G' ? ".." : generation, &host, &detail) ==
+        CHECK(mm_managed_stage_iso(&source, root, fixture.failure == 'G' ? ".." : generation, &host, &staged, &detail) ==
               (fixture.failure ? MM_MANAGED_HOST_ERROR : MM_MANAGED_OK));
-        CHECK(!*fixture.expected && !detail);
+        CHECK(!*fixture.expected && !detail && (staged != NULL) == !fixture.failure);
         if (fixture.locked)
             CHECK(fclose(fixture.locked) == 0);
         CHECK(mm_native_path_is_regular_utf8(outside, &error) == 1);
@@ -555,6 +591,9 @@ static void test_iso_staging(void)
         if (fixture.failure == 'B')
             CHECK(mm_native_path_is_symlink_utf8(fixture.pending));
 #endif
+        if (staged)
+            check_iso_stage_identity(root, outside, fixture.pending, pack, staged);
+        mm_managed_stage_destroy(staged);
         CHECK(mm_native_stage_remove_tree(stage));
     }
 }

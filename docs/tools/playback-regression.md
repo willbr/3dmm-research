@@ -50703,3 +50703,27 @@ Acid from the retail base-game ISO.
 
 Evidence is in `tmp/c89-managed-iso-handoff`. Temporary retail, build and
 playback working files were removed after verification.
+
+### Own staged pack identity in C89 (11 December 2026)
+
+The C-only test exercised a staged ISO pack through publication and discard.
+It checked store binding, equivalent root spelling with a trailing separator,
+retention of the generation after publication, and discard retry after
+restoring a missing manifest. Studio's pack lifecycle checked moving the stage
+handle, publishing after a destination collision, and discarding a published
+stage. Wrong-store requests left both stores untouched.
+
+The rebuilt Studio matched the prior executable on the pack lifecycle and
+retail imports. All eight Doraemon archives matched the disc bytes, and all
+11,082 Nickelodeon reference chunks matched in decoded pixels and metadata.
+The checks left no import or pending generations.
+
+All 51 selected x64 and 22 selected x86 Windows tests passed. Strict C89
+compilation passed for Windows x86, Linux x64 and arm64 macOS. The Studio
+adapter compiled for arm64 macOS, and the managed runtime passed under
+Linux x64 QEMU. Marcus was rebuilt and relaunched. SDL Studio and headless
+Marcus matched three seeks and all 240 authored playback positions on Text
+Acid from the retail base-game ISO.
+
+Evidence is in `tmp/c89-managed-stage-identity`. Temporary retail, build
+and playback working files were removed after verification.

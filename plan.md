@@ -6552,8 +6552,14 @@ If import cleanup fails after staging, C89 retires the pending generation
 best-effort and preserves the first cleanup error. Studio supplies entropy,
 path conversion and diagnostic formatting for both entry points.
 
-Next, give the C managed-pack store ownership of staged generation identity
-across publication and discard.
+C89 now owns a staged pack's store, definition, generation and pending path.
+Publication and discard use this record, reject a different store, and
+preserve the record on failure for retry. Publication retains the generation
+for settings and cancellation. Studio's move-only binding releases metadata
+after a settings commit.
+
+Next, move ownership of these stage records into the C managed edit session
+and have it release published stages after settings are saved.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

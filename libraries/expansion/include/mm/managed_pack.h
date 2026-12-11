@@ -13,6 +13,7 @@ extern "C"
 #define MM_MANAGED_MANIFEST_LIMIT (1024UL * 1024)
 
     typedef struct MMManagedManifest MMManagedManifest;
+    typedef struct MMManagedStage MMManagedStage;
 
     typedef enum MMManagedResult
     {
@@ -28,6 +29,7 @@ extern "C"
         MM_MANAGED_REMOVE_FAILED,
         MM_MANAGED_AMBIGUOUS_SOURCE,
         MM_MANAGED_INVALID_SOURCE,
+        MM_MANAGED_WRONG_STORE,
         MM_MANAGED_HOST_ERROR
     } MMManagedResult;
 
@@ -57,19 +59,27 @@ extern "C"
     typedef struct MMManagedStageServices
     {
         void *context;
-        /* Supply the generation after source admission. Lend it until the
-         * outer folder or ISO staging call returns. */
-        const char *(*new_generation)(void *);
+        /* Supply four words of entropy after source admission. */
+        int (*generation_words)(void *, MMU32 words[4]);
         MMManagedDirectoryError directory_error;
-        /* Bind a successfully reserved stage before the first copy. */
-        int (*stage_path)(void *, const char *);
+        /* Optional notification before the first copy. Borrow the path for
+         * this call. Returning zero aborts and rolls back the stage. */
+        int (*stage_reserved)(void *, const char *);
     } MMManagedStageServices;
 
     /* Inventory source and validate each required file before reserving a
-     * pending generation. On an invalid source, detail is its borrowed
-     * canonical filename. */
+     * pending generation. Transfer a stage on success, otherwise set it to
+     * NULL. The stage borrows the pack definition until destruction. On an
+     * invalid source, detail is its borrowed canonical filename. */
     MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *,
-                                     const MMManagedStageServices *, const char **detail);
+                                     const MMManagedStageServices *, MMManagedStage **, const char **detail);
+
+    /* Borrow stage metadata. A published stage keeps its generation and has
+     * no pending path. A discarded or null stage has an empty generation. */
+    const char *mm_managed_stage_generation(const MMManagedStage *);
+    const char *mm_managed_stage_pending_path(const MMManagedStage *);
+    /* Release metadata without altering the filesystem. */
+    void mm_managed_stage_destroy(MMManagedStage *);
 
     typedef enum MMManagedPathResult
     {
@@ -84,17 +94,15 @@ extern "C"
     MMManagedPathResult mm_managed_generation_path_utf8(const char *root, const char *folder, const char *generation,
                                                        size_t length, char **path, int *native_error);
 
-    typedef struct MMManagedPublishServices
-    {
-        void *context;
-        MMManagedDirectoryError directory_error;
-        /* Compare the caller's staged path with the checked directory using
-         * the host path representation. */
-        int (*match_pending)(void *, const char *directory);
-    } MMManagedPublishServices;
+    /* Verify and publish the pending generation in its original store. A
+     * failure leaves the stage available for retry. */
+    MMManagedResult mm_managed_publish(const char *root, MMManagedStage *, const char **detail,
+                                       MMManagedDirectoryError, void *context);
 
-    MMManagedResult mm_managed_publish(const char *root, const MMStockExpansionDefinition *, const char *generation,
-                                       size_t length, const MMManagedPublishServices *, const char **detail);
+    /* Retire the stage's pending or published generation in its original
+     * store. Clear the stage only after retirement succeeds. */
+    MMManagedResult mm_managed_discard(const char *root, MMManagedStage *, const char **detail,
+                                       MMManagedDirectoryError, void *context);
 
     /* Return the owned logical path after path admission, even if the manifest
      * or its archives fail inspection. Free that path with free(). */
@@ -102,17 +110,12 @@ extern "C"
                                        size_t length, int hashes, char **path, const char **detail,
                                        MMManagedDirectoryError, void *context);
 
-    typedef enum MMManagedRetirement
-    {
-        MM_MANAGED_REMOVE_INSTALLED, MM_MANAGED_DISCARD_INSTALLED, MM_MANAGED_DISCARD_PENDING
-    } MMManagedRetirement;
-
     /* Remove unchanged owned files in manifest order, then retire the manifest
      * and any empty generation. A failed owned-file removal preserves the
      * manifest for retry. Installed removals also admit a previously retired
      * generation, preserving its remaining files. */
-    MMManagedResult mm_managed_retire(const char *root, const MMStockExpansionDefinition *, const char *generation,
-                                      size_t length, MMManagedRetirement, size_t *kept, const char **detail,
+    MMManagedResult mm_managed_remove(const char *root, const MMStockExpansionDefinition *, const char *generation,
+                                      size_t length, size_t *kept, const char **detail,
                                       MMManagedDirectoryError, void *context);
 
     typedef struct MMManagedIsoStageServices
@@ -128,7 +131,7 @@ extern "C"
      * import cannot be removed, retire the pending generation best-effort
      * while preserving the first cleanup error. Detail follows folder staging. */
     MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *, const char *root, const char *generation,
-                                         const MMManagedIsoStageServices *, const char **detail);
+                                         const MMManagedIsoStageServices *, MMManagedStage **, const char **detail);
 
 #ifdef __cplusplus
 }
