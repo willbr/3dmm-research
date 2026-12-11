@@ -1063,6 +1063,39 @@ int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
     return error;
 }
 
+int mm_native_remove_stage_entry_utf8(const char *parent, const char *stage, const char *entry)
+{
+    int fd, directory, error = 0;
+    struct stat info;
+    if (!*stage || strpbrk(stage, "/\\:") || !strcmp(stage, ".") || !strcmp(stage, "..") ||
+        (entry && (!*entry || strpbrk(entry, "/\\:") || !strcmp(entry, ".") || !strcmp(entry, ".."))))
+        return EINVAL;
+    fd = open_stage_parent(parent);
+    if (fd < 0)
+        return errno == ENOENT ? 0 : errno;
+    if (!entry)
+    {
+        if (unlinkat(fd, stage, AT_REMOVEDIR) && errno != ENOENT)
+            error = errno;
+    }
+    else
+    {
+        directory = open_directory_nofollow(fd, stage);
+        if (directory < 0)
+            error = errno == ENOENT ? 0 : errno;
+        else
+        {
+            if (fstatat(directory, entry, &info, AT_SYMLINK_NOFOLLOW))
+                error = errno == ENOENT ? 0 : errno;
+            else if (unlinkat(directory, entry, S_ISDIR(info.st_mode) ? AT_REMOVEDIR : 0) && errno != ENOENT)
+                error = errno;
+            close(directory);
+        }
+    }
+    close(fd);
+    return error;
+}
+
 static int visit_directory(const char *path, int all_entries, int nonempty, int (*visit)(void *, const char *),
                            MMNativeScanFailure failure, void *context)
 {

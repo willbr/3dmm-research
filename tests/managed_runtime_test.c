@@ -1,4 +1,8 @@
 /* Licensed under the MIT License. */
+#ifndef _WIN32
+#define _POSIX_C_SOURCE 200809L
+#include <unistd.h>
+#endif
 #include "mm/managed_pack.h"
 #include "mm/managed_runtime.h"
 #include "mm/native_files.h"
@@ -50,7 +54,7 @@ typedef struct IsoStageFixture
 {
     const char *expected;
     char failure;
-    const char *output;
+    char output[1024], foreign[1024];
 } IsoStageFixture;
 
 static int iso_step(void *context, char step)
@@ -60,14 +64,47 @@ static int iso_step(void *context, char step)
     return fixture->failure != step;
 }
 
-static const char *iso_reserve(void *context)
+static void iso_fixture_path(char *path, size_t capacity, const char *directory, const char *leaf)
+{
+    CHECK(strlen(directory) + strlen(leaf) + 2 <= capacity);
+    sprintf(path, "%s%c%s", directory, (char)mm_native_separator(), leaf);
+}
+
+static void iso_fixture_sentinel(const char *path)
+{
+    FILE *file = mm_native_stdio_open_output_utf8(path);
+    CHECK(file && fputs("owned by someone else", file) >= 0 && fclose(file) == 0);
+}
+
+static void iso_directory_error(void *context, MMManagedIsoDirectoryOperation operation, const char *path,
+                                const char *name, int native_error)
 {
     const IsoStageFixture *fixture = context;
-    int error;
-    if (!iso_step(context, 'R'))
-        return NULL;
-    CHECK(mm_native_directory_create_utf8(fixture->output, 1, &error) == MM_NATIVE_DIRECTORY_CREATED);
-    return fixture->output;
+    const MMStockExpansionDefinition *pack = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+    CHECK(iso_step(context, 'E'));
+    if (fixture->failure != 'G')
+        CHECK(!strcmp(path, fixture->output));
+    switch (fixture->failure)
+    {
+    case 'G':
+        CHECK(operation == MM_MANAGED_ISO_GENERATION && !name && !native_error);
+        break;
+    case 'C':
+        CHECK(operation == MM_MANAGED_ISO_COLLISION && !name && !native_error);
+        break;
+    case 'L':
+        CHECK(operation == MM_MANAGED_ISO_LINK && !name && !native_error);
+        break;
+    case 'A':
+    case 'T':
+        CHECK(operation == MM_MANAGED_ISO_REMOVE && name && !strcmp(name, pack->archives[0]) && native_error);
+        break;
+    case 'X':
+        CHECK(operation == MM_MANAGED_ISO_REMOVE && !name && native_error);
+        break;
+    default:
+        CHECK(0);
+    }
 }
 
 static void iso_import_error(void *context, const MMStockIsoSource *source, const char *output,
@@ -78,25 +115,48 @@ static void iso_import_error(void *context, const MMStockIsoSource *source, cons
     CHECK(result == MM_STOCK_ISO_DISC_ERROR && error->disc == MM_STOCK_ISO_EXPANSION_DISC && error->native_error);
 }
 
-static int iso_stage_folder(void *context)
+static int iso_stage_folder(void *context, const char *directory)
 {
-    return iso_step(context, 'S');
-}
-
-static int iso_remove(void *context, const char *name, int best_effort)
-{
+    IsoStageFixture *fixture = context;
     const MMStockExpansionDefinition *pack = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+    char archive[1024];
+    int error;
     size_t index;
-    if (!name)
-        return iso_step(context, best_effort ? 'x' : 'X');
+    CHECK(!strcmp(directory, fixture->output));
     for (index = 0; index < pack->archive_count; ++index)
-        if (!strcmp(name, pack->archives[index]))
-        {
-            const int removed = iso_step(context, (char)((best_effort ? 'a' : 'A') + index));
-            return removed && !(best_effort && !index);
-        }
-    CHECK(0);
-    return 0;
+    {
+        iso_fixture_path(archive, sizeof(archive), directory, pack->archives[index]);
+        CHECK(mm_native_path_is_regular_utf8(archive, &error) == 1);
+    }
+    if (fixture->failure == 'A')
+    {
+        iso_fixture_path(archive, sizeof(archive), directory, pack->archives[0]);
+        CHECK(mm_native_path_delete_utf8(archive));
+        CHECK(mm_native_directory_create_exclusive_utf8(archive) == MM_NATIVE_DIRECTORY_CREATED);
+        iso_fixture_path(fixture->foreign, sizeof(fixture->foreign), archive, "keep.txt");
+    }
+    else if (fixture->failure == 'S' || fixture->failure == 'X')
+        iso_fixture_path(fixture->foreign, sizeof(fixture->foreign), directory, "keep.txt");
+#ifndef _WIN32
+    else if (fixture->failure == 'K')
+    {
+        iso_fixture_path(archive, sizeof(archive), directory, pack->archives[0]);
+        CHECK(mm_native_path_delete_utf8(archive) && symlink(fixture->foreign, archive) == 0);
+        return iso_step(context, 'S');
+    }
+    else if (fixture->failure == 'T')
+    {
+        char original[1024];
+        CHECK(strlen(directory) + sizeof("-original") <= sizeof(original));
+        sprintf(original, "%s-original", directory);
+        CHECK(!mm_native_file_rename_utf8(directory, original) && symlink(original, directory) == 0);
+        iso_fixture_path(fixture->foreign, sizeof(fixture->foreign), original, pack->archives[0]);
+        return iso_step(context, 'S');
+    }
+#endif
+    if (*fixture->foreign)
+        iso_fixture_sentinel(fixture->foreign);
+    return iso_step(context, 'S');
 }
 
 static void iso_discard_stage(void *context)
@@ -107,31 +167,67 @@ static void iso_discard_stage(void *context)
 static void test_iso_staging(void)
 {
     const IsoStageFixture cases[] = {
-        {"RSABCDEFGHX", 0, NULL}, {"R", 'R', NULL}, {"RIabcdefghx", 'I', NULL}, {"RSabcdefghx", 'S', NULL},
-        {"RSAabcdefghxD", 'A', NULL}, {"RSABCDEFGHXabcdefghxD", 'X', NULL}};
+        {"S", 0, {0}, {0}}, {"E", 'G', {0}, {0}}, {"E", 'C', {0}, {0}}, {"I", 'I', {0}, {0}},
+        {"S", 'S', {0}, {0}}, {"SED", 'A', {0}, {0}}, {"SED", 'X', {0}, {0}},
+#ifndef _WIN32
+        {"E", 'L', {0}, {0}}, {"S", 'K', {0}, {0}}, {"SED", 'T', {0}, {0}},
+#endif
+    };
+    const char generation[] = "g-0123456789abcdef0123456789abcdef";
+    const MMStockExpansionDefinition *pack = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
     IsoStageFixture fixture;
-    MMManagedIsoStageServices host = {NULL, iso_reserve, iso_import_error, iso_stage_folder, iso_remove,
-                                      iso_discard_stage};
+    MMManagedIsoStageServices host = {NULL, iso_directory_error, iso_import_error, iso_stage_folder, iso_discard_stage};
     size_t i;
     host.context = &fixture;
     for (i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
     {
         MMStockIsoSource source = {MM_STOCK_DORAEMON, NULL, NULL, NULL};
         MMNativeStage *stage;
-        char image[1024];
-        int status;
+        char image[1024], parent[1024], archive[1024], outside[1024];
+        const char *root;
+        int status, error;
         fixture = cases[i];
-        stage = mm_native_stage_open(".", "iso-stage-test-", "import", &status);
+        stage = mm_native_stage_open(".", "iso-stage-test-", "store", &status);
         CHECK(stage && status == MM_NATIVE_STAGE_OK);
-        fixture.output = mm_native_stage_path(stage);
-        CHECK(strlen(mm_native_stage_directory(stage)) + sizeof("/fixture.iso") <= sizeof(image));
-        sprintf(image, "%s/fixture.iso", mm_native_stage_directory(stage));
+        root = mm_native_stage_path(stage);
+        iso_fixture_path(parent, sizeof(parent), root, ".imports");
+        iso_fixture_path(fixture.output, sizeof(fixture.output), parent, generation);
+        CHECK(!mm_native_remove_stage_entry_utf8(parent, generation, NULL));
+        iso_fixture_path(image, sizeof(image), mm_native_stage_directory(stage), "fixture.iso");
+        iso_fixture_path(outside, sizeof(outside), mm_native_stage_directory(stage), "outside.txt");
+        iso_fixture_sentinel(outside);
+        if (fixture.failure == 'K')
+            memcpy(fixture.foreign, outside, strlen(outside) + 1);
         source.image = image;
         if (fixture.failure != 'I')
             CHECK(write_stock_iso_fixture(image, "archive fixture"));
-        CHECK(mm_managed_stage_iso(&source, &host) ==
-              (fixture.failure ? MM_MANAGED_HOST_ERROR : MM_MANAGED_OK));
+        if (fixture.failure == 'C')
+        {
+            CHECK(mm_native_directory_ensure_utf8(fixture.output, &error) == 1);
+            iso_fixture_path(fixture.foreign, sizeof(fixture.foreign), fixture.output, pack->archives[0]);
+            iso_fixture_sentinel(fixture.foreign);
+        }
+#ifndef _WIN32
+        if (fixture.failure == 'L')
+        {
+            CHECK(mm_native_directory_ensure_utf8(root, &error) == 1);
+            CHECK(symlink(mm_native_stage_directory(stage), parent) == 0);
+        }
+#endif
+        CHECK(mm_managed_stage_iso(&source, root, fixture.failure == 'G' ? ".." : generation, &host) ==
+              (fixture.failure && fixture.failure != 'K' ? MM_MANAGED_HOST_ERROR : MM_MANAGED_OK));
         CHECK(!*fixture.expected);
+        CHECK(mm_native_path_is_regular_utf8(outside, &error) == 1);
+        if (*fixture.foreign)
+            CHECK(mm_native_path_is_regular_utf8(fixture.foreign, &error) == 1);
+        if (!*fixture.foreign || fixture.failure == 'K')
+            CHECK(mm_native_path_exists_utf8(fixture.output, &error) == 0);
+        iso_fixture_path(archive, sizeof(archive), fixture.output, pack->archives[pack->archive_count - 1]);
+        CHECK(mm_native_path_exists_utf8(archive, &error) == (fixture.failure == 'T'));
+        if (fixture.failure == 'L')
+            CHECK(mm_native_path_is_symlink_utf8(parent));
+        if (fixture.failure == 'T')
+            CHECK(mm_native_path_is_symlink_utf8(fixture.output));
         CHECK(mm_native_stage_remove_tree(stage));
     }
 }

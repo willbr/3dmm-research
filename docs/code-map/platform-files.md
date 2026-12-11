@@ -188,6 +188,11 @@ ISO stage reservation uses ordinary directory permissions and treats a
 directory at the reserved name as a collision. Cleanup uses the canonical
 parent recorded at reservation, retaining the Windows extended path for
 reopening it. It reports the native failure from a guarded removal.
+Studio's managed ISO stage also uses a guarded nonrecursive removal.
+The operation removes one flat named entry or the empty stage itself.
+POSIX resolves it with directory descriptors, and Windows verifies the
+opened parent and stage paths. A link at the stage path is left in place
+and a link at a named entry is removed as an entry.
 
 ## POSIX backend
 

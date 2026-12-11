@@ -85,6 +85,11 @@ int mm_native_directory_reserve_utf8(const char *path, int *error);
  * occupies the requested leaf, and minus one for other failures. Report the
  * native error on failure and zero on success. */
 int mm_native_directory_ensure_utf8(const char *path, int *error);
+/* Under a canonical parent, remove one flat entry from a real staging
+ * directory, or remove the staging directory itself if entry is NULL.
+ * Removal is nonrecursive and does not follow entry or stage links.
+ * Return zero on removal or confirmed absence, or a native error. */
+int mm_native_remove_stage_entry_utf8(const char *parent, const char *stage, const char *entry);
 /* Rename a directory on its filesystem using the operating system's
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */

@@ -644,14 +644,16 @@ It consumes each matching name once, reads the exact measured bytes and
 checks for unmatched names after all archives have been written.
 `mm-expansion-native` links the stock ISO import through publication as C.
 The C++ adapter supplies the standalone tool interface and diagnostics.
-`managed_stage.c` reserves the ISO import directory through the host, calls
-the native stock importer, and stages the imported archives through folder
-admission. Marcus calls the same importer from `media_pack_files.c`.
-Both stages borrow the same typed error for formatting, and the C importer
-releases its owned paths. The Studio stage retires the known temporary
-files in catalogue order and preserves the first error during best-effort
-cleanup. If import cleanup fails after folder staging succeeds, it also
-discards the pending generation.
+`managed_stage.c` validates the supplied generation, admits the
+`.imports` path under the store root and reserves the ISO directory.
+It calls the native stock importer and passes the imported archives to
+Studio's folder admission. Marcus calls the same importer from
+`media_pack_files.c`. Both stages borrow the same typed error for
+formatting, and the C importer releases its owned paths. Studio's ISO
+stage uses its canonical parent for nonrecursive catalogue-order cleanup.
+It preserves unknown files and the first error. If the import directory
+cannot be retired after folder staging succeeds, the pending generation
+is discarded.
 `stock_content.c` supplies the shared expansion definitions. Studio uses their
 keys, source defaults and archive names for managed packs. Studio product
 admission and Marcus mount and media preparation use the same titles and

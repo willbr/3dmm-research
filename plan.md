@@ -6512,9 +6512,16 @@ and the owned error details to a shared diagnostic adapter, then releases
 the diagnostic paths. Studio retires imported archives in stock catalogue
 order and Marcus reuses a complete cache before reserving a private stage.
 
-Next, move Studio's managed ISO staging directory operations into C89.
-Keep the checked generation path, removal of known files and empty
-directories, and first-error behavior during pending-stage rollback.
+Studio's managed ISO stage now validates the generation and reserves its
+`.imports` directory through C89. Cleanup uses the canonical parent and
+removes catalogue entries in order without traversing linked directories.
+Unknown files survive. C reports the first error and discards the pending
+generation when the import directory cannot be retired. Studio supplies
+generation entropy and stages the imported archives through folder admission.
+
+Next, move the managed folder and installed generation path checks into
+C89. Preserve manifest ownership and the pending generation's publish,
+discard and retry behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

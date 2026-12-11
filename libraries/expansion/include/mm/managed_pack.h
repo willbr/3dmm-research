@@ -98,23 +98,29 @@ extern "C"
                                      const char *const *inputs, size_t input_count, const MMManagedStageServices *,
                                      const char **detail);
 
+    typedef enum MMManagedIsoDirectoryOperation
+    {
+        MM_MANAGED_ISO_GENERATION, MM_MANAGED_ISO_LINK, MM_MANAGED_ISO_OUTSIDE_ROOT,
+        MM_MANAGED_ISO_CREATE_PARENT, MM_MANAGED_ISO_CANONICAL, MM_MANAGED_ISO_CREATE,
+        MM_MANAGED_ISO_COLLISION, MM_MANAGED_ISO_REMOVE
+    } MMManagedIsoDirectoryOperation;
+
     typedef struct MMManagedIsoStageServices
     {
         void *context;
-        /* Reserve a private import directory and lend its UTF-8 path until
-         * cleanup. Return NULL if reservation fails. */
-        const char *(*reserve)(void *);
+        /* Borrow path details until the callback returns. For removal, name
+         * identifies a catalogue entry, or is NULL for the stage itself. */
+        void (*directory_error)(void *, MMManagedIsoDirectoryOperation, const char *path, const char *name, int);
         MMStockIsoErrorReporter import_error;
-        int (*stage_folder)(void *);
-        /* A NULL name requests non-recursive removal of the import directory.
-         * An absent path counts as success. Best effort preserves the first error. */
-        int (*remove_import)(void *, const char *name, int best_effort);
+        int (*stage_folder)(void *, const char *directory);
         /* Best-effort rollback of a completed folder stage. */
         void (*discard_stage)(void *);
     } MMManagedIsoStageServices;
 
-    /* Source names and cleanup order come from the stock pack catalogue. */
-    MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *, const MMManagedIsoStageServices *);
+    /* Reserve .imports/generation under the UTF-8 store root. Source names
+     * and nonrecursive cleanup order come from the stock pack catalogue. */
+    MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *, const char *root, const char *generation,
+                                         const MMManagedIsoStageServices *);
 
 #ifdef __cplusplus
 }

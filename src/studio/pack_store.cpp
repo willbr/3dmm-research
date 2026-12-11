@@ -2,6 +2,7 @@
 #include "studio_packs.h"
 #include "pack_archive.h"
 #include "pack_hash.h"
+#include "mm/file_identity.hpp"
 #include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
 #include "mm/stock_content.h"
@@ -305,24 +306,44 @@ struct FolderStaging
 struct IsoStaging
 {
     Store &store;
-    const fs::path &root;
     Staged stage;
-    fs::path temporary;
-    std::string output;
-    ManagedFiles files{temporary, {}};
+    ManagedFiles files{store.Root(), {}};
 
-    static const char *Reserve(void *context)
+    static void DirectoryError(void *context, MMManagedIsoDirectoryOperation operation, const char *path,
+                               const char *name, int error)
     {
         auto &binding = *static_cast<IsoStaging *>(context);
-        const int reserved = binding.files.Attempt([&](const fs::path &) {
-            binding.temporary = Checked(binding.root, ".imports", NewGeneration());
-            binding.output = binding.temporary.u8string();
-            fs::create_directories(binding.temporary.parent_path());
-            if (!fs::create_directory(binding.temporary))
+        binding.files.Attempt([&](const fs::path &) -> int {
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+            constexpr auto createParents = "cannot create directories", create = "cannot create directory",
+                           remove = "cannot remove";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+            constexpr auto createParents = "in create_directories", create = "in create_directory", remove = "in remove";
+#else
+            constexpr auto createParents = "create_directories", create = "create_directory", remove = "remove";
+#endif
+            switch (operation)
+            {
+            case MM_MANAGED_ISO_GENERATION:
+                throw std::runtime_error("Invalid managed pack generation");
+            case MM_MANAGED_ISO_LINK:
+                throw std::runtime_error("A managed pack path is a symbolic link");
+            case MM_MANAGED_ISO_OUTSIDE_ROOT:
+                throw std::runtime_error("Managed pack path escaped its content folder");
+            case MM_MANAGED_ISO_CREATE_PARENT:
+                throw fs::filesystem_error(createParents, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_ISO_CANONICAL:
+                throw MM::CanonicalFileError(fs::u8path(path), error);
+            case MM_MANAGED_ISO_CREATE:
+                throw fs::filesystem_error(create, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_ISO_COLLISION:
                 throw std::runtime_error("ISO staging directory already exists");
-            return 1;
+            case MM_MANAGED_ISO_REMOVE:
+                throw fs::filesystem_error(remove, name ? fs::u8path(path) / name : fs::u8path(path),
+                                           MM::NativeFileError(error));
+            }
+            return 0;
         });
-        return reserved ? binding.output.c_str() : nullptr;
     }
 
     static void ImportError(void *context, const MMStockIsoSource *source, const char *output,
@@ -334,36 +355,13 @@ struct IsoStaging
         });
     }
 
-    static int StageFolder(void *context)
+    static int StageFolder(void *context, const char *directory)
     {
         auto &binding = *static_cast<IsoStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &directory) {
-            binding.stage = binding.store.StageFolder(binding.stage.id, directory);
+        return binding.files.Attempt([&](const fs::path &) {
+            binding.stage = binding.store.StageFolder(binding.stage.id, fs::u8path(directory));
             return 1;
         });
-    }
-
-    static int RemoveImport(void *context, const char *name, int bestEffort)
-    {
-        auto &binding = *static_cast<IsoStaging *>(context);
-        try
-        {
-            const auto path = name ? binding.temporary / name : binding.temporary;
-            if (!bestEffort)
-            {
-                fs::remove(path);
-                return 1;
-            }
-            std::error_code error;
-            fs::remove(path, error);
-            return !error;
-        }
-        catch (...)
-        {
-            if (!bestEffort)
-                binding.files.failure = std::current_exception();
-            return 0;
-        }
     }
 
     static void DiscardStage(void *context)
@@ -524,10 +522,11 @@ Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, cons
     Def(id);
     const auto image = iso.u8string(), base = baseISO.u8string(), corrections = fixups.u8string();
     const MMStockIsoSource source{static_cast<MMStockExpansion>(id), image.c_str(), base.c_str(), corrections.c_str()};
-    IsoStaging binding{*this, root, {id, {}, {}}, {}, {}};
-    const MMManagedIsoStageServices services{&binding, IsoStaging::Reserve, IsoStaging::ImportError, IsoStaging::StageFolder,
-                                             IsoStaging::RemoveImport, IsoStaging::DiscardStage};
-    binding.files.Check(mm_managed_stage_iso(&source, &services));
+    const auto storeRoot = root.u8string(), generation = NewGeneration();
+    IsoStaging binding{*this, {id, {}, {}}};
+    const MMManagedIsoStageServices services{&binding, IsoStaging::DirectoryError, IsoStaging::ImportError,
+                                             IsoStaging::StageFolder, IsoStaging::DiscardStage};
+    binding.files.Check(mm_managed_stage_iso(&source, storeRoot.c_str(), generation.c_str(), &services));
     return std::move(binding.stage);
 }
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)

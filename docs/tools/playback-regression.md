@@ -50551,3 +50551,28 @@ Studio and Marcus matched 32 retained retail frame positions and their
 previous VMM seek pixels. Studio matched all four retail sound requests.
 Marcus was rebuilt and relaunched. Evidence is in
 `tmp/c89-managed-stock-dispatch`.
+
+### Move managed ISO staging directories into C89 (11 December 2026)
+
+Studio matched `cc7af3a3` on the complete synthetic import and diagnostics
+for missing discs, missing or invalid fixups and a mismatched baseline
+digest. The temporary import and pending directories contained no
+generations after these checks. The retail Nickelodeon import matched all
+11,082 reference chunks in decoded data and metadata. All eight Doraemon
+archives matched the retail disc bytes.
+
+The C-only stage checks covered successful cleanup, an invalid generation,
+a name collision, import and folder failures, and rollback after cleanup
+failed. They verified that unknown files survived and cleanup reported its
+first failure. A Windows probe rejected a junction outside the store and
+used a junction inside it. Linux x64 QEMU checked symbolic-link parent and
+replacement-stage handling, including preservation of the replacement
+stage target and deletion of a catalogue entry link.
+
+Strict C89 compilation passed for Windows x86, Linux x64 and arm64 macOS.
+The Studio diagnostic adapter compiled for arm64 macOS. All 22 selected
+CTests passed on each Windows architecture. SDL Studio and Marcus matched
+32 retained retail frame positions and their prior VMM seek pixels. Studio
+matched all four retail sound requests. Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-managed-iso-directories`.

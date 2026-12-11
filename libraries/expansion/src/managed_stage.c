@@ -1,7 +1,11 @@
 /* Licensed under the MIT License. */
 #include "mm/iso9660.h"
 #include "mm/managed_pack.h"
+#include "mm/managed_preferences.h"
+#include "mm/native_files.h"
+#include "mm/native_path.h"
 #include "package_json.h"
+#include "stock_files.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -199,33 +203,129 @@ done:
     return result;
 }
 
-static int remove_iso_import(const char *const *names, size_t count, const MMManagedIsoStageServices *services,
-                             int best_effort)
+static int contained_path(const char *root, const char *path)
 {
-    size_t index;
-    for (index = 0; index < count; ++index)
-        if (!services->remove_import(services->context, names[index], best_effort) && !best_effort)
-            return 0;
-    return services->remove_import(services->context, NULL, best_effort);
+    size_t bytes = strlen(root);
+    while (bytes && mm_native_is_separator((unsigned char)root[bytes - 1]))
+        --bytes;
+    return !strncmp(root, path, bytes) && mm_native_is_separator((unsigned char)path[bytes]) && path[bytes + 1];
 }
 
-MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const MMManagedIsoStageServices *services)
+static MMManagedResult reserve_iso_import(const char *root, const char *parent, const char *output,
+                                          char **canonical_parent, const MMManagedIsoStageServices *services)
+{
+    void *context = services->context;
+    char *canonical_root = NULL, *existing;
+    const char *path = output;
+    MMManagedIsoDirectoryOperation operation;
+    int error = 0, created;
+    if (mm_native_path_is_symlink_utf8(parent) || mm_native_path_is_symlink_utf8(output))
+    {
+        operation = MM_MANAGED_ISO_LINK;
+        goto failed;
+    }
+    if (mm_native_directory_ensure_utf8(parent, &error) != 1)
+    {
+        operation = MM_MANAGED_ISO_CREATE_PARENT;
+        path = parent;
+        goto failed;
+    }
+    canonical_root = mm_native_canonical_stage_parent_utf8(root, &error);
+    if (!canonical_root)
+    {
+        operation = MM_MANAGED_ISO_CANONICAL;
+        path = root;
+        goto failed;
+    }
+    *canonical_parent = mm_native_canonical_stage_parent_utf8(parent, &error);
+    if (!*canonical_parent)
+    {
+        operation = MM_MANAGED_ISO_CANONICAL;
+        path = parent;
+        goto failed;
+    }
+    if (strcmp(canonical_root, *canonical_parent) && !contained_path(canonical_root, *canonical_parent))
+    {
+        operation = MM_MANAGED_ISO_OUTSIDE_ROOT;
+        goto failed;
+    }
+    created = mm_native_directory_reserve_utf8(output, &error);
+    if (created == MM_NATIVE_DIRECTORY_CREATED)
+    {
+        free(canonical_root);
+        return MM_MANAGED_OK;
+    }
+    operation = MM_MANAGED_ISO_CREATE;
+    if (created == MM_NATIVE_DIRECTORY_EXISTS)
+    {
+        existing = mm_native_canonical_stage_parent_utf8(output, NULL);
+        operation = existing && !contained_path(canonical_root, existing) ? MM_MANAGED_ISO_OUTSIDE_ROOT :
+                                                                            MM_MANAGED_ISO_COLLISION;
+        free(existing);
+    }
+failed:
+    free(canonical_root);
+    services->directory_error(context, operation, path, NULL, error);
+    return MM_MANAGED_HOST_ERROR;
+}
+
+static int remove_iso_import(const MMStockExpansionDefinition *pack, const char *output, const char *canonical_parent,
+                             const char *generation, const MMManagedIsoStageServices *services, int best_effort)
+{
+    const char *name;
+    size_t index;
+    int error;
+    for (index = 0; index < pack->archive_count; ++index)
+    {
+        name = pack->archives[index];
+        error = mm_native_remove_stage_entry_utf8(canonical_parent, generation, name);
+        if (error && !best_effort)
+        {
+            services->directory_error(services->context, MM_MANAGED_ISO_REMOVE, output, name, error);
+            return 0;
+        }
+    }
+    error = mm_native_remove_stage_entry_utf8(canonical_parent, generation, NULL);
+    if (error && !best_effort)
+        services->directory_error(services->context, MM_MANAGED_ISO_REMOVE, output, NULL, error);
+    return !error;
+}
+
+MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char *root, const char *generation,
+                                     const MMManagedIsoStageServices *services)
 {
     const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(source->pack);
     void *context = services->context;
-    const char *output;
+    char *parent, *output, *canonical_parent = NULL;
     int staged;
+    MMManagedResult result = MM_MANAGED_MEMORY;
     if (!definition)
         return MM_MANAGED_INVALID_SOURCE;
-    output = services->reserve(context);
-    if (!output)
+    if (!mm_managed_generation_valid(generation, strlen(generation)))
+    {
+        services->directory_error(context, MM_MANAGED_ISO_GENERATION, root, NULL, 0);
         return MM_MANAGED_HOST_ERROR;
-    staged = mm_stock_import_iso_report(source, output, services->import_error, context) == MM_STOCK_ISO_OK &&
-             services->stage_folder(context);
-    if (staged && remove_iso_import(definition->archives, definition->archive_count, services, 0))
-        return MM_MANAGED_OK;
-    remove_iso_import(definition->archives, definition->archive_count, services, 1);
-    if (staged)
-        services->discard_stage(context);
-    return MM_MANAGED_HOST_ERROR;
+    }
+    parent = mm_stock_path_utf8(root, ".imports");
+    output = parent ? mm_stock_path_utf8(parent, generation) : NULL;
+    if (output)
+    {
+        result = reserve_iso_import(root, parent, output, &canonical_parent, services);
+        if (result == MM_MANAGED_OK)
+        {
+            staged = mm_stock_import_iso_report(source, output, services->import_error, context) == MM_STOCK_ISO_OK &&
+                     services->stage_folder(context, output);
+            if (!staged || !remove_iso_import(definition, output, canonical_parent, generation, services, 0))
+            {
+                remove_iso_import(definition, output, canonical_parent, generation, services, 1);
+                if (staged)
+                    services->discard_stage(context);
+                result = MM_MANAGED_HOST_ERROR;
+            }
+        }
+    }
+    free(canonical_parent);
+    free(output);
+    free(parent);
+    return result;
 }
