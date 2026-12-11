@@ -120,7 +120,21 @@ typedef struct MMVxpSelectionServices
     void (*publish_view)(void *);
 } MMVxpSelectionServices;
 
-typedef void MMVxpMountFileError(void *, const char *location);
+typedef enum MMVxpMountFileFailure
+{
+    MM_VXP_MOUNT_FILE_NAME, MM_VXP_MOUNT_FILE_SIZE
+} MMVxpMountFileFailure;
+
+/* The path is borrowed for the duration of the diagnostic callback. */
+typedef void MMVxpMountFileError(void *, const char *location, MMVxpMountFileFailure);
+
+typedef struct MMVxpMountFileAccess
+{
+    void *context;
+    MMVxpMountFileError *failed;
+    int require_native_name;
+} MMVxpMountFileAccess;
+
 typedef struct MMVxpDefaultMountResult
 {
     MMVxpCatalogResult package;

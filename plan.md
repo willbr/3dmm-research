@@ -6662,8 +6662,13 @@ operation. It converts the original name, prepares the staged filename and
 publishes that name only after successful bundle activation. A missing
 working filename stops a recognized bundle before package imports.
 
-Next, move Studio's mounted package filename validation onto the native
-path adapter and share the portable member sizing path with Marcus.
+Studio now uses the native filename adapter to validate mounted package
+members. Studio and Marcus measure those files through the same C89 service.
+Marcus continues to use UTF-8 paths without the legacy filename length limit.
+A rejected member leaves the current portable mounts available.
+
+Next, move the remaining Studio tag source and archive filename binding onto
+the native path adapter so lookups use the same rules as mount validation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

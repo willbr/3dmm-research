@@ -41,14 +41,6 @@ void Report(const std::exception &error)
     }
     PushErc(ercSocBadFile);
 }
-void ValidatePackagePath(const char *path)
-{
-    MMNativeFilename storage;
-    const auto name = mm_native_filename_view(&storage);
-    mm_filename_owned_init(&name, nullptr);
-    if (!StudioPacks::SetFilename(&name, path))
-        throw std::runtime_error("VXP content path cannot be represented by the movie engine");
-}
 MMVmmStockLibraries AvailableStock()
 {
     const auto &preferences = StudioPacks::ActivePreferences();
@@ -95,7 +87,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
 {
     try
     {
-        PackageFileAccess files{ValidatePackagePath, {}};
+        PackageFileAccess files(true);
         *bundled = store->OpenMovie(static_cast<const MMFilenameValue *>(original), *bundled != 0,
             static_cast<const MMFilenameValue *>(working), packageState.get(), files, *result, AvailableStock);
         return true;
@@ -114,7 +106,7 @@ void Initialize()
     packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
     if (!packageState)
         throw std::bad_alloc();
-    PackageFileAccess files{ValidatePackagePath, {}};
+    PackageFileAccess files(true);
     store->ActivateDefaultPackages(packageState.get(), files, nullptr, nullptr);
     Movie::SetContainerPrepare(Prepare);
 }
@@ -142,15 +134,15 @@ void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes)
         throw std::runtime_error("Open a movie before applying packages.");
     if (movie->FPlaying())
         throw std::runtime_error("Stop playback before changing the movie's packages.");
+    PackageFileAccess files(true);
     std::vector<const char *> ids;
     ids.reserve(hashes.size());
     for (const auto &hash : hashes)
     {
         if (hash.find('\0') != std::string::npos)
-            CheckActivation(MM_MOVIE_PACKAGE_INVALID_ID, {}, MM_VFS_OK);
+            CheckActivation(MM_MOVIE_PACKAGE_INVALID_ID, files, MM_VFS_OK);
         ids.push_back(hash.c_str());
     }
-    PackageFileAccess files{ValidatePackagePath, {}};
     store->ApplyMoviePackages(save, ids.data(), ids.size(), files);
 }
 std::string Display(const std::string &bytes)

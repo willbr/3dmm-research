@@ -361,6 +361,7 @@ typedef struct PrivateContent
     MMVfs *vfs;
     const MMVmmDependencyList *dependencies;
     const MMVmmPrivateCatalog *catalog;
+    MMVxpMountFileAccess files;
     MMVxpInstalledCatalog *installed;
     MMMoviePackageSelection *selection;
     PrivatePackage *pending;
@@ -463,12 +464,8 @@ static int read_private_mounts(void *opaque, const MMMoviePackageEntry *entry, M
 
 static int private_mount_size(void *opaque, const char *location, MMVfsPosition *size)
 {
-    const PrivateContent *content = opaque;
-    if (mm_vxp_mount_file_size(location, size))
-        return 1;
-    if (content->catalog && content->catalog->file_error)
-        content->catalog->file_error(content->catalog->install->context, location);
-    return 0;
+    PrivateContent *content = opaque;
+    return mm_vxp_measure_mount_file(&content->files, location, size);
 }
 
 MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *vfs, const MMVmmDependencyList *list,
@@ -494,6 +491,11 @@ MMVmmDependencyResult mm_vmm_mount_private_dependencies(MMVmmWork *work, MMVfs *
     content.vfs = vfs;
     content.dependencies = list;
     content.catalog = catalog;
+    if (catalog && catalog->file_error)
+    {
+        content.files.failed = catalog->file_error;
+        content.files.context = catalog->install ? catalog->install->context : NULL;
+    }
     content.result = result;
     services.context = &content;
     status = mm_vmm_resolve_file_dependencies(list, MM_VMM_PRIVATE_CONTENT, &services, NULL, &result->failed,

@@ -114,14 +114,27 @@ int mm_vxp_read_mounts(const MMVxpFiles *files, const char *directory, MMVfsVisi
     return status;
 }
 
-int mm_vxp_mount_file_size(const char *location, MMVfsPosition *size)
+int mm_vxp_measure_mount_file(void *access, const char *location, MMVfsPosition *size)
 {
+    const MMVxpMountFileAccess *files = access;
+    MMVxpMountFileFailure failure = MM_VXP_MOUNT_FILE_SIZE;
     MMWide bytes;
-    if (!mm_native_path_size_utf8(location, &bytes))
-        return 0;
-    size->high = (MMU32)bytes.high;
-    size->low = bytes.low;
-    return 1;
+    if (files && files->require_native_name)
+    {
+        MMNativeFilename storage = {0};
+        const MMFilenameValue filename = mm_native_filename_view(&storage);
+        if (!mm_native_filename_build_utf8(&filename, location, MM_FILENAME_NIL))
+            failure = MM_VXP_MOUNT_FILE_NAME;
+    }
+    if (failure == MM_VXP_MOUNT_FILE_SIZE && mm_native_path_size_utf8(location, &bytes))
+    {
+        size->high = (MMU32)bytes.high;
+        size->low = bytes.low;
+        return 1;
+    }
+    if (files && files->failed)
+        files->failed(files->context, location, failure);
+    return 0;
 }
 
 static MMVxpInstallStatus installed_directory(const char *root, const char *hash, char **directory, int *present)
@@ -1324,8 +1337,7 @@ MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *cata
 
 typedef struct DefaultMount
 {
-    MMVxpMountFileError *file_error;
-    void *context;
+    MMVxpMountFileAccess files;
     MMVxpDefaultMountResult *result;
 } DefaultMount;
 
@@ -1338,12 +1350,8 @@ int mm_vxp_installed_movie_mounts(void *context, const MMMoviePackageEntry *entr
 
 static int default_file_size(void *context, const char *location, MMVfsPosition *size)
 {
-    const DefaultMount *mount = context;
-    if (mm_vxp_mount_file_size(location, size))
-        return 1;
-    if (mount->file_error)
-        mount->file_error(mount->context, location);
-    return 0;
+    DefaultMount *mount = context;
+    return mm_vxp_measure_mount_file(&mount->files, location, size);
 }
 
 static int retain_default(void *context, const MMMoviePackageEntry *entry, MMVmmDependencyList *dependencies)
@@ -1367,8 +1375,8 @@ MMVmmDependencyResult mm_vxp_installed_mount_defaults(MMVxpInstalledCatalog *cat
     memset(result, 0, sizeof(*result));
     result->mount = MM_VFS_OK;
     selection.install = services;
-    mount.file_error = file_error;
-    mount.context = context;
+    mount.files.failed = file_error;
+    mount.files.context = context;
     mount.result = result;
     prepared = mm_vxp_installed_select_defaults(catalog, &selection, &selected, &result->package);
     if (prepared != MM_MOVIE_PACKAGE_CHANGED)

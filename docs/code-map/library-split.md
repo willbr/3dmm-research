@@ -4425,6 +4425,11 @@ package writer runs.
 The open operation also accepts native filename values. It builds the
 working name with `mm_native_filename_build_utf8` and copies it to the
 caller only after the package document takes ownership of the workspace.
+`mm_vxp_measure_mount_file` validates legacy filename representation when
+Studio requests it and measures registered members for both hosts. Marcus's
+installed defaults and private VMM mounts use the UTF-8 path directly. The
+native callback distinguishes an unrepresentable path from an unreadable
+file, while the VFS keeps the prior mounts if measurement fails.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

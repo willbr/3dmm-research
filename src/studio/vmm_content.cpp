@@ -39,29 +39,27 @@ void CheckDependencies(MMVmmDependencyResult status, const MMVmmDependencyList &
     if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve VMM dependencies");
 }
 
-namespace
+std::exception_ptr MountFileError(const char *location, MMVxpMountFileFailure failure) noexcept
 {
-int FileSize(void *context, const char *location, MMVfsPosition *size) noexcept
-{
-    auto &files = *static_cast<PackageFileAccess *>(context);
     try
     {
-        if (files.validatePath) files.validatePath(location);
-        if (!mm_vxp_mount_file_size(location, size))
-            throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location);
-        return 1;
+        if (failure == MM_VXP_MOUNT_FILE_NAME)
+            throw std::runtime_error("VXP content path cannot be represented by the movie engine");
+        throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location);
     }
-    catch (...)
-    {
-        files.error = std::current_exception();
-        return 0;
-    }
+    catch (...) { return std::current_exception(); }
 }
-} // namespace
+
+PackageFileAccess::PackageFileAccess(bool requireNativeName) : native{this, ReportFileError, requireNativeName} {}
+
+void PackageFileAccess::ReportFileError(void *context, const char *location, MMVxpMountFileFailure failure) noexcept
+{
+    static_cast<PackageFileAccess *>(context)->error = MountFileError(location, failure);
+}
 
 MMMoviePackageFiles PackageFileAccess::Services(bool archivesFirst)
 {
-    return {mm_vxp_installed_movie_mounts, FileSize, archivesFirst};
+    return {mm_vxp_installed_movie_mounts, mm_vxp_measure_mount_file, archivesFirst};
 }
 
 void PackageFileAccess::CheckMount(int status) const
@@ -70,7 +68,7 @@ void PackageFileAccess::CheckMount(int status) const
     if (status == MM_VFS_MEMORY)
         throw std::bad_alloc();
     if (status == MM_VFS_BUDGET)
-        throw std::runtime_error(validatePath ? "Active VXP content exceeds its disk budget"
+        throw std::runtime_error(native.require_native_name ? "Active VXP content exceeds its disk budget"
                                              : "Applied portable content exceeds its disk budget");
     if (status != MM_VFS_OK)
         throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");

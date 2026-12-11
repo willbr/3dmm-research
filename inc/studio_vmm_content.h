@@ -30,8 +30,7 @@ struct InstallAccess
 
     explicit InstallAccess(const std::filesystem::path &);
     MMVxpInstallServices Services();
-    void FileError(const char *) noexcept;
-    static void ReportFileError(void *, const char *) noexcept;
+    static void ReportFileError(void *, const char *, MMVxpMountFileFailure) noexcept;
 };
 
 class PrivateMovieAdmission
@@ -65,13 +64,21 @@ struct WritableMovieAdmission
 
 struct PackageFileAccess
 {
-    void (*validatePath)(const char *utf8) = nullptr;
     std::exception_ptr error;
 
+    explicit PackageFileAccess(bool requireNativeName = false);
+    PackageFileAccess(const PackageFileAccess &) = delete;
+    PackageFileAccess &operator=(const PackageFileAccess &) = delete;
+    MMVxpMountFileAccess *Context() { return &native; }
     static MMMoviePackageFiles Services(bool archivesFirst);
     void CheckMount(int status) const;
+
+  private:
+    MMVxpMountFileAccess native;
+    static void ReportFileError(void *, const char *, MMVxpMountFileFailure) noexcept;
 };
 
+std::exception_ptr MountFileError(const char *, MMVxpMountFileFailure) noexcept;
 void CheckActivation(MMMoviePackageResult, const PackageFileAccess &, int mountError);
 } // namespace StudioV3dmm
 #endif

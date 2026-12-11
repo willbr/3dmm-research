@@ -44,15 +44,9 @@ MMVxpInstallServices InstallAccess::Services()
         &hooks};
 }
 
-void InstallAccess::FileError(const char *location) noexcept
+void InstallAccess::ReportFileError(void *context, const char *path, MMVxpMountFileFailure failure) noexcept
 {
-    try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location); }
-    catch (...) { error = std::current_exception(); }
-}
-
-void InstallAccess::ReportFileError(void *context, const char *path) noexcept
-{
-    static_cast<InstallAccess *>(context)->FileError(path);
+    static_cast<InstallAccess *>(context)->error = MountFileError(path, failure);
 }
 
 namespace
@@ -506,7 +500,7 @@ bool Store::OpenMovie(const MMFilenameValue *original, bool required, const MMFi
 {
     MovieAdmissionAccess access{{root, entries}, readStock, {}};
     const auto writable = access.WritableServices(catalog.get());
-    const MMVxpMovieOpenServices services{&writable, &files};
+    const MMVxpMovieOpenServices services{&writable, files.Context()};
     int bundled;
     MMVxpMovieOpenResult result;
     if (mm_vxp_installed_open_movie(original, required, working, &services, state, &bundled, &out, &result))
@@ -533,7 +527,7 @@ void Store::ActivateDefaultPackages(MMMoviePackageState *state, PackageFileAcces
     const auto services = access.selection.Services();
     MMVxpCatalogResult result;
     int mountError = MM_VFS_OK;
-    const auto status = mm_vxp_installed_activate_defaults(catalog.get(), &services, state, &files, out,
+    const auto status = mm_vxp_installed_activate_defaults(catalog.get(), &services, state, files.Context(), out,
         MovieAdmissionAccess::ReadStock, &access, &result, &mountError);
     access.CheckDefaults(status, result, files, mountError);
 }
@@ -545,7 +539,7 @@ void Store::ApplyMoviePackages(MMMovieSaveState *save, const char *const *ids, s
     const auto services = access.Services();
     MMVxpCatalogResult result;
     int mountError = MM_VFS_OK;
-    const auto status = mm_vxp_installed_apply_packages(catalog.get(), &services, save, ids, count, &files,
+    const auto status = mm_vxp_installed_apply_packages(catalog.get(), &services, save, ids, count, files.Context(),
                                                         &mountError, &result);
     access.Check(result);
     CheckActivation(status, files, mountError);

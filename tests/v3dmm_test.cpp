@@ -317,6 +317,29 @@ void MovieAdmissionTest(const fs::path &root, const std::string &bundleBytes, co
     Check(Read(editedPath) == movieBytes && fs::is_empty(parent));
 }
 
+constexpr auto RejectedPackagePath = "VXP content path cannot be represented by the movie engine";
+
+struct TestPackageFileAccess : StudioV3dmm::PackageFileAccess
+{
+    bool reject = false;
+
+    explicit TestPackageFileAccess(bool reject = false) : reject(reject) {}
+
+    static MMMoviePackageFiles Services()
+    {
+        auto files = StudioV3dmm::PackageFileAccess::Services(true);
+        files.file_size = [](void *context, const char *location, MMVfsPosition *size) {
+            const auto &access = *static_cast<MMVxpMountFileAccess *>(context);
+            const auto &test = *static_cast<TestPackageFileAccess *>(static_cast<StudioV3dmm::PackageFileAccess *>(access.context));
+            if (!test.reject)
+                return mm_vxp_measure_mount_file(context, location, size);
+            access.failed(access.context, location, MM_VXP_MOUNT_FILE_NAME);
+            return 0;
+        };
+        return files;
+    }
+};
+
 void StudioBundleTest(const fs::path &root, const std::string &name, const V::Range &archive)
 {
     auto libraries = V::CreateDependencies();
@@ -356,7 +379,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
         std::exception_ptr error;
     } files{root / "fixture.3mm", {}};
     const MMMoviePackageHost host{
-        StudioV3dmm::PackageFileAccess::Services(true),
+        TestPackageFileAccess::Services(),
         [](void *working, void *destination, MMMoviePackageWrite *write, void *context) -> int {
             auto &input = *static_cast<SaveFile *>(working);
             try
@@ -379,16 +402,17 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     MMMovieWorkingArchive working{};
     MMMovieSaveState saveState{};
     auto &container = saveState.container;
-    StudioV3dmm::PackageFileAccess invalidPath{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
+    TestPackageFileAccess invalidPath(true);
     int mountError = MM_VFS_OK;
     auto *selected = selection.get();
     auto *external = libraries.get();
-    Check(mm_movie_package_open(state.get(), &working, 0, &selected, &external, &invalidPath,
+    Check(mm_movie_package_open(state.get(), &working, 0, &selected, &external, invalidPath.Context(),
                                &container, &mountError) == MM_MOVIE_PACKAGE_MOUNT_FAILED && mountError == MM_VFS_IO);
-    Reject([&] { invalidPath.CheckMount(mountError); }, "Path rejected");
+    Reject([&] { invalidPath.CheckMount(mountError); }, RejectedPackagePath);
     Check(!mm_vfs_mounted(vfs.get(), "v3dmm"));
-    StudioV3dmm::PackageFileAccess access;
-    const auto opened = mm_movie_package_open(state.get(), &working, 0, &selected, &external, &access, &container, nullptr);
+    TestPackageFileAccess access;
+    const auto opened = mm_movie_package_open(state.get(), &working, 0, &selected, &external, access.Context(),
+                                              &container, nullptr);
     if (!selected) selection.release();
     if (!external) libraries.release();
     Check(opened == MM_MOVIE_PACKAGE_CHANGED);
@@ -538,7 +562,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Reject([&] { applyStore.ApplyMoviePackages(&saveState, ids, 2, access); },
            "An applied package is missing or selected more than once.");
     invalidPath.error = {};
-    Reject([&] { applyStore.ApplyMoviePackages(&saveState, ids, 1, invalidPath); }, "Path rejected");
+    Reject([&] { applyStore.ApplyMoviePackages(&saveState, ids, 1, invalidPath); }, RejectedPackagePath);
     const auto *retainedMount = mm_vfs_resolve(vfs.get(), "v3dmm", "fixture.3cn");
     Check(mm_movie_package_selection(&saveState) == previous && !saveState.autosaveDirty && retainedMount &&
           fs::u8path(retainedMount).parent_path() == installedArchive.parent_path());
@@ -560,7 +584,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     invalidPath.error = {};
     Reject([&] { applyStore.OpenMovie(&workingName, false, nullptr, state.get(), invalidPath, loose.container,
                                      readStock); },
-           "Path rejected");
+           RejectedPackagePath);
     Check(stockReads == 1 && !loose.container.document && !loose.container.services &&
           mm_movie_package_active_count(state.get()) == 0 && !mm_vfs_mounted(vfs.get(), "v3dmm"));
 
@@ -617,7 +641,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(bool(retryState));
     invalidPath.error = {};
     Reject([&] { applyStore.OpenMovie(&bundleName, false, &wrappedName, retryState.get(), invalidPath, wrapped, readStock); },
-           "Path rejected");
+           RejectedPackagePath);
     char stagedPath[MM_STRING_UTF8_MAX + 1];
     Check(!wrapped.document && !wrapped.services && fs::is_empty(workspace) &&
           mm_native_filename_utf8(&wrappedName, stagedPath, sizeof(stagedPath)) && fs::equivalent(fs::u8path(stagedPath), files.movie));
@@ -660,23 +684,25 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
         StudioV3dmm::PackageFileAccess files;
         auto services = StudioV3dmm::PackageFileAccess::Services(false);
         services.read = read;
-        files.CheckMount(mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, &files, nullptr));
+        files.CheckMount(mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, files.Context(), nullptr));
     };
     mount();
     const auto published = filesystem.Resolve("v3dmm", "fixture.3cn");
     Check(published == directory / leaf && Read(published) == "CHN2");
 
-    StudioV3dmm::PackageFileAccess validation{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
+    installation.directory = (directory / std::string(256, 'x')).u8string();
+    StudioV3dmm::PackageFileAccess validation(true);
     auto services = StudioV3dmm::PackageFileAccess::Services(true);
     services.read = read;
-    const auto status = mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, &validation, nullptr);
+    const auto status = mm_movie_package_mount(filesystem.Handle(), selection.get(), &services, validation.Context(), nullptr);
     Check(status == MM_VFS_IO);
-    Reject([&] { validation.CheckMount(status); }, "Path rejected");
+    Reject([&] { validation.CheckMount(status); }, RejectedPackagePath);
+    Check(filesystem.Resolve("v3dmm", "fixture.3cn") == published);
 
     const auto filename = wide.filename().u8string();
     MMVfsPosition size{18, 42};
-    Check(!mm_vxp_mount_file_size(directory.u8string().c_str(), &size) && size.high == 18 && size.low == 42);
-    Check(mm_vxp_mount_file_size(wide.u8string().c_str(), &size) && size.high == 1);
+    Check(!mm_vxp_measure_mount_file(nullptr, directory.u8string().c_str(), &size) && size.high == 18 && size.low == 42);
+    Check(mm_vxp_measure_mount_file(nullptr, wide.u8string().c_str(), &size) && size.high == 1);
     installation.directory = wide.parent_path().u8string();
     installation.files = StudioV3dmm::CreatePackageFiles();
     const MMVxpFile oversized{"fixture.3cn", filename.c_str(), "", "", {0, 0}, 0};
@@ -911,27 +937,27 @@ void CatalogTests(const fs::path &root)
               fs::exists(fs::u8path(staged)));
 
         MM::Content::Vfs vfs;
-        const MMMoviePackageHost host{StudioV3dmm::PackageFileAccess::Services(true), nullptr, [] {}, nullptr};
+        const MMMoviePackageHost host{TestPackageFileAccess::Services(), nullptr, [] {}, nullptr};
         const std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> state(
             mm_movie_package_state_create(vfs.Handle(), &host), mm_movie_package_state_close);
         Check(bool(state));
         const auto stagedPath = fs::u8path(staged);
         const auto *dependencies = output.bundle.dependencies;
         MMMovieContainer container{};
-        StudioV3dmm::PackageFileAccess denied{[](const char *) { throw std::runtime_error("Rejected mount"); }, {}};
+        TestPackageFileAccess denied(true);
         int mountError = MM_VFS_OK;
-        Check(mm_vxp_writable_movie_activate(&output, state.get(), &denied, &container, &mountError) ==
+        Check(mm_vxp_writable_movie_activate(&output, state.get(), denied.Context(), &container, &mountError) ==
               MM_MOVIE_PACKAGE_MOUNT_FAILED && mountError == MM_VFS_IO);
         Check(output.selection == selection && output.libraries == libraries && output.bundle.archive.path == staged &&
               output.bundle.dependencies == dependencies && fs::exists(stagedPath) && !container.document &&
               !container.services && !mm_movie_package_active_count(state.get()));
 
-        StudioV3dmm::PackageFileAccess files;
-        Check(mm_vxp_writable_movie_activate(&output, state.get(), &files, &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
+        TestPackageFileAccess files;
+        Check(mm_vxp_writable_movie_activate(&output, state.get(), files.Context(), &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
         std::unique_ptr<void, void (*)(void *)> document(container.document, container.services->release);
         Check(!output.selection && !output.libraries && !output.bundle.archive.path && !output.bundle.dependencies &&
               container.services->bundled(document.get()) && mm_movie_package_active_count(state.get()) == 2);
-        Check(mm_vxp_writable_movie_activate(&output, state.get(), &files, &container, nullptr) ==
+        Check(mm_vxp_writable_movie_activate(&output, state.get(), files.Context(), &container, nullptr) ==
               MM_MOVIE_PACKAGE_NO_DOCUMENT && container.document == document.get());
         mm_vxp_writable_movie_close(&output);
         Check(Read(stagedPath) == Read(movie.file));

@@ -51104,3 +51104,20 @@ wide filename compilation on Windows. The seven Studio Options checks
 passed. Retail pack comparison matched eight Doraemon archives and 11,082
 Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-vmm-open-names`.
+
+### Native mounted package path validation and sizing
+
+The V3DMM test checked that Studio rejects an overlong mounted member path
+and keeps the previous mount. It also exercised wide file sizes and the
+existing portable content budget. The Linux fixture measured a real
+file whose path exceeded the legacy limit with the Marcus profile, rejected
+it with the Studio profile, and checked that failures left the size intact.
+Headless Studio saved and reopened a movie with its original embedded
+expansion archive bytes.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64. The seven
+Studio Options checks passed. Retail pack comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-vxp-mount-sizing`.
