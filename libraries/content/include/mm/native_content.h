@@ -37,6 +37,15 @@ int mm_vfs_mount_retail_utf8(MMVfs *, const char *root, MMStockRetailLayout, MMN
 int mm_stock_inspect_external_utf8(const char *root, const MMStockExpansionDefinition *, MMStockStatus *, char **path,
                                    MMNativeContentError, void *diagnostics);
 
+#ifndef _WIN32
+/* Read the POSIX products.tsv under an existing, absolute native byte root.
+ * Return MISSING for an absent manifest and INVALID for a malformed root,
+ * non-directory root, or invalid file type, size, or format. A missing root
+ * is an I/O error. Only READY publishes an owned snapshot, and native_error
+ * receives errno when available. */
+MMStockStatus mm_native_read_product_manifest(const char *root, MMStockProductSnapshot **, int *native_error);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

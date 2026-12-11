@@ -51238,3 +51238,20 @@ embedded-archive round trips. Retail comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-legacy-product-rows`.
+
+### Native POSIX product manifest I/O
+
+The Studio content test ran against real Linux files. It checked an optional
+missing manifest, an exact 1 MiB manifest, rejection one byte over the limit,
+manifest symlinks, a FIFO, and native errors for a missing root, a path under
+a regular file, and a symlink loop. A Linux fixture appended one byte after
+the open handle was measured. The bounded read rejected the growth and kept
+the caller's previous snapshot. The C89 manifest reader also compiled with
+strict checks for Linux x64 and macOS arm64.
+
+The Windows groups passed 54 tests on x64 and 27 on x86, and the Unicode
+registry test passed separately. Headless Studio passed the VMM checks for
+managed stock and retained embedded archives. All seven Options workflows
+passed. Retail comparison matched eight Doraemon archives and 11,082
+Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-posix-product-manifest`.

@@ -4454,7 +4454,9 @@ units of unchanged rows, adds eligible expansion rows in stock order and
 handles the base and portable fallback products. Validation precedes
 publication, with distinct results for duplicate source IDs and misuse
 of reserved source 6. The registry and TSV readers store counted, terminated
-fields in a native snapshot and discard partial input on failure. Pack
+fields in a native snapshot and discard partial input on failure.
+`native_products_posix.c` checks the content root and the open manifest
+handle, then reads and parses the optional file within its byte limit. Pack
 inspection reads that snapshot before the pack runtime publishes the final
 catalogue after stock mounting. Startup reads the final snapshot in
 publication order, and the archive and stock resolvers borrow the same rows

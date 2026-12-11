@@ -79,6 +79,8 @@ add_test(NAME presentation-capture COMMAND presentation-capture-test)
 target_link_libraries(mcp-io-test PRIVATE studio-mcp-io)
 if(WIN32)
   target_link_libraries(studio-content PRIVATE advapi32)
+else()
+  target_link_libraries(studio-content PRIVATE mm-native-content)
 endif()
 add_executable(studio-content-test EXCLUDE_FROM_ALL tests/studio_content_test.cpp)
 target_link_libraries(studio-content-test PRIVATE studio-content)
@@ -2307,11 +2309,17 @@ if(BUILD_TESTING)
   add_dependencies(core-checks content-vfs-test)
   find_program(VFS_C89_COMPILER NAMES clang gcc)
   if(VFS_C89_COMPILER)
+    set(content_vfs_c89_posix_sources)
+    if(NOT WIN32)
+      list(APPEND content_vfs_c89_posix_sources "${PROJECT_SOURCE_DIR}/libraries/content/src/native_products_posix.c")
+    endif()
     add_test(NAME content-vfs-c89 COMMAND "${VFS_C89_COMPILER}" -std=c89 -pedantic-errors
       -Werror=declaration-after-statement -Wall -Wextra -fsyntax-only
       "-I${PROJECT_SOURCE_DIR}/libraries/content/include"
+      "-I${PROJECT_SOURCE_DIR}/libraries/engine/include"
       "${PROJECT_SOURCE_DIR}/libraries/content/src/content_vfs.c"
       "${PROJECT_SOURCE_DIR}/libraries/content/src/stock_content.c"
+      ${content_vfs_c89_posix_sources}
       "${PROJECT_SOURCE_DIR}/tests/content_vfs_test.c")
   endif()
   add_dependencies(core-checks v3dmm-test)

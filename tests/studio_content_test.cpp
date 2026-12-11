@@ -13,6 +13,7 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#include <cerrno>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -194,17 +195,18 @@ static bool Platform()
 {
     char directory[] = "/tmp/3dmm-content-XXXXXX";
     Check(mkdtemp(directory) != nullptr);
-    const std::string root(directory), path = root + "/products.tsv";
+    const std::string root(directory), path = root + "/products.tsv", linked = root + "/linked.tsv";
     struct Cleanup
     {
-        const std::string &root, &path;
+        const std::string &root, &path, &linked;
         ~Cleanup()
         {
             unlink(path.c_str());
+            unlink(linked.c_str());
             rmdir(path.c_str());
             rmdir(root.c_str());
         }
-    } cleanup{root, path};
+    } cleanup{root, path, linked};
     auto products = ReadProducts(root.c_str());
     Check(products.status == Status::Ready && Count(products) == 0);
     const auto write = [&](const std::string &text) {
@@ -219,17 +221,35 @@ static bool Platform()
     Check(products.status == Status::Ready && Count(products) == 2);
     const auto *expansion = mm_stock_product_snapshot_at(products.rows.get(), 1);
     Check(Id(expansion) == "2" && Title(expansion) == "Expansion/EXP");
+    Check(ReadProducts(path.c_str()).status == Status::Invalid);
+    const auto nested = ReadProducts((path + "/child").c_str());
+    Check(nested.status == Status::Error && nested.error == ENOTDIR);
+    Check(std::rename(path.c_str(), linked.c_str()) == 0 && symlink("linked.tsv", path.c_str()) == 0);
+    products = ReadProducts((root + "/").c_str());
+    Check(products.status == Status::Ready && Count(products) == 2);
+    Check(unlink(path.c_str()) == 0 && unlink(linked.c_str()) == 0);
     Check(write("1\tValid\n2 malformed"));
     products = ReadProducts(root.c_str());
     Check(products.status == Status::Invalid && Count(products) == 0);
-    Check(write(std::string(1024 * 1024 + 1, '#')));
+    const std::string last = "\n11\tFinal/F";
+    const auto bounded = std::string(MM_STOCK_PRODUCTS_TSV_LIMIT - last.size(), '#') + last;
+    Check(write(bounded));
+    products = ReadProducts(root.c_str());
+    Check(products.status == Status::Ready && Count(products) == 1 &&
+          Title(mm_stock_product_snapshot_at(products.rows.get(), 0)) == "Final/F");
+    Check(write(bounded + '\n'));
     Check(ReadProducts(root.c_str()).status == Status::Invalid);
     Check(unlink(path.c_str()) == 0 && mkdir(path.c_str(), 0700) == 0);
     Check(ReadProducts(root.c_str()).status == Status::Invalid);
     Check(rmdir(path.c_str()) == 0 && mkfifo(path.c_str(), 0600) == 0);
     Check(ReadProducts(root.c_str()).status == Status::Invalid); // Must not block waiting for a writer.
     Check(unlink(path.c_str()) == 0);
-    Check(ReadProducts((root + "/absent").c_str()).status == Status::Error);
+    Check(symlink("products.tsv", path.c_str()) == 0);
+    const auto loop = ReadProducts(root.c_str());
+    Check(loop.status == Status::Error && loop.error == ELOOP);
+    Check(unlink(path.c_str()) == 0);
+    const auto absent = ReadProducts((root + "/absent").c_str());
+    Check(absent.status == Status::Error && absent.error == ENOENT);
     Check(ReadProducts(nullptr).status == Status::Invalid);
     Check(ReadProducts("relative").status == Status::Invalid);
     return true;

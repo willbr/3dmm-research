@@ -6698,9 +6698,13 @@ Pack inspection borrows that snapshot, and publication builds the final
 catalogue directly from it. A partial read or malformed manifest leaves the
 caller's previous output intact.
 
-Next, move the POSIX manifest open, regular-file check and bounded read into
-the native content services, keeping the existing optional-file and error
-behavior.
+The C89 POSIX adapter now opens the manifest with non-blocking file access,
+checks the open handle, and reads through the 1 MiB limit with one extra
+byte to detect growth. Missing manifests still permit the existing fallback,
+while native errors and malformed content retain their separate outcomes.
+
+Next, move Windows product registry key access and enumeration into the
+native content services, retaining the 32-bit view and native diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
