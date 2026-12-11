@@ -6532,8 +6532,15 @@ the destination and preserves the pending generation if the destination is
 occupied. Studio supplies generation entropy, archive and manifest I/O, and
 diagnostics.
 
-Next, move installed-pack inspection and retirement into C89, including
-generation-path admission, manifest loading and owned-file removal.
+C89 now admits installed and pending generation paths, loads manifests in
+native text mode, and checks archive sizes or digests as requested. It
+removes unchanged owned files in manifest order, preserves changed and
+unowned entries, and leaves the manifest available when a removal fails.
+Publication uses the same manifest reader and digest checker. Studio
+supplies the staged-path comparison and formats native errors.
+
+Next, move managed-folder source enumeration, archive copy and validation,
+and manifest writing to native C89 services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

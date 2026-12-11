@@ -1,6 +1,10 @@
 /* Licensed under the MIT License. */
 #include "mm/managed_pack.h"
+#include "mm/native_path.h"
+#include "mm/native_stdio.h"
+#include "managed_path.h"
 #include "package_json.h"
+#include "stock_files.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -232,66 +236,368 @@ void mm_managed_manifest_destroy(MMManagedManifest *manifest)
     }
 }
 
-static MMManagedResult check_digest(const MMManagedServices *services, const OwnedFile *file)
+typedef struct ManagedDirectory
 {
-    char digest[MM_SHA256_TEXT_BYTES];
-    if (!services->hash_file(services->context, file->name, digest))
-        return MM_MANAGED_HOST_ERROR;
-    return memcmp(digest, file->digest, sizeof(digest) - 1) ? MM_MANAGED_FILE_CHANGED : MM_MANAGED_OK;
+    const char *path;
+    MMManagedDirectoryError report;
+    void *context;
+} ManagedDirectory;
+
+typedef enum ManagedCheck
+{
+    CHECK_SIZE, CHECK_CONTENT, CHECK_PENDING
+} ManagedCheck;
+
+static MMManagedResult file_error(const ManagedDirectory *directory, MMManagedDirectoryOperation operation,
+                                  const char *path, int code)
+{
+    directory->report(directory->context, operation, path, NULL, code);
+    return MM_MANAGED_HOST_ERROR;
 }
 
-MMManagedResult mm_managed_verify(const MMManagedManifest *manifest, const MMManagedServices *services,
-                                  MMManagedCheck check)
+static MMManagedResult file_type(const ManagedDirectory *directory, const char *path, MMManagedFileType *type)
 {
-    size_t index;
-    for (index = 0; index < manifest->count; ++index)
+    int error, status = mm_native_path_symlink_status_utf8(path, &error);
+    if (status < 0)
+        return file_error(directory, MM_MANAGED_DIRECTORY_PATH_STATUS, path, error);
+    if (status)
+        *type = MM_MANAGED_OTHER;
+    else
     {
-        const OwnedFile *file = &manifest->files[index];
-        if (check != MM_MANAGED_PUBLISH)
+        status = mm_native_path_is_regular_utf8(path, &error);
+        if (status < 0)
+            return file_error(directory, MM_MANAGED_DIRECTORY_PATH_STATUS, path, error);
+        if (status)
+            *type = MM_MANAGED_REGULAR;
+        else
         {
-            MMManagedFileInfo info;
-            if (!services->stat_file(services->context, file->name, 1, &info))
-                return MM_MANAGED_HOST_ERROR;
-            if (info.type != MM_MANAGED_REGULAR || mm_wide_compare(info.size, file->size))
-                return MM_MANAGED_FILE_CHANGED;
-        }
-        if (check != MM_MANAGED_INSPECT_SIZE)
-        {
-            const MMManagedResult result = check_digest(services, file);
-            if (result != MM_MANAGED_OK)
-                return result;
+            status = mm_native_path_exists_utf8(path, &error);
+            if (status < 0)
+                return file_error(directory, MM_MANAGED_DIRECTORY_PATH_STATUS, path, error);
+            *type = status ? MM_MANAGED_OTHER : MM_MANAGED_MISSING;
         }
     }
     return MM_MANAGED_OK;
 }
 
-MMManagedResult mm_managed_cleanup(const MMManagedManifest *manifest, const MMManagedServices *services, size_t *kept)
+static MMManagedResult load_manifest(const ManagedDirectory *directory, const char *path,
+                                     const MMStockExpansionDefinition *definition, MMManagedManifest **manifest,
+                                     const char **detail)
 {
-    size_t index, retained = 0;
-    for (index = 0; index < manifest->count; ++index)
+    FILE *file;
+    char *text;
+    MMWide size;
+    size_t bytes;
+    int error;
+    MMManagedFileType type;
+    MMManagedResult result = file_type(directory, path, &type);
+    if (result != MM_MANAGED_OK)
+        return result;
+    if (type != MM_MANAGED_REGULAR)
+        return MM_MANAGED_INVALID_JSON;
+    error = mm_native_path_file_size_utf8(path, &size);
+    if (error)
+        return file_error(directory, MM_MANAGED_FILE_SIZE, path, error);
+    if (size.high || size.low > MM_MANAGED_MANIFEST_LIMIT)
+        return MM_MANAGED_INVALID_JSON;
+    text = malloc((size_t)size.low + 1);
+    if (!text)
+        return MM_MANAGED_MEMORY;
+    result = MM_MANAGED_INVALID_JSON;
+    file = mm_native_stdio_open_text_utf8(path);
+    if (file)
     {
-        const OwnedFile *file = &manifest->files[index];
-        MMManagedFileInfo info;
-        MMManagedResult result;
-        int removed;
-        if (!services->stat_file(services->context, file->name, 0, &info))
-            return MM_MANAGED_HOST_ERROR;
-        if (info.type == MM_MANAGED_MISSING)
-            continue;
-        result = info.type == MM_MANAGED_REGULAR ? check_digest(services, file) : MM_MANAGED_FILE_CHANGED;
-        if (result == MM_MANAGED_FILE_CHANGED)
-        {
-            ++retained;
-            continue;
-        }
+        /* A text-mode read can consume fewer bytes than the on-disk size. */
+        bytes = fread(text, 1, (size_t)size.low + 1, file);
+        if (!ferror(file) && feof(file))
+            result = mm_managed_manifest_read(text, bytes, definition->key, definition->archives,
+                                              definition->archive_count, manifest, detail);
+        fclose(file);
+    }
+    free(text);
+    return result;
+}
+
+static MMManagedResult check_digest(const ManagedDirectory *directory, const char *path, const OwnedFile *owned)
+{
+    MMSha256 hash;
+    char digest[MM_SHA256_TEXT_BYTES], buffer[65536];
+    size_t count;
+    int complete;
+    FILE *file = mm_native_stdio_open_input_utf8(path);
+    if (!file)
+        return file_error(directory, MM_MANAGED_FILE_HASH_OPEN, path, 0);
+    mm_sha256_init(&hash);
+    while ((count = fread(buffer, 1, sizeof(buffer), file)) != 0)
+        mm_sha256_update(&hash, buffer, count);
+    complete = feof(file) && !ferror(file);
+    fclose(file);
+    if (!complete)
+        return file_error(directory, MM_MANAGED_FILE_HASH_READ, path, 0);
+    mm_sha256_digest(&hash, digest);
+    return memcmp(digest, owned->digest, MM_SHA256_TEXT_BYTES - 1) ? MM_MANAGED_FILE_CHANGED : MM_MANAGED_OK;
+}
+
+static MMManagedResult verify_file(const ManagedDirectory *directory, const char *path, const OwnedFile *file,
+                                   ManagedCheck check)
+{
+    if (check != CHECK_PENDING)
+    {
+        MMManagedFileType type;
+        MMWide size;
+        int error;
+        const MMManagedResult result = file_type(directory, path, &type);
         if (result != MM_MANAGED_OK)
             return result;
-        removed = services->remove_file(services->context, file->name);
-        if (removed <= 0)
-            return removed < 0 ? MM_MANAGED_HOST_ERROR : MM_MANAGED_REMOVE_FAILED;
+        if (type != MM_MANAGED_REGULAR)
+            return MM_MANAGED_FILE_CHANGED;
+        error = mm_native_path_file_size_utf8(path, &size);
+        if (error)
+            return file_error(directory, MM_MANAGED_FILE_SIZE, path, error);
+        if (mm_wide_compare(size, file->size))
+            return MM_MANAGED_FILE_CHANGED;
     }
-    if (!services->finish_removal(services->context))
-        return MM_MANAGED_HOST_ERROR;
-    *kept = retained;
-    return MM_MANAGED_OK;
+    return check == CHECK_SIZE ? MM_MANAGED_OK : check_digest(directory, path, file);
+}
+
+static MMManagedResult verify_directory(const ManagedDirectory *directory, const MMStockExpansionDefinition *definition,
+                                        ManagedCheck check, const char **detail)
+{
+    MMManagedManifest *manifest = NULL;
+    char *path = mm_stock_path_utf8(directory->path, "pack.json");
+    MMManagedResult result;
+    size_t index;
+    if (!path)
+        return MM_MANAGED_MEMORY;
+    result = load_manifest(directory, path, definition, &manifest, detail);
+    free(path);
+    if (result != MM_MANAGED_OK)
+        return result;
+    for (index = 0; index < manifest->count && result == MM_MANAGED_OK; ++index)
+    {
+        const OwnedFile *file = &manifest->files[index];
+        path = mm_stock_path_utf8(directory->path, file->name);
+        result = path ? verify_file(directory, path, file, check) : MM_MANAGED_MEMORY;
+        free(path);
+    }
+    mm_managed_manifest_destroy(manifest);
+    return result;
+}
+
+MMManagedResult mm_managed_inspect(const char *root, const MMStockExpansionDefinition *definition,
+                                   const char *generation, size_t length, int hashes, char **path, const char **detail,
+                                   MMManagedDirectoryError report, void *context)
+{
+    char *checked;
+    ManagedDirectory directory;
+    const MMManagedResult result = mm_managed_check_path(root, definition->key, generation, length, &checked,
+                                                       context, report);
+    *detail = NULL;
+    *path = NULL;
+    if (result != MM_MANAGED_OK)
+    {
+        free(checked);
+        return result;
+    }
+    directory.path = *path = checked;
+    directory.report = report;
+    directory.context = context;
+    return verify_directory(&directory, definition, hashes ? CHECK_CONTENT : CHECK_SIZE, detail);
+}
+
+static MMManagedResult remove_entry(const ManagedDirectory *directory, const char *path, int required)
+{
+    int error;
+    const int removed = mm_native_remove_entry_utf8(path, &error);
+    if (removed < 0)
+        return file_error(directory, MM_MANAGED_DIRECTORY_REMOVE, path, error);
+    return !removed && required ? MM_MANAGED_REMOVE_FAILED : MM_MANAGED_OK;
+}
+
+static MMManagedResult retire_file(const ManagedDirectory *directory, const OwnedFile *file, size_t *retained)
+{
+    MMManagedFileType type;
+    MMManagedResult result;
+    char *path = mm_stock_path_utf8(directory->path, file->name);
+    if (!path)
+        return MM_MANAGED_MEMORY;
+    result = file_type(directory, path, &type);
+    if (result == MM_MANAGED_OK && type != MM_MANAGED_MISSING)
+    {
+        result = type == MM_MANAGED_REGULAR ? check_digest(directory, path, file) : MM_MANAGED_FILE_CHANGED;
+        if (result == MM_MANAGED_OK)
+            result = remove_entry(directory, path, 1);
+        else if (result == MM_MANAGED_FILE_CHANGED)
+        {
+            ++*retained;
+            result = MM_MANAGED_OK;
+        }
+    }
+    free(path);
+    return result;
+}
+
+static MMManagedResult retire_empty(const ManagedDirectory *directory, int *occupied)
+{
+    int error, scanning;
+    int empty = mm_native_directory_is_empty_utf8(directory->path, &error, &scanning);
+    if (empty < 0)
+        return file_error(directory, MM_MANAGED_DIRECTORY_IS_EMPTY, directory->path, error);
+    if (!scanning)
+    {
+        /* The previous store also treated a zero-byte regular leaf as empty. */
+        const int regular = mm_native_path_is_regular_utf8(directory->path, &error);
+        if (regular < 0)
+            return file_error(directory, MM_MANAGED_DIRECTORY_IS_EMPTY, directory->path, error);
+        if (regular)
+        {
+            MMWide size;
+            error = mm_native_path_file_size_utf8(directory->path, &size);
+            if (error)
+                return file_error(directory, MM_MANAGED_DIRECTORY_IS_EMPTY, directory->path, error);
+            empty = !size.low && !size.high;
+        }
+    }
+    *occupied = !empty;
+    return empty ? remove_entry(directory, directory->path, 0) : MM_MANAGED_OK;
+}
+
+static MMManagedResult retire_directory(const ManagedDirectory *directory, const MMStockExpansionDefinition *definition,
+                                        int allow_retired, size_t *kept, const char **detail)
+{
+    MMManagedManifest *manifest = NULL;
+    char *path;
+    MMManagedResult result;
+    size_t index, retained = 0;
+    int error, occupied, exists = mm_native_path_exists_utf8(directory->path, &error);
+    if (exists < 0)
+        return file_error(directory, MM_MANAGED_DIRECTORY_EXISTS, directory->path, error);
+    if (!exists)
+        return MM_MANAGED_OK;
+    path = mm_stock_path_utf8(directory->path, "pack.json");
+    if (!path)
+        return MM_MANAGED_MEMORY;
+    if (allow_retired)
+    {
+        exists = mm_native_path_exists_utf8(path, &error);
+        if (exists <= 0)
+        {
+            result = exists ? file_error(directory, MM_MANAGED_DIRECTORY_EXISTS, path, error)
+                            : retire_empty(directory, &occupied);
+            if (result == MM_MANAGED_OK)
+                *kept = (size_t)occupied;
+            free(path);
+            return result;
+        }
+    }
+    result = load_manifest(directory, path, definition, &manifest, detail);
+    if (result == MM_MANAGED_OK)
+    {
+        for (index = 0; index < manifest->count && result == MM_MANAGED_OK; ++index)
+            result = retire_file(directory, &manifest->files[index], &retained);
+        if (result == MM_MANAGED_OK)
+            result = remove_entry(directory, path, 0);
+        if (result == MM_MANAGED_OK)
+            result = retire_empty(directory, &occupied);
+        if (result == MM_MANAGED_OK)
+            *kept = retained;
+    }
+    mm_managed_manifest_destroy(manifest);
+    free(path);
+    return result;
+}
+
+MMManagedResult mm_managed_retire(const char *root, const MMStockExpansionDefinition *definition,
+                                  const char *generation, size_t length, MMManagedRetirement action, size_t *kept,
+                                  const char **detail, MMManagedDirectoryError report, void *context)
+{
+    const char *folder = action == MM_MANAGED_DISCARD_PENDING ? ".pending" : definition->key;
+    char *checked;
+    ManagedDirectory directory;
+    MMManagedResult result = mm_managed_check_path(root, folder, generation, length, &checked, context, report);
+    *kept = 0;
+    *detail = NULL;
+    if (result == MM_MANAGED_OK)
+    {
+        directory.path = checked;
+        directory.report = report;
+        directory.context = context;
+        result = retire_directory(&directory, definition, action == MM_MANAGED_REMOVE_INSTALLED, kept, detail);
+    }
+    free(checked);
+    return result;
+}
+
+static MMManagedResult publish_directory(const char *parent, const char *pending, const char *destination,
+                                          const MMManagedPublishServices *services)
+{
+    MMManagedDirectoryOperation operation;
+    const char *path = destination, *other = NULL;
+    int error, occupied;
+    if (mm_native_directory_ensure_utf8(parent, &error) != 1)
+    {
+        operation = MM_MANAGED_DIRECTORY_CREATE_PARENT;
+        path = parent;
+    }
+    else
+    {
+        occupied = mm_native_path_exists_utf8(destination, &error);
+        if (occupied < 0)
+            operation = MM_MANAGED_DIRECTORY_PATH_STATUS;
+        else if (occupied)
+            operation = MM_MANAGED_DIRECTORY_PUBLISH_COLLISION;
+        else
+        {
+            error = mm_native_directory_publish_utf8_result(pending, destination);
+            if (!error)
+                return MM_MANAGED_OK;
+            if (mm_native_path_exists_utf8(destination, NULL) > 0)
+                operation = MM_MANAGED_DIRECTORY_PUBLISH_COLLISION;
+            else
+            {
+                operation = MM_MANAGED_DIRECTORY_RENAME;
+                path = pending;
+                other = destination;
+            }
+        }
+    }
+    services->directory_error(services->context, operation, path, other, error);
+    return MM_MANAGED_HOST_ERROR;
+}
+
+MMManagedResult mm_managed_publish(const char *root, const MMStockExpansionDefinition *definition,
+                                   const char *generation, size_t length, const MMManagedPublishServices *services,
+                                   const char **detail)
+{
+    void *context = services->context;
+    char *pending, *destination = NULL, *parent = NULL;
+    ManagedDirectory directory;
+    MMManagedResult result = mm_managed_check_path(root, ".pending", generation, length, &pending, context,
+                                                  services->directory_error);
+    *detail = NULL;
+    if (result != MM_MANAGED_OK)
+        goto done;
+    if (!services->match_pending(context, pending))
+    {
+        result = MM_MANAGED_HOST_ERROR;
+        goto done;
+    }
+    directory.path = pending;
+    directory.report = services->directory_error;
+    directory.context = context;
+    result = verify_directory(&directory, definition, CHECK_PENDING, detail);
+    if (result != MM_MANAGED_OK)
+        goto done;
+    result = mm_managed_check_path(root, definition->key, generation, length, &destination, context,
+                                   services->directory_error);
+    if (result == MM_MANAGED_OK)
+    {
+        parent = mm_stock_path_utf8(root, definition->key);
+        result = parent ? publish_directory(parent, pending, destination, services) : MM_MANAGED_MEMORY;
+    }
+done:
+    free(pending);
+    free(destination);
+    free(parent);
+    return result;
 }

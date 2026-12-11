@@ -117,6 +117,11 @@ FILE *mm_native_stdio_open_input_utf8(const char *path)
     return open_stdio_utf8(path, L"rb");
 }
 
+FILE *mm_native_stdio_open_text_utf8(const char *path)
+{
+    return open_stdio_utf8(path, L"rt");
+}
+
 FILE *mm_native_stdio_open_output_utf8(const char *path)
 {
     return open_stdio_utf8(path, L"wb");
@@ -1293,6 +1298,35 @@ static int mark_stage_entry_deleted(HANDLE file)
 #endif
     disposition.DeleteFile = TRUE;
     return SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition)) != 0;
+}
+
+int mm_native_remove_entry_utf8(const char *path, int *error)
+{
+    int status, removed = 0;
+    WCHAR *wide = wide_path(path, &status);
+    DWORD code = wide ? ERROR_SUCCESS : wide_path_error(status);
+    if (wide)
+    {
+        HANDLE file = CreateFileW(wide, DELETE | FILE_READ_ATTRIBUTES,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                                  FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+        if (file == INVALID_HANDLE_VALUE)
+        {
+            code = GetLastError();
+            if (missing_path_error(code))
+                code = ERROR_SUCCESS;
+        }
+        else
+        {
+            removed = mark_stage_entry_deleted(file);
+            if (!removed)
+                code = GetLastError();
+            CloseHandle(file);
+        }
+        free(wide);
+    }
+    *error = (int)code;
+    return code == ERROR_SUCCESS ? removed : -1;
 }
 
 static StageDirectory *push_stage_directory(StageDirectory *parent, WCHAR *path, HANDLE file)

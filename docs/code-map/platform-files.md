@@ -168,6 +168,9 @@ and read/write sharing. On POSIX the umask applies to the created file.
 The ISO cache checks both writes and stream close before publication.
 The buffered input service also opens UTF-8 paths. The ISO cache
 reads the exact manifest length and tests for EOF on the same stream.
+Managed-pack manifests use the buffered text variant to preserve Windows
+line ending and end-of-file handling. The reader checks physical size before
+opening and requires text EOF within that bound.
 The native symbolic-link query tests the leaf's type. It distinguishes
 Windows symbolic links from junctions and uses `lstat` on POSIX. Its
 checked form reports a native lookup error separately from a missing leaf.
@@ -198,6 +201,10 @@ replace an empty directory created after that check. A failed move reports
 the native error so the pending installation can be retried.
 Studio's managed ISO stage also uses a guarded nonrecursive removal.
 The operation removes one flat named entry or the empty stage itself.
+Managed-pack retirement uses the native single-entry removal service. It
+removes a file, a link itself, or an empty directory and distinguishes a
+missing path from a failed removal. Retirement checks file type and digest
+before removing an owned archive.
 POSIX resolves it with directory descriptors, and Windows verifies the
 opened parent and stage paths. A link at the stage path is left in place
 and a link at a named entry is removed as an entry.

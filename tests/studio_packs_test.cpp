@@ -2,6 +2,7 @@
 #include "studio_packs.h"
 #include "pack_hash.h"
 #include "iso_cache.h"
+#include "mm/managed_pack.h"
 #include "mm/nick_expansion.h"
 #include "mm/stock_content.h"
 #include <chrono>
@@ -93,6 +94,24 @@ void ManifestValidation(Store &store, Id id, const MMStockExpansionDefinition &d
     repeated.insert(1, "\"schema\": false, \"ignored\": {\"nested\": [\"escaped \\\" quote\"]},");
     Write(path, "\xef\xbb\xbf" + repeated + std::string("\0trailing", 9));
     Check(store.Inspect(id, pref, true).valid);
+
+    std::string crlf;
+    for (char c : original)
+    {
+        if (c == '\n')
+            crlf += '\r';
+        crlf += c;
+    }
+    Write(path, crlf);
+    Check(store.Inspect(id, pref, true).valid);
+#ifdef _WIN32
+    Write(path, crlf + '\x1a' + "ignored after text EOF");
+    Check(store.Inspect(id, pref, true).valid);
+#endif
+    Write(path, crlf + std::string(MM_MANAGED_MANIFEST_LIMIT + 1 - crlf.size(), ' '));
+    const auto tooLarge = store.Inspect(id, pref, true);
+    Check(!tooLarge.valid && fs::u8path(tooLarge.path) == installed &&
+          tooLarge.error == "The pack installation manifest is missing or invalid");
 
     auto foreign = original;
     const std::string lastName = def.archives[def.archive_count - 1];

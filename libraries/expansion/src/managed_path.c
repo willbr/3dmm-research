@@ -99,3 +99,36 @@ done:
     free(paths[0]);
     return result;
 }
+
+MMManagedResult mm_managed_check_path(const char *root, const char *folder, const char *generation, size_t length,
+                                  char **output, void *context, MMManagedDirectoryError report)
+{
+    MMManagedDirectoryOperation operation;
+    int error;
+    const MMManagedPathResult result = mm_managed_generation_path_utf8(root, folder, generation, length, output, &error);
+    switch (result)
+    {
+    case MM_MANAGED_PATH_OK:
+        return MM_MANAGED_OK;
+    case MM_MANAGED_PATH_MEMORY:
+        return MM_MANAGED_MEMORY;
+    case MM_MANAGED_PATH_INVALID:
+        operation = MM_MANAGED_DIRECTORY_GENERATION;
+        break;
+    case MM_MANAGED_PATH_LINK:
+        operation = MM_MANAGED_DIRECTORY_LINK;
+        break;
+    case MM_MANAGED_PATH_OUTSIDE_ROOT:
+        operation = MM_MANAGED_DIRECTORY_OUTSIDE_ROOT;
+        break;
+    case MM_MANAGED_PATH_STATUS:
+    default:
+        operation = MM_MANAGED_DIRECTORY_PATH_STATUS;
+        break;
+    case MM_MANAGED_PATH_CANONICAL:
+        operation = MM_MANAGED_DIRECTORY_CANONICAL;
+        break;
+    }
+    report(context, operation, *output ? *output : root, NULL, error);
+    return MM_MANAGED_HOST_ERROR;
+}

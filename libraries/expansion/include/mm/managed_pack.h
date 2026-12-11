@@ -51,40 +51,17 @@ extern "C"
         MMWide size;
     } MMManagedFileInfo;
 
-    typedef struct MMManagedServices
-    {
-        void *context;
-        /* Report links as OTHER. The size is required only when with_size is set. */
-        int (*stat_file)(void *, const char *name, int with_size, MMManagedFileInfo *);
-        int (*hash_file)(void *, const char *name, char digest[MM_SHA256_TEXT_BYTES]);
-        /* Return 1 for a removed file, 0 for a file that vanished, -1 on error. */
-        int (*remove_file)(void *, const char *name);
-        /* Retire the manifest and remove the generation directory if empty. */
-        int (*finish_removal)(void *);
-    } MMManagedServices;
-
-    typedef enum MMManagedCheck
-    {
-        MM_MANAGED_INSPECT_SIZE,
-        MM_MANAGED_INSPECT_CONTENT,
-        MM_MANAGED_PUBLISH
-    } MMManagedCheck;
-
-    MMManagedResult mm_managed_verify(const MMManagedManifest *, const MMManagedServices *, MMManagedCheck);
-    /* Process records in manifest order and retain changed files and links.
-     * An owned-file failure leaves the manifest available for retry. */
-    MMManagedResult mm_managed_cleanup(const MMManagedManifest *, const MMManagedServices *, size_t *kept);
-
     typedef enum MMManagedDirectoryOperation
     {
         MM_MANAGED_DIRECTORY_GENERATION, MM_MANAGED_DIRECTORY_LINK, MM_MANAGED_DIRECTORY_OUTSIDE_ROOT,
         MM_MANAGED_DIRECTORY_CREATE_PARENT, MM_MANAGED_DIRECTORY_CANONICAL, MM_MANAGED_DIRECTORY_CREATE,
         MM_MANAGED_DIRECTORY_COLLISION, MM_MANAGED_DIRECTORY_REMOVE, MM_MANAGED_DIRECTORY_PATH_STATUS,
-        MM_MANAGED_DIRECTORY_PUBLISH_COLLISION, MM_MANAGED_DIRECTORY_RENAME
+        MM_MANAGED_DIRECTORY_PUBLISH_COLLISION, MM_MANAGED_DIRECTORY_RENAME, MM_MANAGED_DIRECTORY_EXISTS,
+        MM_MANAGED_DIRECTORY_IS_EMPTY, MM_MANAGED_FILE_SIZE, MM_MANAGED_FILE_HASH_OPEN, MM_MANAGED_FILE_HASH_READ
     } MMManagedDirectoryOperation;
 
-    /* Borrow path details until the callback returns. Other identifies a
-     * catalogue leaf for removal, or the destination for a failed rename. */
+    /* Borrow path details until the callback returns. Other identifies an ISO
+     * cleanup leaf or the destination for a failed rename. */
     typedef void (*MMManagedDirectoryError)(void *, MMManagedDirectoryOperation, const char *path,
                                             const char *other, int native_error);
 
@@ -129,13 +106,31 @@ extern "C"
         void *context;
         MMManagedDirectoryError directory_error;
         /* Compare the caller's staged path with the checked directory using
-         * the host path representation. Then transfer the decoded manifest
-         * and lend its verification services until publication finishes. */
-        int (*load_pending)(void *, const char *directory, MMManagedManifest **, MMManagedServices *);
+         * the host path representation. */
+        int (*match_pending)(void *, const char *directory);
     } MMManagedPublishServices;
 
-    MMManagedResult mm_managed_publish(const char *root, const char *pack, const char *generation, size_t length,
-                                       const MMManagedPublishServices *);
+    MMManagedResult mm_managed_publish(const char *root, const MMStockExpansionDefinition *, const char *generation,
+                                       size_t length, const MMManagedPublishServices *, const char **detail);
+
+    /* Return the owned logical path after path admission, even if the manifest
+     * or its archives fail inspection. Free that path with free(). */
+    MMManagedResult mm_managed_inspect(const char *root, const MMStockExpansionDefinition *, const char *generation,
+                                       size_t length, int hashes, char **path, const char **detail,
+                                       MMManagedDirectoryError, void *context);
+
+    typedef enum MMManagedRetirement
+    {
+        MM_MANAGED_REMOVE_INSTALLED, MM_MANAGED_DISCARD_INSTALLED, MM_MANAGED_DISCARD_PENDING
+    } MMManagedRetirement;
+
+    /* Remove unchanged owned files in manifest order, then retire the manifest
+     * and any empty generation. A failed owned-file removal preserves the
+     * manifest for retry. Installed removals also admit a previously retired
+     * generation, preserving its remaining files. */
+    MMManagedResult mm_managed_retire(const char *root, const MMStockExpansionDefinition *, const char *generation,
+                                      size_t length, MMManagedRetirement, size_t *kept, const char **detail,
+                                      MMManagedDirectoryError, void *context);
 
     typedef struct MMManagedIsoStageServices
     {

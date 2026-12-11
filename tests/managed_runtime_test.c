@@ -140,6 +140,72 @@ static void test_directory_publication(void)
     CHECK(mm_native_stage_remove_tree(stage));
 }
 
+static void pack_io_error(void *context, MMManagedDirectoryOperation operation, const char *path,
+                          const char *other, int error)
+{
+    (void)context;
+    (void)other;
+    fprintf(stderr, "Unexpected pack I/O error %d for %s, native code %d\n", operation, path, error);
+    CHECK(0);
+}
+
+static void write_pack_fixture(const char *path, const char *text)
+{
+    FILE *file = mm_native_stdio_open_output_utf8(path);
+    CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+static void test_pack_inspection_and_retirement(void)
+{
+    static const char *const names[] = {"owned.3CN", "changed.3CN"};
+    static const MMStockExpansionDefinition definition = {"fixture", NULL, NULL, NULL, 0, names, 2};
+    static const char generation[] = "g-0123456789abcdef0123456789abcdef";
+    static const char manifest_text[] = "{\"schema\":\"3dmm-managed-pack-1\",\"pack\":\"fixture\",\"files\":["
+        "{\"name\":\"owned.3CN\",\"size\":3,\"sha256\":\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"},"
+        "{\"name\":\"changed.3CN\",\"size\":3,\"sha256\":\"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}]}";
+    char parent[1024], directory[1024], manifest[1024], owned[1024], changed[1024], unknown[1024], *inspected;
+    const char *root, *detail;
+    int status, error;
+    size_t kept;
+    MMNativeStage *stage = mm_native_stage_open(".", "managed-pack-", "store", &status);
+    CHECK(stage && status == MM_NATIVE_STAGE_OK);
+    root = mm_native_stage_path(stage);
+    iso_fixture_path(parent, sizeof(parent), root, definition.key);
+    iso_fixture_path(directory, sizeof(directory), parent, generation);
+    iso_fixture_path(manifest, sizeof(manifest), directory, "pack.json");
+    iso_fixture_path(owned, sizeof(owned), directory, names[0]);
+    iso_fixture_path(changed, sizeof(changed), directory, names[1]);
+    iso_fixture_path(unknown, sizeof(unknown), directory, "keep.txt");
+    CHECK(mm_native_directory_ensure_utf8(directory, NULL) == 1);
+    write_pack_fixture(manifest, manifest_text);
+    write_pack_fixture(owned, "abc");
+    write_pack_fixture(changed, "abc");
+    CHECK(mm_managed_inspect(root, &definition, generation, sizeof(generation) - 1, 1, &inspected, &detail,
+                             pack_io_error, NULL) == MM_MANAGED_OK && !detail && !strcmp(inspected, directory));
+    free(inspected);
+    write_pack_fixture(changed, "xyz");
+    write_pack_fixture(unknown, "keep me");
+    CHECK(mm_managed_inspect(root, &definition, generation, sizeof(generation) - 1, 0, &inspected, &detail,
+                             pack_io_error, NULL) == MM_MANAGED_OK);
+    free(inspected);
+    CHECK(mm_managed_inspect(root, &definition, generation, sizeof(generation) - 1, 1, &inspected, &detail,
+                             pack_io_error, NULL) == MM_MANAGED_FILE_CHANGED && !strcmp(inspected, directory));
+    free(inspected);
+#ifndef _WIN32
+    CHECK(mm_native_remove_entry_utf8(changed, &error) == 1 && symlink("keep.txt", changed) == 0);
+#endif
+    CHECK(mm_managed_retire(root, &definition, generation, sizeof(generation) - 1, MM_MANAGED_REMOVE_INSTALLED,
+                            &kept, &detail, pack_io_error, NULL) == MM_MANAGED_OK && kept == 1);
+    CHECK(!mm_native_path_exists_utf8(owned, &error) && !mm_native_path_exists_utf8(manifest, &error));
+    CHECK(mm_native_path_exists_utf8(changed, &error) == 1 && mm_native_path_exists_utf8(unknown, &error) == 1);
+#ifndef _WIN32
+    CHECK(mm_native_path_is_symlink_utf8(changed));
+#endif
+    CHECK(mm_managed_retire(root, &definition, generation, sizeof(generation) - 1, MM_MANAGED_REMOVE_INSTALLED,
+                            &kept, &detail, pack_io_error, NULL) == MM_MANAGED_OK && kept == 1);
+    CHECK(mm_native_stage_remove_tree(stage));
+}
+
 static void iso_directory_error(void *context, MMManagedDirectoryOperation operation, const char *path,
                                 const char *name, int native_error)
 {
@@ -531,6 +597,7 @@ int main(void)
 {
     test_generation_paths();
     test_directory_publication();
+    test_pack_inspection_and_retirement();
     test_iso_staging();
     test_commit();
     test_edits();

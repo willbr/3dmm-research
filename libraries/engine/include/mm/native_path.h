@@ -93,6 +93,9 @@ int mm_native_directory_ensure_utf8(const char *path, int *error);
  * Removal is nonrecursive and does not follow entry or stage links.
  * Return zero on removal or confirmed absence, or a native error. */
 int mm_native_remove_stage_entry_utf8(const char *parent, const char *stage, const char *entry);
+/* Remove one entry without following its final link. Directories must be
+ * empty. Return one on removal, zero if absent, or minus one with a native error. */
+int mm_native_remove_entry_utf8(const char *path, int *error);
 /* Rename a directory on its filesystem using the operating system's
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */

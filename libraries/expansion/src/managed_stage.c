@@ -219,39 +219,6 @@ done:
     return result;
 }
 
-static MMManagedResult check_path(const char *root, const char *folder, const char *generation, size_t length,
-                                  char **output, void *context, MMManagedDirectoryError report)
-{
-    MMManagedDirectoryOperation operation;
-    int error;
-    const MMManagedPathResult result = mm_managed_generation_path_utf8(root, folder, generation, length, output, &error);
-    switch (result)
-    {
-    case MM_MANAGED_PATH_OK:
-        return MM_MANAGED_OK;
-    case MM_MANAGED_PATH_MEMORY:
-        return MM_MANAGED_MEMORY;
-    case MM_MANAGED_PATH_INVALID:
-        operation = MM_MANAGED_DIRECTORY_GENERATION;
-        break;
-    case MM_MANAGED_PATH_LINK:
-        operation = MM_MANAGED_DIRECTORY_LINK;
-        break;
-    case MM_MANAGED_PATH_OUTSIDE_ROOT:
-        operation = MM_MANAGED_DIRECTORY_OUTSIDE_ROOT;
-        break;
-    case MM_MANAGED_PATH_STATUS:
-    default:
-        operation = MM_MANAGED_DIRECTORY_PATH_STATUS;
-        break;
-    case MM_MANAGED_PATH_CANONICAL:
-        operation = MM_MANAGED_DIRECTORY_CANONICAL;
-        break;
-    }
-    report(context, operation, *output ? *output : root, NULL, error);
-    return MM_MANAGED_HOST_ERROR;
-}
-
 static MMManagedResult reserve_directory(const char *root, const char *parent, StageDirectory *stage,
                                           void *context, MMManagedDirectoryError report)
 {
@@ -308,83 +275,13 @@ static MMManagedResult prepare_stage(const char *root, const char *folder, const
                                      void *context, MMManagedDirectoryError report, StageDirectory *stage)
 {
     char *parent;
-    MMManagedResult result = check_path(root, folder, generation, strlen(generation), &stage->output, context, report);
+    MMManagedResult result = mm_managed_check_path(root, folder, generation, strlen(generation), &stage->output, context, report);
     if (result != MM_MANAGED_OK)
         return result;
     parent = mm_stock_path_utf8(root, folder);
     if (!parent)
         return MM_MANAGED_MEMORY;
     result = reserve_directory(root, parent, stage, context, report);
-    free(parent);
-    return result;
-}
-
-static MMManagedResult publish_directory(const char *parent, const char *pending, const char *destination,
-                                          const MMManagedPublishServices *services)
-{
-    MMManagedDirectoryOperation operation;
-    const char *path = destination, *other = NULL;
-    int error, occupied;
-    if (mm_native_directory_ensure_utf8(parent, &error) != 1)
-    {
-        operation = MM_MANAGED_DIRECTORY_CREATE_PARENT;
-        path = parent;
-    }
-    else
-    {
-        occupied = mm_native_path_exists_utf8(destination, &error);
-        if (occupied < 0)
-            operation = MM_MANAGED_DIRECTORY_PATH_STATUS;
-        else if (occupied)
-            operation = MM_MANAGED_DIRECTORY_PUBLISH_COLLISION;
-        else
-        {
-            error = mm_native_directory_publish_utf8_result(pending, destination);
-            if (!error)
-                return MM_MANAGED_OK;
-            if (mm_native_path_exists_utf8(destination, NULL) > 0)
-                operation = MM_MANAGED_DIRECTORY_PUBLISH_COLLISION;
-            else
-            {
-                operation = MM_MANAGED_DIRECTORY_RENAME;
-                path = pending;
-                other = destination;
-            }
-        }
-    }
-    services->directory_error(services->context, operation, path, other, error);
-    return MM_MANAGED_HOST_ERROR;
-}
-
-MMManagedResult mm_managed_publish(const char *root, const char *pack, const char *generation, size_t length,
-                                   const MMManagedPublishServices *services)
-{
-    void *context = services->context;
-    char *pending, *destination = NULL, *parent = NULL;
-    MMManagedManifest *manifest = NULL;
-    MMManagedServices files;
-    MMManagedResult result = check_path(root, ".pending", generation, length, &pending, context,
-                                        services->directory_error);
-    if (result != MM_MANAGED_OK)
-        goto done;
-    if (!services->load_pending(context, pending, &manifest, &files))
-    {
-        result = MM_MANAGED_HOST_ERROR;
-        goto done;
-    }
-    result = mm_managed_verify(manifest, &files, MM_MANAGED_PUBLISH);
-    if (result != MM_MANAGED_OK)
-        goto done;
-    result = check_path(root, pack, generation, length, &destination, context, services->directory_error);
-    if (result == MM_MANAGED_OK)
-    {
-        parent = mm_stock_path_utf8(root, pack);
-        result = parent ? publish_directory(parent, pending, destination, services) : MM_MANAGED_MEMORY;
-    }
-done:
-    mm_managed_manifest_destroy(manifest);
-    free(pending);
-    free(destination);
     free(parent);
     return result;
 }

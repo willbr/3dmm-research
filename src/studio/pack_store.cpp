@@ -38,32 +38,6 @@ const MMStockExpansionDefinition &Def(Id id)
         return *definition;
     throw std::out_of_range("Unknown stock expansion");
 }
-fs::path Checked(const fs::path &root, const std::string &folder, const std::string &generation)
-{
-    char *path = nullptr;
-    int error;
-    const auto result = mm_managed_generation_path_utf8(root.u8string().c_str(), folder.c_str(), generation.data(),
-                                                        generation.size(), &path, &error);
-    const std::unique_ptr<char, decltype(&std::free)> owned(path, std::free);
-    switch (result)
-    {
-    case MM_MANAGED_PATH_OK:
-        return fs::u8path(path);
-    case MM_MANAGED_PATH_MEMORY:
-        throw std::bad_alloc();
-    case MM_MANAGED_PATH_INVALID:
-        throw std::runtime_error("Invalid managed pack generation");
-    case MM_MANAGED_PATH_LINK:
-        throw std::runtime_error("A managed pack path is a symbolic link");
-    case MM_MANAGED_PATH_OUTSIDE_ROOT:
-        throw std::runtime_error("Managed pack path escaped its content folder");
-    case MM_MANAGED_PATH_STATUS:
-        throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
-    case MM_MANAGED_PATH_CANONICAL:
-        throw MM::CanonicalFileError(fs::u8path(path), error);
-    }
-    throw std::runtime_error("Cannot check managed pack path");
-}
 std::vector<const char *> NamePointers(const std::vector<std::string> &names)
 {
     std::vector<const char *> pointers;
@@ -115,13 +89,16 @@ struct ManagedFiles
         Attempt([&](const fs::path &) -> int {
 #if defined(__GLIBCXX__) && !defined(_WIN32)
             constexpr auto createParents = "cannot create directories", create = "cannot create directory",
-                           remove = "cannot remove", rename = "cannot rename";
+                           remove = "cannot remove", rename = "cannot rename", size = "cannot get file size",
+                           empty = "cannot check if file is empty", exists = "status";
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
             constexpr auto createParents = "in create_directories", create = "in create_directory",
-                           remove = "in remove", rename = "in rename";
+                           remove = "in remove", rename = "in rename", size = "in file_size",
+                           empty = "in is_empty", exists = "in exists";
 #else
             constexpr auto createParents = "create_directories", create = "create_directory",
-                           remove = "remove", rename = "rename";
+                           remove = "remove", rename = "rename", size = "file_size", empty = "is_empty",
+                           exists = "exists";
 #endif
             switch (operation)
             {
@@ -148,15 +125,33 @@ struct ManagedFiles
                 throw std::runtime_error("Pack generation already exists");
             case MM_MANAGED_DIRECTORY_RENAME:
                 throw fs::filesystem_error(rename, fs::u8path(path), fs::u8path(other), MM::NativeFileError(error));
+            case MM_MANAGED_DIRECTORY_EXISTS:
+                throw fs::filesystem_error(exists, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_DIRECTORY_IS_EMPTY:
+                throw fs::filesystem_error(empty, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_FILE_SIZE:
+                throw fs::filesystem_error(size, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_FILE_HASH_OPEN:
+                throw std::runtime_error(std::string("Cannot hash file: ") + path);
+            case MM_MANAGED_FILE_HASH_READ:
+                throw std::runtime_error("Cannot finish hashing file");
             }
             return 0;
         });
     }
 
-    static int Stat(void *context, const char *name, int withSize, MMManagedFileInfo *out)
+    static void OperationError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                               const char *other, int error)
     {
-        return static_cast<ManagedFiles *>(context)->Attempt([&](const fs::path &directory) {
-            FileInfo(directory / name, withSize != 0, *out);
+        static_cast<ManagedFiles *>(context)->DirectoryError(operation, path, other, error,
+                                                           "Pack staging directory already exists");
+    }
+
+    static int MatchPending(void *context, const char *directory)
+    {
+        return static_cast<ManagedFiles *>(context)->Attempt([&](const fs::path &path) {
+            if (path != fs::u8path(directory))
+                throw std::runtime_error("Invalid staged pack path");
             return 1;
         });
     }
@@ -168,27 +163,6 @@ struct ManagedFiles
             std::copy_n(digest.c_str(), MM_SHA256_TEXT_BYTES, out);
             return 1;
         });
-    }
-
-    static int RemoveOwned(void *context, const char *name)
-    {
-        return static_cast<ManagedFiles *>(context)->Attempt(
-            [&](const fs::path &directory) { return fs::remove(directory / name); }, -1);
-    }
-
-    static int FinishRemoval(void *context)
-    {
-        return static_cast<ManagedFiles *>(context)->Attempt([](const fs::path &directory) {
-            fs::remove(directory / "pack.json");
-            if (fs::is_empty(directory))
-                fs::remove(directory);
-            return 1;
-        });
-    }
-
-    MMManagedServices Services()
-    {
-        return {this, Stat, HashOwned, RemoveOwned, FinishRemoval};
     }
 
     void Check(MMManagedResult result, const char *detail = nullptr, const char *changedMessage = nullptr) const
@@ -225,31 +199,7 @@ struct ManagedFiles
         }
     }
 
-    auto Manifest(Id id) const
-    {
-        const auto path = directory / "pack.json";
-        constexpr auto invalid = "The pack installation manifest is missing or invalid";
-        if (fs::is_symlink(path) || !fs::is_regular_file(path))
-            throw std::runtime_error(invalid);
-        const auto size = fs::file_size(path);
-        if (size > MM_MANAGED_MANIFEST_LIMIT)
-            throw std::runtime_error(invalid);
-        // Retain text-mode stream behavior and detect a length change during the read.
-        std::ifstream stream(path);
-        std::string text(static_cast<std::size_t>(size) + 1, '\0');
-        stream.read(text.data(), text.size());
-        if (stream.bad() || !stream.eof())
-            throw std::runtime_error(invalid);
-        text.resize(static_cast<std::size_t>(stream.gcount()));
-        const auto &definition = Def(id);
-        MMManagedManifest *decoded = nullptr;
-        const char *detail = nullptr;
-        const auto result = mm_managed_manifest_read(text.data(), text.size(), definition.key, definition.archives,
-                                                     definition.archive_count, &decoded, &detail);
-        Check(result, detail);
-        return std::unique_ptr<MMManagedManifest, decltype(&mm_managed_manifest_destroy)>(decoded,
-                                                                                       mm_managed_manifest_destroy);
-    }
+
 };
 void ValidateArchive(const fs::path &path, MMU32 maxPackedBytes)
 {
@@ -351,32 +301,6 @@ struct FolderStaging
     }
 };
 
-struct PackPublication
-{
-    const Staged &stage;
-    ManagedFiles files{stage.path, {}};
-
-    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
-                               const char *other, int error)
-    {
-        static_cast<PackPublication *>(context)->files.DirectoryError(operation, path, other, error,
-                                                                      "Pack generation already exists");
-    }
-
-    static int LoadPending(void *context, const char *directory, MMManagedManifest **out, MMManagedServices *services)
-    {
-        auto &binding = *static_cast<PackPublication *>(context);
-        return binding.files.Attempt([&](const fs::path &path) {
-            if (path != fs::u8path(directory))
-                throw std::runtime_error("Invalid staged pack path");
-            auto manifest = binding.files.Manifest(binding.stage.id);
-            *services = binding.files.Services();
-            *out = manifest.release();
-            return 1;
-        });
-    }
-};
-
 struct IsoStaging
 {
     Store &store;
@@ -422,15 +346,6 @@ struct IsoStaging
     }
 };
 
-unsigned Cleanup(const fs::path &directory, Id id)
-{
-    ManagedFiles files{directory, {}};
-    auto manifest = files.Manifest(id);
-    const auto services = files.Services();
-    std::size_t kept;
-    files.Check(mm_managed_cleanup(manifest.get(), &services, &kept));
-    return static_cast<unsigned>(kept);
-}
 void CheckPreferences(MMManagedPreferenceResult result, const char *detail = nullptr)
 {
     switch (result)
@@ -525,14 +440,16 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
     info.installed = true;
     try
     {
-        auto directory = Checked(root, Def(id).key, preference.generation);
-        info.path = directory.u8string();
-        ManagedFiles files{directory, {}};
-        auto manifest = files.Manifest(id);
-        const auto services = files.Services();
-        files.Check(mm_managed_verify(manifest.get(), &services,
-                                      hashes ? MM_MANAGED_INSPECT_CONTENT : MM_MANAGED_INSPECT_SIZE),
-                    nullptr, "A managed pack file is missing or changed");
+        char *path = nullptr;
+        const char *detail = nullptr;
+        ManagedFiles files{root, {}};
+        const auto result = mm_managed_inspect(root.u8string().c_str(), &Def(id), preference.generation.data(),
+                                               preference.generation.size(), hashes, &path, &detail,
+                                               ManagedFiles::OperationError, &files);
+        const std::unique_ptr<char, decltype(&std::free)> owned(path, std::free);
+        if (path)
+            info.path = path;
+        files.Check(result, detail, "A managed pack file is missing or changed");
         info.valid = true;
     }
     catch (const std::exception &error)
@@ -591,21 +508,26 @@ void Store::Publish(Staged &stage)
 {
     if (stage.path.empty())
         return;
-    PackPublication binding{stage};
-    const MMManagedPublishServices services{&binding, PackPublication::DirectoryError, PackPublication::LoadPending};
-    const auto result = mm_managed_publish(root.u8string().c_str(), Def(stage.id).key, stage.generation.data(),
-                                          stage.generation.size(), &services);
-    binding.files.Check(result, nullptr, "Staged content changed before installation");
+    ManagedFiles files{stage.path, {}};
+    const MMManagedPublishServices services{&files, ManagedFiles::OperationError, ManagedFiles::MatchPending};
+    const char *detail = nullptr;
+    const auto result = mm_managed_publish(root.u8string().c_str(), &Def(stage.id), stage.generation.data(),
+                                          stage.generation.size(), &services, &detail);
+    files.Check(result, detail, "Staged content changed before installation");
     stage.path.clear();
 }
 void Store::Discard(Staged &stage)
 {
     if (stage.generation.empty())
         return;
-    auto path = stage.path.empty() ? Checked(root, Def(stage.id).key, stage.generation)
-                                   : Checked(root, ".pending", stage.generation);
-    if (fs::exists(path))
-        Cleanup(path, stage.id);
+    const auto action = stage.path.empty() ? MM_MANAGED_DISCARD_INSTALLED : MM_MANAGED_DISCARD_PENDING;
+    ManagedFiles files{root, {}};
+    const char *detail = nullptr;
+    std::size_t kept;
+    const auto result = mm_managed_retire(root.u8string().c_str(), &Def(stage.id), stage.generation.data(),
+                                         stage.generation.size(), action, &kept, &detail,
+                                         ManagedFiles::OperationError, &files);
+    files.Check(result, detail);
     stage.path.clear();
     stage.generation.clear();
 }
@@ -613,13 +535,13 @@ unsigned Store::Remove(Id id, const Preference &preference)
 {
     if (preference.generation.empty())
         return 0;
-    auto path = Checked(root, Def(id).key, preference.generation);
-    if (!fs::exists(path))
-        return 0;
-    // A prior removal may have finished before preferences could be saved.
-    // Without the ownership manifest all remaining files must be preserved.
-    if (!fs::exists(path / "pack.json"))
-        return fs::is_empty(path) ? (fs::remove(path), 0u) : 1u;
-    return Cleanup(path, id);
+    ManagedFiles files{root, {}};
+    const char *detail = nullptr;
+    std::size_t kept;
+    const auto result = mm_managed_retire(root.u8string().c_str(), &Def(id), preference.generation.data(),
+                                         preference.generation.size(), MM_MANAGED_REMOVE_INSTALLED, &kept, &detail,
+                                         ManagedFiles::OperationError, &files);
+    files.Check(result, detail);
+    return static_cast<unsigned>(kept);
 }
 } // namespace StudioPacks

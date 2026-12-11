@@ -561,15 +561,16 @@ only after checking the header, the twelve source digests and the image
 rows and their ZIP members.
 `managed_pack.c` uses the same validator for stock expansion ownership
 manifests. It requires the canonical filenames, keeps records in authored
-order, and reads full unsigned 64-bit sizes. It also drives installed-file
-inspection, staged digest verification, and owned-file cleanup. The shared
-Studio and Marcus store supplies file metadata, digests and removals.
+order, and reads full unsigned 64-bit sizes. It loads pending and installed
+manifests through native text streams. It inspects installed archive sizes
+and digests, verifies pending digests before publication, and retires owned
+files through the native nonrecursive removal service. Studio compares the
+pending path with its staged handle and formats native diagnostics.
 `managed_stage.c` selects the source archives, reserves the pending
-generation, and sequences archive staging and failure cleanup. It writes
-the ownership manifest in the existing JSON layout. It also sequences
-publication, verifying staged digests before preparing the destination.
-The Studio store enumerates source paths, supplies generation entropy,
-copies and opens the archives, and reads and writes manifest bytes.
+generation, and sequences archive staging and failure cleanup. It produces
+the ownership manifest in the existing JSON layout. The Studio store
+enumerates source paths, supplies generation entropy, copies and opens the
+archives, and writes the manifest bytes.
 `managed_preferences.c` owns the stock setting keys and source defaults,
 generation identifiers, and compact settings JSON. The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric
@@ -650,8 +651,8 @@ The C++ adapter supplies the standalone tool interface and diagnostics.
 installed and import paths. It follows the deepest existing component for
 containment and reports symbolic links at the parent or generation leaf.
 Absent directories retain their logical paths. `managed_stage.c` uses
-that result to reserve the ISO import and pending directories and check
-the installed destination for publication.
+that result to reserve the ISO import and pending directories.
+`managed_pack.c` uses it for inspection, publication and retirement.
 It calls the native stock importer and passes the imported archives to
 Studio's folder admission. Marcus calls the same importer from
 `media_pack_files.c`. Both stages borrow the same typed error for

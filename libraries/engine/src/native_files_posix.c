@@ -39,6 +39,11 @@ FILE *mm_native_stdio_open_input_utf8(const char *path)
     return fopen(path, "rb");
 }
 
+FILE *mm_native_stdio_open_text_utf8(const char *path)
+{
+    return fopen(path, "r");
+}
+
 FILE *mm_native_stdio_open_output_utf8(const char *path)
 {
     return fopen(path, "wb");
@@ -1111,6 +1116,17 @@ int mm_native_remove_stage_entry_utf8(const char *parent, const char *stage, con
     }
     close(fd);
     return error;
+}
+
+int mm_native_remove_entry_utf8(const char *path, int *error)
+{
+    *error = 0;
+    if (remove(path) == 0)
+        return 1;
+    if (errno == ENOENT || errno == ENOTDIR)
+        return 0;
+    *error = errno;
+    return -1;
 }
 
 static int visit_directory(const char *path, int all_entries, int nonempty, int (*visit)(void *, const char *),
