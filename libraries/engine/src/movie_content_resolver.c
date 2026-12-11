@@ -55,15 +55,36 @@ void mm_movie_content_close(MMMovieContent *content)
     free(content);
 }
 
+/* A signed 32-bit decimal ID fits in eleven bytes, including its sign. */
+enum { ProductIdBytes = 11 };
+
+static const char *product_bytes(const void *text, size_t length, unsigned unit, char *buffer, size_t capacity)
+{
+    const unsigned short *wide = text;
+    size_t i;
+    if (unit == 1)
+        return text;
+    if (!wide || unit != 2 || length > capacity)
+        return NULL;
+    for (i = 0; i < length; ++i)
+        ((unsigned char *)buffer)[i] = (unsigned char)wide[i];
+    return buffer;
+}
+
 int mm_movie_content_stock_libraries(const MMI32 *sources, MMMovieContentProductAt *product_at, void *context,
                                      MMVmmStockLibraries *available)
 {
-    MMMovieContentProduct product;
+    MMStockProduct product;
     MMVmmStockLibraries stock = 0;
+    char buffer[ProductIdBytes];
     size_t row = 0;
     int status;
     while ((status = product_at(context, row++, &product)) > 0)
-        stock |= mm_vmm_stock_product_libraries(sources, product.id, product.id_length);
+    {
+        const char *id = product_bytes(product.id, product.id_length, product.unit, buffer, sizeof(buffer));
+        if (id)
+            stock |= mm_vmm_stock_product_libraries(sources, id, product.id_length);
+    }
     if (status < 0)
         return status;
     *available = stock;
@@ -79,8 +100,10 @@ int mm_movie_content_find_archive(const MMVfs *vfs, MMI32 source, const char *ex
     int found;
     if (source != 6)
     {
-        MMMovieContentProduct product;
-        size_t row = 0, length;
+        MMStockProduct product;
+        char buffer[ProductIdBytes];
+        const char *id, *title;
+        size_t row = 0, capacity;
         int status;
         if (!product_at)
             return 0;
@@ -89,11 +112,16 @@ int mm_movie_content_find_archive(const MMVfs *vfs, MMI32 source, const char *ex
             status = product_at(context, row++, &product);
             if (status <= 0)
                 return status;
-        } while (!mm_vmm_source_id_matches(source, product.id, product.id_length));
-        length = strlen(product.title);
-        if (length > (size_t)-1 - 32 || !(product_key = malloc(length + 32)))
+            id = product_bytes(product.id, product.id_length, product.unit, buffer, sizeof(buffer));
+        } while (!id || !mm_vmm_source_id_matches(source, id, product.id_length));
+        if (product.title_length > (size_t)-1 - 32)
             return -1;
-        if (!mm_vfs_source_key(product.title, NULL, product_key, length + 32))
+        capacity = product.title_length + 32;
+        product_key = malloc(capacity);
+        if (!product_key)
+            return -1;
+        title = product_bytes(product.title, product.title_length, product.unit, product_key, capacity);
+        if (!mm_vfs_source_key_counted(title, product.title_length, product_key, capacity))
         {
             free(product_key);
             return 0;

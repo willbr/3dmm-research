@@ -4438,16 +4438,16 @@ Legacy, disabled, and missing outcomes leave the filename intact.
 `mm_vxp_movie_archive_filename` pairs
 the shared archive resolver with the native filename adapter used by Studio
 tag lookups. A mount probe or unresolved archive keeps the previous filename.
-`movie_content_resolver.c` reads Studio's published products through one
-adapter for stock-library availability and mounted archive lookup. The stock
-scan uses the exact decimal ID comparison in `vmm_dependencies.c` and
-publishes its mask after a complete read. Writable VMM open checks authored
-libraries against that mask. Loose-movie defaults and the save planner emit
-available stock libraries in library order, and the save planner emits the
-base entry separately. Archive lookup uses Studio's last matching
-published product for the source. Source 6 goes straight to the portable
-mount. The C VFS selects archive and thumbnail files in virtual filename
-order and lends the selected location to Studio's filename adapter.
+`movie_content_resolver.c` borrows counted native product rows from Studio
+for stock-library availability and mounted archive lookup. It projects the
+low bytes of wide IDs for exact decimal comparison in `vmm_dependencies.c`.
+Archive lookup normalizes the title only for the last matching source.
+The stock scan publishes its mask after a complete read. Writable VMM open
+checks authored libraries against that mask. Loose-movie defaults and the
+save planner emit available stock libraries in library order, and the
+save planner emits the base entry separately. Source 6 goes straight to the
+portable mount. The C VFS selects archive and thumbnail files in virtual
+filename order and lends the selected location to Studio's filename adapter.
 `stock_content.c` builds Studio's published product list from the legacy
 rows and managed or external pack state. It retains the native character
 units of unchanged rows, adds eligible expansion rows in stock order and

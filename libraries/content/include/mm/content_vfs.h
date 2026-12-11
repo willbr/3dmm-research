@@ -44,7 +44,8 @@ extern "C"
     const char *mm_vfs_error(int error);
     int mm_vfs_source_key(const char *title, const char *folder, char *output, size_t capacity);
     /* Resolve a counted title or title/folder, with the same NUL-termination
-     * and alias rules as an ordinary source name. The span need not end in NUL. */
+     * and alias rules as an ordinary source name. The span need not end in NUL.
+     * The output can begin at the title buffer for in-place normalization. */
     int mm_vfs_source_key_counted(const char *title, size_t length, char *output, size_t capacity);
     /* Transactional. First mount wins for identical virtual names. Ambiguous
      * casing and path traversal names are rejected. replace clears this source. */

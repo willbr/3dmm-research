@@ -745,8 +745,8 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     Check(mm_vxp_movie_archive_filename(archives.Handle(), 6, ".3th", 0, nullptr, nullptr, &output) == 1 &&
           leafIs("thumb.3th"));
 
-    const auto productAt = [](void *, std::size_t index, MMMovieContentProduct *row) {
-        static const MMMovieContentProduct products[] = {{"11", "newfixture", 2}, {"11", "oldfixture", 2}};
+    const auto productAt = [](void *, std::size_t index, MMStockProduct *row) {
+        static const MMStockProduct products[] = {{"11", "newfixture", 2, 10, 1}, {"11", "oldfixture", 2, 10, 1}};
         if (index >= std::size(products)) return 0;
         *row = products[index];
         return 1;

@@ -51179,3 +51179,22 @@ All seven Studio Options workflows passed. Retail pack comparison matched
 eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
 matched three seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-studio-tag-directories`.
+
+### Counted native product rows for archive and stock lookup
+
+The portable movie test checked mixed-width rows, including a wide title
+whose projected bytes contain a folder separator and an embedded NUL. It
+checked exact stock matching for the lowest signed 32-bit ID and preserved
+archive precedence and provider-error behavior. The Linux fixture used a
+counted wide row for both the native archive filename and stock mask.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89 checks
+passed for Windows x86, Linux x64, and macOS arm64. Headless Studio kept
+embedded archive bytes through a VMM round trip and opened and saved a VMM
+requiring Doraemon with the managed pack enabled. It rejected the movie
+with Doraemon disabled.
+
+The seven Studio Options workflows passed. Retail comparison matched all
+eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
+matched three seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-native-product-rows`.

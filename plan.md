@@ -6682,8 +6682,13 @@ It checks the portable aliases first, applies stock-pack access policy,
 and binds the directory through the shared filename adapter. Legacy name
 probing remains available for unrecognized sources and external stock packs.
 
-Next, let archive lookup and stock-library availability consume the native
-product rows directly, removing Studio's per-row string conversions.
+Archive lookup and stock-library availability now read Studio's counted
+native product rows directly. Stock checks read only IDs, and archive
+lookup normalizes the title of the last matching product. Wide rows retain
+the legacy low-byte comparisons.
+
+Next, give the published product snapshot a native owner and reuse it for
+Studio's startup catalogue, archive lookup and stock-library scan.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

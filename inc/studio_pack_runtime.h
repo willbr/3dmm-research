@@ -17,6 +17,7 @@ const Preferences &ActivePreferences();
 Preferences SavedPreferences();
 void SavePreferences(const Preferences &preferences);
 StudioContent::Products Products();
+MMStockProduct ProductView(const StudioContent::Product &) noexcept;
 MM::Content::Vfs &Filesystem();
 std::array<MMStockAccessState, MM_STOCK_EXPANSION_COUNT> AccessStates();
 class Edits

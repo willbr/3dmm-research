@@ -5,6 +5,7 @@
 #include "movie_source_ids.h"
 #include "vmm_dependencies.h"
 #include "mm/content_vfs.h"
+#include "mm/stock_content.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,14 +31,11 @@ void mm_movie_content_close(MMMovieContent *);
  * exact asset in mounted .3cn files in VFS order. */
 int mm_movie_content_source(void *, const MMMovieAsset *, MMReadStream *);
 
-typedef struct MMMovieContentProduct
-{
-    const char *id, *title;
-    size_t id_length;
-} MMMovieContentProduct;
-/* Read from last to first in published order. Borrow the row until the
- * next read. Return one for a row, zero at the end or a negative error. */
-typedef int MMMovieContentProductAt(void *, size_t reverse_index, MMMovieContentProduct *);
+/* Read native product rows from last to first in published order. The ID
+ * and title are counted in native units and borrowed until the next read.
+ * Matching keeps the low byte of each unit. Return one for a row, zero at
+ * the end or a negative error. */
+typedef int MMMovieContentProductAt(void *, size_t reverse_index, MMStockProduct *);
 
 /* Match the configured expansion source IDs in library order, starting with
  * Nickelodeon, against the published product IDs. Return one and publish the

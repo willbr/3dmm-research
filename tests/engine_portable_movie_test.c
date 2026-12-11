@@ -1018,12 +1018,12 @@ static void package_defaults(void)
 
 typedef struct MountedProducts
 {
-    MMMovieContentProduct rows[3];
+    MMStockProduct rows[3];
     size_t count, reads, fail_index;
     int error;
 } MountedProducts;
 
-static int mounted_product_at(void *context, size_t index, MMMovieContentProduct *output)
+static int mounted_product_at(void *context, size_t index, MMStockProduct *output)
 {
     MountedProducts *products = context;
     ++products->reads;
@@ -1041,8 +1041,11 @@ static void mounted_archive_lookup(void)
         {"Alpha.3TH", "thumbnail"}};
     static const MMVfsMount older = {"Older.3cn", "older"};
     static const MMVfsMount portable = {"Portable.3cn", "portable"};
-    MountedProducts products = {{{"023", "Older", 3}, {"23", "Localized title/DORAEMON", 2},
-        {"23", "Older", 2}}, 3, 0, 0, 0};
+    static const unsigned short wide_id[] = {0x0132, '3'};
+    static const unsigned short wide_title[] = {'L', 0x012f, 'O', 'L', 'D', 'E', 'R', 0x0100, '/', 'X'};
+    static const MMStockProduct wide = {wide_id, wide_title, 2, sizeof(wide_title) / sizeof(*wide_title), 2};
+    MountedProducts products = {{{"023", "Older", 3, 5, 1}, {"23", "Localized title/DORAEMON", 2, 24, 1},
+        {"23", "Older", 2, 5, 1}}, 3, 0, 0, 0};
     MMVfs *vfs = mm_vfs_create(NULL);
     const char *location = NULL, *before;
     assert(vfs && mm_vfs_mount(vfs, "Doraemon Character Kit", stock, 3, 0) == MM_VFS_OK);
@@ -1061,7 +1064,12 @@ static void mounted_archive_lookup(void)
     before = location;
     assert(!mm_movie_content_find_archive(vfs, 23, ".3th", 1, mounted_product_at, &products, &location) &&
         location == before);
-    products.rows[1].title = "Unavailable";
+    products.rows[1] = wide;
+    assert(mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) == 1 &&
+        !strcmp(location, "older"));
+    before = location;
+    products.rows[1].title = wide_title + 8;
+    products.rows[1].title_length = 2;
     assert(!mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) &&
         location == before);
     products.error = -1;
@@ -1072,8 +1080,10 @@ static void mounted_archive_lookup(void)
 
 static void mounted_stock_libraries(void)
 {
-    static const MMI32 sources[] = {23, 23, 17};
-    MountedProducts products = {{{"017", "Expansion Pack", 3}, {"23", "Unavailable", 2}, {"23", "", 2}},
+    static const MMI32 sources[] = {23, 23, (-2147483647L - 1L)};
+    static const unsigned short wide_id[] = {0x012d, '2', '1', '4', '7', '4', '8', '3', '6', '4', '8'};
+    static const MMStockProduct wide = {wide_id, NULL, sizeof(wide_id) / sizeof(*wide_id), 0, 2};
+    MountedProducts products = {{{"-02147483648", NULL, 12, 0, 1}, {"23", NULL, 2, 0, 1}, {"23", NULL, 2, 0, 1}},
         3, 0, 0, 0};
     MMVmmStockLibraries stock = 0, before;
     assert(mm_movie_content_stock_libraries(sources, mounted_product_at, &products, &stock) == 1 && products.reads == 4);
@@ -1081,8 +1091,7 @@ static void mounted_stock_libraries(void)
     assert(mm_vmm_stock_library_available(stock, MM_VMM_DORAEMON));
     assert(!mm_vmm_stock_library_available(stock, MM_VMM_EXPANSION_PACK));
     before = stock;
-    products.rows[0].id = "17";
-    products.rows[0].id_length = 2;
+    products.rows[0] = wide;
     products.fail_index = 2;
     products.error = -7;
     assert(mm_movie_content_stock_libraries(sources, mounted_product_at, &products, &stock) == -7 && stock == before);

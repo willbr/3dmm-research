@@ -42,10 +42,9 @@ void Report(const std::exception &error)
 struct ProductRows
 {
     std::optional<StudioContent::Products> products;
-    std::string id, title;
     std::exception_ptr error;
 
-    static int Read(void *context, std::size_t reverseIndex, MMMovieContentProduct *output) noexcept
+    static int Read(void *context, std::size_t reverseIndex, MMStockProduct *output) noexcept
     {
         auto &rows = *static_cast<ProductRows *>(context);
         try
@@ -55,10 +54,7 @@ struct ProductRows
             const auto &entries = rows.products->entries;
             if (reverseIndex >= entries.size())
                 return 0;
-            const auto &product = entries[entries.size() - 1 - reverseIndex];
-            rows.id.assign(product.sourceId.begin(), product.sourceId.end());
-            rows.title.assign(product.title.begin(), product.title.end());
-            *output = {rows.id.data(), rows.title.c_str(), rows.id.size()};
+            *output = StudioPacks::ProductView(entries[entries.size() - 1 - reverseIndex]);
             return 1;
         }
         catch (...)

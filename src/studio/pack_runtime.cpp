@@ -12,6 +12,11 @@
 #include <utility>
 namespace StudioPacks
 {
+MMStockProduct ProductView(const StudioContent::Product &product) noexcept
+{
+    return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
+            sizeof(StudioContent::Char)};
+}
 namespace
 {
 namespace fs = std::filesystem;
@@ -59,11 +64,6 @@ std::string Settings(bool write, const std::string &input = {})
         result += char(c);
     }
     return result;
-}
-MMStockProduct ProductView(const StudioContent::Product &product) noexcept
-{
-    return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
-            sizeof(StudioContent::Char)};
 }
 StudioContent::Text ProductText(const void *data, std::size_t count, unsigned unit)
 {
