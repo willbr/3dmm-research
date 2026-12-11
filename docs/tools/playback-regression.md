@@ -49653,7 +49653,8 @@ reported `Cannot write output chunk` with the compressed scratch directory.
 The direct converter on the retained retail disc files reproduced the error
 with compressed output. With uncompressed output the rebuilt converter
 wrote all ten archives and 11,082 chunks. The complete retail ISO import
-still needs a successful run with enough uncompressed scratch space.
+was subsequently verified under
+[Move Nickelodeon workspace writes and archive publication into C89](#move-nickelodeon-workspace-writes-and-archive-publication-into-c89-11-december-2026).
 
 Thirteen selected x64 CTests and ten x86 CTests passed. All seven Studio
 stock expansion workflow checks and nine V3DMM workflow checks passed.
@@ -50368,3 +50369,28 @@ VMM seek pixels. Studio matched four retail sound requests. Marcus was
 rebuilt and relaunched.
 
 Evidence is in `tmp/c89-nick-workspace`.
+
+### Move Nickelodeon workspace writes and archive publication into C89 (11 December 2026)
+
+The previous and rebuilt Studio importers each read the retail Nickelodeon
+and base-game ISOs with the historical image fixups in uncompressed scratch
+directories. Both matched all 11,082 decoded reference chunks and metadata.
+All ten directly imported archive files also had identical SHA-256 hashes
+between builds. The previous build reproduced `Cannot write output chunk`
+when given compressed scratch space.
+
+The Linux x64 C-only QEMU probe verified the staged source and `base.chk`
+bytes, corrected image bytes, and the ten archive publications. Injected
+directory, source-write, correction-write and rename failures stopped at
+the expected point. A failed second rename reported both paths and kept
+the already published first file. The guarded workspace cleanup also
+passed. Strict C89 compilation covered Windows x86, Linux x64 and arm64
+macOS. The Studio adapter compiled for arm64 macOS.
+
+All 22 selected x64 and 15 x86 CTests passed, including the generated
+Nickelodeon fixture. Studio matched all eight retail Doraemon archives
+byte for byte. Studio and Marcus matched 32 retained retail frame positions
+and reproduced their previous VMM seek pixels. Studio matched four retail
+sound requests. Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-nick-staged-files`.

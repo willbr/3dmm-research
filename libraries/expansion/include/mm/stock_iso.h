@@ -49,7 +49,7 @@ typedef struct MMStockIsoImportError
     MMNickFixupResult manifest;
     MMNickFixupFieldError field;
     MMNickImportResult reconstruction;
-    MMNickFixupApplyResult fixup;
+    MMNickImportError nick;
     int native_error, stage_scanning;
     /* On a workspace creation error, free this optional failed path. */
     char *workspace_path;
@@ -59,10 +59,6 @@ typedef struct MMStockIsoImportError
  * Read error details only for their corresponding result category. */
 MMStockIsoResult mm_stock_import_iso(MMStockExpansion, int has_base, int has_fixups, const char *output,
     const MMStockIsoImportServices *, MMStockIsoImportError *);
-
-/* Publish a reconstructed archive under the same leaf in the output stage.
- * Return zero on success, a native rename error, or minus one for allocation. */
-int mm_stock_iso_publish_archive_utf8(const char *final_directory, const char *output, const char *leaf);
 
 #ifdef __cplusplus
 }

@@ -6474,9 +6474,15 @@ after admitting the fixup plan. It gives the converter an absolute UTF-8
 path and removes the workspace after each attempt through the guarded stage
 owner. A replaced link at the workspace or its parent is left in place.
 
-Next, move creation of the Nickelodeon workspace subdirectories and the
-writes for buffered disc inputs and restored images into C89. Preserve
-the converter's `source` directory and `base.chk` input paths.
+C89 now builds the Nickelodeon workspace paths, creates each subdirectory
+at its original step, and writes the buffered disc inputs and restored
+images. The converter receives the same `source` directory and `base.chk`
+paths. C89 publishes the ten verified archives in catalogue order and
+returns the paths and native error on failure.
+
+Next, move the predictor reads, fixup residual buffer ownership and saved
+image hashing into C89. Keep the converter calls and legacy diagnostics
+at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

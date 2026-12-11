@@ -115,6 +115,9 @@ Nickelodeon reconstruction reserves its `.import-` workspace through the
 same stage owner. It resolves the output parent first and keeps ordinary
 directory permissions. Canonicalization and creation failures keep their
 native error codes. A creation error can also report the attempted path.
+The subdirectories use ordinary reservation as well. Nick's buffered disc
+and correction writes share the native stdio path used by Doraemon.
+Archive moves report both UTF-8 paths and the native rename error.
 
 Recursive stage cleanup checks the recorded parent and admits only a
 real directory at the reserved leaf. POSIX opens each parent component

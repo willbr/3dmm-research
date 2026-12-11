@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
 #include "mm/nick_sources.h"
+#include "mm/native_path.h"
 #include "mm/native_stage.h"
 #include "mm/sha256.h"
 #include "mm/stock_iso.h"
@@ -270,11 +271,12 @@ void CheckStockIsoImport(const fs::path &root)
     }
     const auto published = root / "stock-published";
     Check(fs::create_directory(published));
-    const auto destination = published.u8string();
+    const auto first = (stage / doraemon[0]).u8string();
+    const auto destination = (published / doraemon[0]).u8string();
     std::ofstream(published / doraemon[0]).put('X');
-    Check(mm_stock_iso_publish_archive_utf8(output.c_str(), destination.c_str(), doraemon[0]) == 0);
+    Check(mm_native_file_rename_utf8(first.c_str(), destination.c_str()) == 0);
     Check(!fs::exists(stage / doraemon[0]) && std::ifstream(published / doraemon[0], std::ios::binary).get() == 1);
-    Check(mm_stock_iso_publish_archive_utf8(output.c_str(), destination.c_str(), doraemon[0]) > 0);
+    Check(mm_native_file_rename_utf8(first.c_str(), destination.c_str()) > 0);
     Check(fs::remove(published / doraemon[0]) && fs::remove(published));
     for (std::size_t i = 1; i < sizeof(doraemon) / sizeof(doraemon[0]); ++i)
         Check(fs::remove(stage / doraemon[i]));

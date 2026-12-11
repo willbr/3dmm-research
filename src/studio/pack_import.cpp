@@ -28,12 +28,6 @@ Bytes Read(const fs::path &path, std::uintmax_t limit = 128 * 1024 * 1024)
         throw std::runtime_error("Cannot read pack input");
     return bytes;
 }
-void Write(const fs::path &path, const void *bytes, std::size_t size)
-{
-    std::ofstream stream(path, std::ios::binary);
-    if (!stream.write(static_cast<const char *>(bytes), size))
-        throw std::runtime_error("Cannot write pack staging data");
-}
 struct FixupMember
 {
     Bytes bytes;
@@ -144,68 +138,37 @@ void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
 
 struct NickImportFiles
 {
-    const fs::path &output;
     std::exception_ptr &failure;
-    fs::path workspace;
     MMNickFixupZip *zip = nullptr;
     Bytes predictor, residual;
 
-    fs::path Path(MMNickImportArea area) const
+    static int Convert(void *context, const char *source, const char *base, const char *baseline)
     {
-        static constexpr const char *directories[] = {"source", "baseline", "corrections", "final", "images", "saved"};
-        return workspace / directories[area];
-    }
-
-    fs::path BasePath() const
-    {
-        return workspace / "base.chk";
-    }
-
-    static int MakeDirectory(void *context, MMNickImportArea area)
-    {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            fs::create_directory(files.Path(area));
-            return true;
-        });
-    }
-
-    static int StageSource(void *context, std::size_t index, const MMNickSourceBytes *source)
-    {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            const auto path = index == MM_NICK_BASE_INPUT ? files.BasePath() :
-                                                          files.Path(MM_NICK_IMPORT_SOURCE) / mm_nick_input(index).leaf;
-            Write(path, source->data, source->size);
-            return true;
-        });
-    }
-
-    static int Convert(void *context)
-    {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
             MM::NickConversionStats stats;
             std::string error;
-            Require(MM::ConvertNickExpansion(files.Path(MM_NICK_IMPORT_SOURCE).string(), files.BasePath().string(),
-                                             files.Path(MM_NICK_IMPORT_BASELINE).string(), stats, error), error);
+            Require(MM::ConvertNickExpansion(fs::u8path(source).string(), fs::u8path(base).string(),
+                                             fs::u8path(baseline).string(), stats, error), error);
             return true;
         });
     }
 
-    static int StreamState(void *context, MMNickImportArea pack, MMNickStateSink write, void *sink)
+    static int StreamState(void *context, const char *pack, MMNickStateSink write, void *sink)
     {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
             std::string error;
-            Require(MM::StreamNickNonImageState(files.Path(pack).string(), write, sink, error), error);
+            Require(MM::StreamNickNonImageState(fs::u8path(pack).string(), write, sink, error), error);
             return true;
         });
     }
 
-    static int ExportImages(void *context, MMNickImportArea pack, MMNickImportArea images,
+    static int ExportImages(void *context, const char *pack, const char *images,
                             MMNickImageVisitor visit, void *visitor)
     {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            const auto destination = files.Path(images);
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
+            const auto destination = fs::u8path(images);
             std::string error;
-            Require(MM::ExportNickImages(files.Path(pack).string(), destination.string(), error), error);
+            Require(MM::ExportNickImages(fs::u8path(pack).string(), destination.string(), error), error);
             for (const auto &entry : fs::directory_iterator(destination))
                 if (!visit(visitor, entry.path().filename().string().c_str()))
                     return false;
@@ -213,12 +176,12 @@ struct NickImportFiles
         });
     }
 
-    static int ReadImage(void *context, const char *name, MMNickFixupBuffer *out)
+    static int ReadImage(void *context, const char *path, MMNickFixupBuffer *out)
     {
         return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
             files.predictor = Bytes{};
             files.residual = Bytes{};
-            files.predictor = Read(files.Path(MM_NICK_IMPORT_PREDICTORS) / name);
+            files.predictor = Read(fs::u8path(path));
             *out = {files.predictor.data(), files.predictor.size()};
             return true;
         });
@@ -233,63 +196,30 @@ struct NickImportFiles
         });
     }
 
-    static int WriteImage(void *context, const char *name, const MMNickFixupBuffer *image)
-    {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            Write(files.Path(MM_NICK_IMPORT_CORRECTIONS) / name, image->data, image->size);
-            return true;
-        });
-    }
-
-    static int ReplaceImages(void *context)
+    static int ReplaceImages(void *context, const char *baseline, const char *corrections, const char *finalPack)
     {
         return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
             files.predictor = Bytes{};
             files.residual = Bytes{};
             std::string error;
-            Require(MM::ReplaceNickImages(files.Path(MM_NICK_IMPORT_BASELINE).string(),
-                                          files.Path(MM_NICK_IMPORT_CORRECTIONS).string(),
-                                          files.Path(MM_NICK_IMPORT_FINAL).string(), error), error);
+            Require(MM::ReplaceNickImages(fs::u8path(baseline).string(), fs::u8path(corrections).string(),
+                                          fs::u8path(finalPack).string(), error), error);
             return true;
         });
     }
 
-    static int SavedDigest(void *context, const char *name, char *out)
+    static int SavedDigest(void *context, const char *path, char *out)
     {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            const auto digest = HashFile(files.Path(MM_NICK_IMPORT_SAVED) / name);
+        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
+            const auto digest = HashFile(fs::u8path(path));
             std::memcpy(out, digest.c_str(), MM_SHA256_TEXT_BYTES);
-            return true;
-        });
-    }
-
-    static int PublishArchive(void *context, const char *name)
-    {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            const auto final = files.Path(MM_NICK_IMPORT_FINAL);
-            const int error = mm_stock_iso_publish_archive_utf8(final.u8string().c_str(), files.output.u8string().c_str(),
-                                                                 name);
-            if (error < 0)
-                throw std::bad_alloc();
-            if (error)
-            {
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-                constexpr auto operation = "cannot rename";
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-                constexpr auto operation = "in rename";
-#else
-                constexpr auto operation = "rename";
-#endif
-                throw fs::filesystem_error(operation, final / name, files.output / name, MM::NativeFileError(error));
-            }
             return true;
         });
     }
 
     MMNickImportServices Services()
     {
-        return {this, MakeDirectory, StageSource, Convert, StreamState, ExportImages,
-                {this, ReadImage, ReadResidual, WriteImage}, ReplaceImages, SavedDigest, PublishArchive};
+        return {this, Convert, StreamState, ExportImages, ReadImage, ReadResidual, ReplaceImages, SavedDigest};
     }
 };
 
@@ -312,6 +242,21 @@ void CheckFixup(MMNickFixupApplyResult result, const std::exception_ptr &failure
     }
 }
 
+[[noreturn]] void ThrowCreateDirectory(char *path, int nativeError)
+{
+    const std::unique_ptr<char, decltype(&std::free)> failedPath(path, std::free);
+    if (!failedPath)
+        throw std::runtime_error("Cannot create ISO work directory");
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+    constexpr auto operation = "cannot create directory";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+    constexpr auto operation = "in create_directory";
+#else
+    constexpr auto operation = "create_directory";
+#endif
+    throw fs::filesystem_error(operation, fs::u8path(failedPath.get()), MM::NativeFileError(nativeError));
+}
+
 void CheckReconstruction(const MMStockIsoImportError &error, const std::exception_ptr &failure)
 {
     switch (error.reconstruction)
@@ -327,8 +272,28 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
     case MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES:
         throw std::runtime_error("Saving changed pack data or identities");
     case MM_NICK_IMPORT_FIXUP_ERROR:
-        CheckFixup(error.fixup, failure);
+        CheckFixup(error.nick.fixup, failure);
         return;
+    case MM_NICK_IMPORT_MEMORY:
+        throw std::bad_alloc();
+    case MM_NICK_IMPORT_DIRECTORY_ERROR:
+        ThrowCreateDirectory(error.nick.path, error.nick.native_error);
+    case MM_NICK_IMPORT_WRITE_ERROR:
+        throw std::runtime_error("Cannot write pack staging data");
+    case MM_NICK_IMPORT_RENAME_ERROR:
+    {
+        const std::unique_ptr<char, decltype(&std::free)> source(error.nick.path, std::free);
+        const std::unique_ptr<char, decltype(&std::free)> destination(error.nick.destination, std::free);
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        constexpr auto operation = "cannot rename";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        constexpr auto operation = "in rename";
+#else
+        constexpr auto operation = "rename";
+#endif
+        throw fs::filesystem_error(operation, fs::u8path(source.get()), fs::u8path(destination.get()),
+                                   MM::NativeFileError(error.nick.native_error));
+    }
     }
 }
 
@@ -340,8 +305,8 @@ struct IsoImport
     std::exception_ptr failure;
     NickImportFiles nick;
 
-    IsoImport(const fs::path &iso, const fs::path &baseISO, const fs::path &fixupPath, const fs::path &output)
-        : image(iso), baseImage(baseISO), fixups(fixupPath), nick{output, failure, {}, nullptr, {}, {}}
+    IsoImport(const fs::path &iso, const fs::path &baseISO, const fs::path &fixupPath)
+        : image(iso), baseImage(baseISO), fixups(fixupPath), nick{failure, nullptr, {}, {}}
     {}
 
     static int ReadDisc(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views)
@@ -369,21 +334,19 @@ struct IsoImport
         });
     }
 
-    static int BindWorkspace(void *context, const char *directory, MMNickFixupZip *zip, MMNickImportServices *out)
+    static int BindWorkspace(void *context, const char *, MMNickFixupZip *zip, MMNickImportServices *out)
     {
-        return WithHost<IsoImport>(context, [&](IsoImport &host) {
-            host.nick.workspace = fs::u8path(directory);
-            host.nick.zip = zip;
-            *out = host.nick.Services();
-            return true;
-        });
+        auto &files = static_cast<IsoImport *>(context)->nick;
+        files.zip = zip;
+        *out = files.Services();
+        return 1;
     }
 };
 
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
-    IsoImport files(iso, baseISO, fixups, output);
+    IsoImport files(iso, baseISO, fixups);
     const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::ReadFixups, IsoImport::BindWorkspace};
     MMStockIsoImportError error{};
     switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(),
@@ -424,19 +387,7 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     case MM_STOCK_ISO_WORKSPACE_PARENT_ERROR:
         throw MM::CanonicalFileError(output, error.native_error);
     case MM_STOCK_ISO_WORKSPACE_CREATE_ERROR:
-    {
-        const std::unique_ptr<char, decltype(&std::free)> failedPath(error.workspace_path, std::free);
-        if (!failedPath)
-            throw std::runtime_error("Cannot create ISO work directory");
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-        constexpr auto operation = "cannot create directory";
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        constexpr auto operation = "in create_directory";
-#else
-        constexpr auto operation = "create_directory";
-#endif
-        throw fs::filesystem_error(operation, fs::u8path(failedPath.get()), MM::NativeFileError(error.native_error));
-    }
+        ThrowCreateDirectory(error.workspace_path, error.native_error);
     case MM_STOCK_ISO_MEMORY:
         throw std::bad_alloc();
     }

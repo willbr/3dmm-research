@@ -1,6 +1,29 @@
 /* Licensed under the MIT License. */
 #include "mm/nick_import.h"
+#include "mm/native_files.h"
+#include "mm/native_path.h"
+#include "stock_files.h"
+#include <stdlib.h>
 #include <string.h>
+
+typedef enum MMNickImportArea
+{
+    MM_NICK_IMPORT_SOURCE,
+    MM_NICK_IMPORT_BASELINE,
+    MM_NICK_IMPORT_CORRECTIONS,
+    MM_NICK_IMPORT_FINAL,
+    MM_NICK_IMPORT_PREDICTORS,
+    MM_NICK_IMPORT_SAVED,
+    MM_NICK_IMPORT_AREA_COUNT
+} MMNickImportArea;
+
+typedef struct MMNickWorkspace
+{
+    const MMNickImportServices *host;
+    char *areas[MM_NICK_IMPORT_AREA_COUNT];
+    char *base;
+    MMNickImportResult file_result;
+} MMNickWorkspace;
 
 typedef struct MMNickImageSet
 {
@@ -23,25 +46,39 @@ static int admit_image(void *context, const char *name)
     return 1;
 }
 
-static MMNickImportResult verify_pack(const MMNickFixupPlan *plan, const MMNickImportServices *host,
-                                      MMNickImportArea pack, MMNickImportArea images)
+static MMNickImportResult create_directory(char **path, MMNickImportError *error)
 {
+    const int status = mm_native_directory_reserve_utf8(*path, &error->native_error);
+    if (status != MM_NATIVE_DIRECTORY_ERROR)
+        return MM_NICK_IMPORT_OK;
+    error->path = *path;
+    *path = NULL;
+    return MM_NICK_IMPORT_DIRECTORY_ERROR;
+}
+
+static MMNickImportResult verify_pack(const MMNickFixupPlan *plan, MMNickWorkspace *workspace,
+                                     MMNickImportArea pack, MMNickImportArea images, MMNickImportError *error)
+{
+    const MMNickImportServices *host = workspace->host;
     MMSha256 hash;
     char digest[MM_SHA256_TEXT_BYTES];
     MMNickImageSet expected;
     int exported;
+    MMNickImportResult checked;
     mm_sha256_init(&hash);
-    if (host->stream_state(host->context, pack, state_bytes, &hash) <= 0)
+    if (host->stream_state(host->context, workspace->areas[pack], state_bytes, &hash) <= 0)
         return MM_NICK_IMPORT_IO;
     mm_sha256_digest(&hash, digest);
     if (strcmp(digest, mm_nick_fixup_state_digest(plan)))
         return pack == MM_NICK_IMPORT_BASELINE ? MM_NICK_IMPORT_BASELINE_STATE : MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES;
 
-    if (host->make_directory(host->context, images) <= 0)
-        return MM_NICK_IMPORT_IO;
+    checked = create_directory(&workspace->areas[images], error);
+    if (checked != MM_NICK_IMPORT_OK)
+        return checked;
     expected.plan = plan;
     expected.count = 0;
-    exported = host->export_images(host->context, pack, images, admit_image, &expected);
+    exported = host->export_images(host->context, workspace->areas[pack], workspace->areas[images], admit_image,
+                                   &expected);
     if (exported < 0)
         return MM_NICK_IMPORT_IO;
     if (!exported || expected.count != mm_nick_fixup_image_count(plan))
@@ -49,40 +86,162 @@ static MMNickImportResult verify_pack(const MMNickFixupPlan *plan, const MMNickI
     return MM_NICK_IMPORT_OK;
 }
 
-MMNickImportResult mm_nick_import(const MMNickFixupPlan *plan, const MMNickSourceBytes sources[MM_NICK_INPUT_COUNT],
-                                  const MMNickImportServices *host, MMNickFixupApplyResult *fixup_result)
+static MMNickImportResult write_member(const char *directory, const char *name, const void *bytes, size_t size)
 {
+    char *path = mm_stock_path_utf8(directory, name);
+    int complete;
+    if (!path)
+        return MM_NICK_IMPORT_MEMORY;
+    complete = mm_stock_write_path_utf8(path, bytes, size);
+    free(path);
+    return complete ? MM_NICK_IMPORT_OK : MM_NICK_IMPORT_WRITE_ERROR;
+}
+
+static int read_image(void *context, const char *name, MMNickFixupBuffer *image)
+{
+    MMNickWorkspace *workspace = context;
+    char *path = mm_stock_path_utf8(workspace->areas[MM_NICK_IMPORT_PREDICTORS], name);
+    int result;
+    if (!path)
+    {
+        workspace->file_result = MM_NICK_IMPORT_MEMORY;
+        return 0;
+    }
+    result = workspace->host->read_image(workspace->host->context, path, image);
+    free(path);
+    return result;
+}
+
+static int read_residual(void *context, const char *member, MMU32 limit, MMNickFixupBuffer *delta)
+{
+    MMNickWorkspace *workspace = context;
+    return workspace->host->read_residual(workspace->host->context, member, limit, delta);
+}
+
+static int write_image(void *context, const char *name, const MMNickFixupBuffer *image)
+{
+    MMNickWorkspace *workspace = context;
+    workspace->file_result = write_member(workspace->areas[MM_NICK_IMPORT_CORRECTIONS], name, image->data, image->size);
+    return workspace->file_result == MM_NICK_IMPORT_OK;
+}
+
+static int saved_digest(void *context, const char *name, char *digest)
+{
+    MMNickWorkspace *workspace = context;
+    char *path = mm_stock_path_utf8(workspace->areas[MM_NICK_IMPORT_SAVED], name);
+    int result;
+    if (!path)
+    {
+        workspace->file_result = MM_NICK_IMPORT_MEMORY;
+        return 0;
+    }
+    result = workspace->host->saved_digest(workspace->host->context, path, digest);
+    free(path);
+    return result;
+}
+
+static MMNickImportResult publish_archive(const char *final_pack, const char *output, const char *name,
+                                           MMNickImportError *error)
+{
+    char *source = mm_stock_path_utf8(final_pack, name);
+    char *destination = mm_stock_path_utf8(output, name);
+    MMNickImportResult result = MM_NICK_IMPORT_MEMORY;
+    if (source && destination)
+    {
+        error->native_error = mm_native_file_rename_utf8(source, destination);
+        if (error->native_error)
+        {
+            error->path = source;
+            error->destination = destination;
+            return MM_NICK_IMPORT_RENAME_ERROR;
+        }
+        result = MM_NICK_IMPORT_OK;
+    }
+    free(source);
+    free(destination);
+    return result;
+}
+
+static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickSourceBytes *sources,
+                                     MMNickWorkspace *workspace, const char *output, MMNickImportError *error)
+{
+    const MMNickImportServices *host = workspace->host;
+    MMNickFixupIO fixups = {NULL, read_image, read_residual, write_image};
     static const MMNickImportArea directories[] = {MM_NICK_IMPORT_SOURCE, MM_NICK_IMPORT_BASELINE,
                                                    MM_NICK_IMPORT_CORRECTIONS, MM_NICK_IMPORT_FINAL};
     size_t i;
     MMNickImportResult checked;
-    void *context = host->context;
+    fixups.context = workspace;
     for (i = 0; i < sizeof(directories) / sizeof(*directories); ++i)
-        if (host->make_directory(context, directories[i]) <= 0)
-            return MM_NICK_IMPORT_IO;
+    {
+        checked = create_directory(&workspace->areas[directories[i]], error);
+        if (checked != MM_NICK_IMPORT_OK)
+            return checked;
+    }
     for (i = 0; i < MM_NICK_INPUT_COUNT; ++i)
-        if (host->stage_source(context, i, &sources[i]) <= 0)
-            return MM_NICK_IMPORT_IO;
-    if (host->convert(context) <= 0)
+    {
+        if (i == MM_NICK_BASE_INPUT)
+            checked = mm_stock_write_path_utf8(workspace->base, sources[i].data, sources[i].size) ?
+                      MM_NICK_IMPORT_OK : MM_NICK_IMPORT_WRITE_ERROR;
+        else
+            checked = write_member(workspace->areas[MM_NICK_IMPORT_SOURCE], mm_nick_input(i).leaf, sources[i].data,
+                                   sources[i].size);
+        if (checked != MM_NICK_IMPORT_OK)
+            return checked;
+    }
+    if (host->convert(host->context, workspace->areas[MM_NICK_IMPORT_SOURCE], workspace->base,
+                      workspace->areas[MM_NICK_IMPORT_BASELINE]) <= 0)
         return MM_NICK_IMPORT_IO;
-    checked = verify_pack(plan, host, MM_NICK_IMPORT_BASELINE, MM_NICK_IMPORT_PREDICTORS);
+    checked = verify_pack(plan, workspace, MM_NICK_IMPORT_BASELINE, MM_NICK_IMPORT_PREDICTORS, error);
     if (checked != MM_NICK_IMPORT_OK)
         return checked;
 
-    *fixup_result = mm_nick_fixup_apply(plan, &host->fixups);
-    if (*fixup_result != MM_NICK_APPLY_OK)
-        return MM_NICK_IMPORT_FIXUP_ERROR;
-    if (host->replace_images(context) <= 0)
+    error->fixup = mm_nick_fixup_apply(plan, &fixups);
+    if (error->fixup != MM_NICK_APPLY_OK)
+        return workspace->file_result != MM_NICK_IMPORT_OK ? workspace->file_result : MM_NICK_IMPORT_FIXUP_ERROR;
+    if (host->replace_images(host->context, workspace->areas[MM_NICK_IMPORT_BASELINE],
+                             workspace->areas[MM_NICK_IMPORT_CORRECTIONS], workspace->areas[MM_NICK_IMPORT_FINAL]) <= 0)
         return MM_NICK_IMPORT_IO;
-    checked = verify_pack(plan, host, MM_NICK_IMPORT_FINAL, MM_NICK_IMPORT_SAVED);
+    checked = verify_pack(plan, workspace, MM_NICK_IMPORT_FINAL, MM_NICK_IMPORT_SAVED, error);
     if (checked != MM_NICK_IMPORT_OK)
         return checked;
-    *fixup_result = mm_nick_fixup_verify_saved(plan, host->saved_digest, context);
-    if (*fixup_result != MM_NICK_APPLY_OK)
-        return MM_NICK_IMPORT_FIXUP_ERROR;
+    error->fixup = mm_nick_fixup_verify_saved(plan, saved_digest, workspace);
+    if (error->fixup != MM_NICK_APPLY_OK)
+        return workspace->file_result != MM_NICK_IMPORT_OK ? workspace->file_result : MM_NICK_IMPORT_FIXUP_ERROR;
 
     for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
-        if (host->publish_archive(context, mm_nick_output_name(i)) <= 0)
-            return MM_NICK_IMPORT_IO;
+    {
+        checked = publish_archive(workspace->areas[MM_NICK_IMPORT_FINAL], output, mm_nick_output_name(i), error);
+        if (checked != MM_NICK_IMPORT_OK)
+            return checked;
+    }
     return MM_NICK_IMPORT_OK;
+}
+
+MMNickImportResult mm_nick_import(const MMNickFixupPlan *plan, const MMNickSourceBytes sources[MM_NICK_INPUT_COUNT],
+    const char *directory, const char *output, const MMNickImportServices *host, MMNickImportError *error)
+{
+    static const char *const areas[MM_NICK_IMPORT_AREA_COUNT] = {"source", "baseline", "corrections",
+                                                               "final", "images", "saved"};
+    MMNickWorkspace workspace = {NULL, {NULL}, NULL, MM_NICK_IMPORT_OK};
+    MMNickImportResult result = MM_NICK_IMPORT_MEMORY;
+    size_t i;
+    workspace.host = host;
+    error->path = NULL;
+    error->destination = NULL;
+    workspace.base = mm_stock_path_utf8(directory, "base.chk");
+    if (!workspace.base)
+        return result;
+    for (i = 0; i < MM_NICK_IMPORT_AREA_COUNT; ++i)
+    {
+        workspace.areas[i] = mm_stock_path_utf8(directory, areas[i]);
+        if (!workspace.areas[i])
+            break;
+    }
+    if (i == MM_NICK_IMPORT_AREA_COUNT)
+        result = reconstruct(plan, sources, &workspace, output, error);
+    for (i = 0; i < MM_NICK_IMPORT_AREA_COUNT; ++i)
+        free(workspace.areas[i]);
+    free(workspace.base);
+    return result;
 }

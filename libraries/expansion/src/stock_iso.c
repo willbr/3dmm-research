@@ -4,10 +4,11 @@
 #include "mm/native_path.h"
 #include "mm/native_stage.h"
 #include "mm/native_stdio.h"
+#include "stock_files.h"
 #include <stdlib.h>
 #include <string.h>
 
-static char *archive_path(const char *directory, const char *leaf)
+char *mm_stock_path_utf8(const char *directory, const char *leaf)
 {
     size_t length = strlen(directory);
     const size_t name = strlen(leaf) + 1;
@@ -30,31 +31,27 @@ static char *archive_path(const char *directory, const char *leaf)
     return path;
 }
 
+int mm_stock_write_path_utf8(const char *path, const void *bytes, size_t size)
+{
+    FILE *file = mm_native_stdio_open_output_utf8(path);
+    int complete;
+    if (!file)
+        return 0;
+    complete = !size || fwrite(bytes, 1, size, file) == size;
+    /* The staging stream reports the write result before closing. */
+    fclose(file);
+    return complete;
+}
+
 static MMStockIsoResult write_archive(const char *directory, const char *name, const MMNickSourceBytes *bytes)
 {
-    char *path = archive_path(directory, name);
-    FILE *file;
+    char *path = mm_stock_path_utf8(directory, name);
     int complete;
     if (!path)
         return MM_STOCK_ISO_MEMORY;
-    file = mm_native_stdio_open_output_utf8(path);
+    complete = mm_stock_write_path_utf8(path, bytes->data, bytes->size);
     free(path);
-    if (!file)
-        return MM_STOCK_ISO_WRITE_ERROR;
-    complete = !bytes->size || fwrite(bytes->data, 1, bytes->size, file) == bytes->size;
-    /* The staging stream reports the write result before closing. */
-    fclose(file);
     return complete ? MM_STOCK_ISO_OK : MM_STOCK_ISO_WRITE_ERROR;
-}
-
-int mm_stock_iso_publish_archive_utf8(const char *final_directory, const char *output, const char *leaf)
-{
-    char *source = archive_path(final_directory, leaf);
-    char *destination = archive_path(output, leaf);
-    const int result = source && destination ? mm_native_file_rename_utf8(source, destination) : -1;
-    free(destination);
-    free(source);
-    return result;
 }
 
 static int read_nick_sources(const MMStockIsoImportServices *host, MMNickSourceBytes *sources)
@@ -130,7 +127,8 @@ static MMStockIsoResult reconstruct_nick(const char *output, MMNickFixupZip *zip
         return status == MM_NATIVE_STAGE_MEMORY ? MM_STOCK_ISO_MEMORY : MM_STOCK_ISO_WORKSPACE_CREATE_ERROR;
     if (host->bind_workspace(host->context, mm_native_stage_directory(stage), zip, &workspace) > 0)
     {
-        error->reconstruction = mm_nick_import(plan, sources, &workspace, &error->fixup);
+        error->reconstruction = mm_nick_import(plan, sources, mm_native_stage_directory(stage), output,
+                                               &workspace, &error->nick);
         result = error->reconstruction == MM_NICK_IMPORT_OK ? MM_STOCK_ISO_OK : MM_STOCK_ISO_RECONSTRUCTION_ERROR;
     }
     mm_native_stage_remove_tree(stage);
