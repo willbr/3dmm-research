@@ -50918,3 +50918,20 @@ passed with the local Nickelodeon reference, the retail Doraemon ISO, and
 synthetic Frankie archives. SDL Studio and headless Marcus matched three
 seeks and 240 authored playback positions on Text Acid from the retail
 base-game ISO. Evidence is in `tmp/c89-vxp-catalogue-paths`.
+
+### Marcus's native lazy VXP catalogue owner
+
+The native database test looked up an absent catalogue, added a legacy
+catalogue, and confirmed that the same owner retained the absence without
+creating SQLite. Closing the owner enabled a fresh lookup. An invalid
+legacy catalogue failed to open, and correcting it let the same owner
+retry successfully and reuse the opened handle. The headless Marcus
+content test exercised installed defaults and embedded VMM packages.
+The selected Windows groups passed 52 tests on x64 and 25 on x86. The
+Linux runtime fixture and strict C89 cross-checks passed.
+
+Studio created its database under both the default and override roots.
+The seven Studio Options checks passed, and retail comparison matched all
+eight Doraemon archive imports and 11,082 Nickelodeon chunks. SDL Studio
+and headless Marcus matched three seeks and 240 playback positions on
+Text Acid. Evidence is in `tmp/c89-vxp-lazy-catalogue`.

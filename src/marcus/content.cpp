@@ -18,7 +18,7 @@ namespace
 {
 struct StockStoreHost
 {
-    fs::path &root;
+    std::string &catalogDirectory;
     std::string managedRoot;
     std::exception_ptr failure;
 
@@ -33,8 +33,9 @@ struct StockStoreHost
         auto &host = *static_cast<StockStoreHost *>(context);
         try
         {
-            host.root = StudioPacks::PackRoot(studio_settings_ini_path(), true);
-            host.managedRoot = fs::absolute(host.root).lexically_normal().u8string();
+            const auto root = StudioPacks::PackRoot(studio_settings_ini_path(), true);
+            host.managedRoot = fs::absolute(root).lexically_normal().u8string();
+            host.catalogDirectory = (root / "v3dmm").u8string();
             return host.managedRoot.c_str();
         }
         catch (...)
@@ -49,19 +50,17 @@ struct StockStoreHost
 struct MarcusContent::Impl
 {
     MarcusMovieOpenInput input{};
-    fs::path root;
-    StudioV3dmm::InstalledCatalog packages{nullptr, mm_vxp_installed_catalog_close};
-    bool catalogRead = false;
+    std::string catalogDirectory;
+    MMVxpLazyCatalog packages{};
     int defaultsLoaded = 0;
-    ~Impl() { marcus_movie_open_input_close(&input); }
+    ~Impl()
+    {
+        marcus_movie_open_input_close(&input);
+        mm_vxp_lazy_catalog_close(&packages);
+    }
     MMVxpInstalledCatalog *Catalog()
     {
-        if (!catalogRead)
-        {
-            packages = StudioV3dmm::OpenInstalledCatalog(root / "v3dmm");
-            catalogRead = true;
-        }
-        return packages.get();
+        return StudioV3dmm::FindInstalledCatalog(packages, catalogDirectory.c_str());
     }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
@@ -73,7 +72,7 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
 {
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const auto directory = base.u8string(), adjacent = base.parent_path().u8string();
-    StockStoreHost stock{impl->root, {}, {}};
+    StockStoreHost stock{impl->catalogDirectory, {}, {}};
     const MarcusStockServices stockServices{&stock, StockStoreHost::Report, StockStoreHost::StoreRoot};
     MarcusStockMountError mountError{};
     const auto stockResult = marcus_mount_stock(files.Handle(), directory.c_str(), adjacent.c_str(), &stockServices, &mountError);

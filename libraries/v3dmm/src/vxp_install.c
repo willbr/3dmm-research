@@ -783,6 +783,42 @@ const MMVmmPackageCatalog *mm_vxp_installed_catalog_entries(const MMVxpInstalled
     return catalog ? catalog->entries : NULL;
 }
 
+MMVxpCatalogPathStatus mm_vxp_lazy_catalog_get_utf8(MMVxpLazyCatalog *owner, const char *directory,
+    MMVxpOpenAdmittedCatalog *open, MMVxpCatalogPathError *report, void *context, MMVxpInstalledCatalog **output)
+{
+    if (!owner->checked)
+    {
+        char *root, *database;
+        MMVxpCatalogPathStatus status = mm_vxp_installed_catalog_paths_utf8(directory, 0, &root, &database,
+                                                                          report, context);
+        if (status == MM_VXP_CATALOG_PATH_READY)
+        {
+            MMVxpInstalledCatalog *opened = NULL;
+            const int success = open(context, root, database, &opened);
+            free(database);
+            free(root);
+            if (!success || !opened)
+            {
+                mm_vxp_installed_catalog_close(opened);
+                return MM_VXP_CATALOG_PATH_FAILED;
+            }
+            owner->catalog = opened;
+        }
+        else if (status != MM_VXP_CATALOG_PATH_ABSENT)
+            return status;
+        owner->checked = 1;
+    }
+    *output = owner->catalog;
+    return owner->catalog ? MM_VXP_CATALOG_PATH_READY : MM_VXP_CATALOG_PATH_ABSENT;
+}
+
+void mm_vxp_lazy_catalog_close(MMVxpLazyCatalog *owner)
+{
+    mm_vxp_installed_catalog_close(owner->catalog);
+    owner->catalog = NULL;
+    owner->checked = 0;
+}
+
 MMVxpInstalledMembers *mm_vxp_installed_catalog_resolve(MMVxpInstalledCatalog *catalog, const char *id, int force,
     const MMVxpInstallServices *services, const MMVxpCatalogView *view, MMVxpCatalogResult *result)
 {

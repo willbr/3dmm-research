@@ -225,28 +225,16 @@ struct SelectionAccess
     }
 };
 
-InstalledCatalog OpenCatalog(const fs::path &directory, bool create, fs::path &root, std::vector<Installation> *entries)
+InstalledCatalog OpenAdmittedCatalog(const char *rootPath, const char *database, fs::path &root,
+                                     std::vector<Installation> *entries)
 {
-    const auto input = directory.u8string();
-    char *nativeRoot = nullptr, *nativeDatabase = nullptr;
-    std::exception_ptr failure;
-    const auto status = mm_vxp_installed_catalog_paths_utf8(input.c_str(), create, &nativeRoot, &nativeDatabase,
-                                                            CaptureCatalogPathError, &failure);
-    const std::unique_ptr<char, decltype(&std::free)> rootPath(nativeRoot, std::free), database(nativeDatabase, std::free);
-    if (failure) std::rethrow_exception(failure);
-    if (status == MM_VXP_CATALOG_PATH_ABSENT)
-        return {nullptr, mm_vxp_installed_catalog_close};
-    if (status == MM_VXP_CATALOG_PATH_MEMORY)
-        throw std::bad_alloc();
-    if (status != MM_VXP_CATALOG_PATH_READY)
-        throw std::runtime_error("Cannot open the VXP catalog");
-    root = fs::u8path(rootPath.get());
+    root = fs::u8path(rootPath);
     InstallAccess access(root);
     const auto services = access.Services();
     CatalogView view{root, {}, {}};
     const auto visitor = view.Services();
     MMVxpCatalogResult result;
-    InstalledCatalog catalog(mm_vxp_installed_catalog_open(rootPath.get(), database.get(),
+    InstalledCatalog catalog(mm_vxp_installed_catalog_open(rootPath, database,
         &services, DescribeLegacyFailure, entries ? &visitor : nullptr, &result), mm_vxp_installed_catalog_close);
     if (entries)
         view.Publish(result, access, *entries);
@@ -255,12 +243,51 @@ InstalledCatalog OpenCatalog(const fs::path &directory, bool create, fs::path &r
     return catalog;
 }
 
+void CheckCatalogPath(MMVxpCatalogPathStatus status, const std::exception_ptr &failure)
+{
+    if (failure) std::rethrow_exception(failure);
+    if (status == MM_VXP_CATALOG_PATH_MEMORY) throw std::bad_alloc();
+    if (status == MM_VXP_CATALOG_PATH_FAILED) throw std::runtime_error("Cannot open the VXP catalog");
+}
+
+InstalledCatalog OpenCatalog(const fs::path &directory, bool create, fs::path &root, std::vector<Installation> *entries)
+{
+    const auto input = directory.u8string();
+    char *nativeRoot = nullptr, *nativeDatabase = nullptr;
+    std::exception_ptr failure;
+    const auto status = mm_vxp_installed_catalog_paths_utf8(input.c_str(), create, &nativeRoot, &nativeDatabase,
+                                                            CaptureCatalogPathError, &failure);
+    const std::unique_ptr<char, decltype(&std::free)> rootPath(nativeRoot, std::free), database(nativeDatabase, std::free);
+    CheckCatalogPath(status, failure);
+    if (status == MM_VXP_CATALOG_PATH_ABSENT)
+        return {nullptr, mm_vxp_installed_catalog_close};
+    return OpenAdmittedCatalog(rootPath.get(), database.get(), root, entries);
+}
+
 } // namespace
 
 InstalledCatalog OpenInstalledCatalog(const fs::path &directory)
 {
     fs::path root;
     return OpenCatalog(directory, false, root, nullptr);
+}
+
+MMVxpInstalledCatalog *FindInstalledCatalog(MMVxpLazyCatalog &owner, const char *directory)
+{
+    std::exception_ptr failure;
+    MMVxpInstalledCatalog *catalog = nullptr;
+    const auto open = [](void *context, const char *rootPath, const char *database, MMVxpInstalledCatalog **output) noexcept {
+        try
+        {
+            fs::path root;
+            *output = OpenAdmittedCatalog(rootPath, database, root, nullptr).release();
+            return 1;
+        }
+        catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return 0; }
+    };
+    const auto status = mm_vxp_lazy_catalog_get_utf8(&owner, directory, open, CaptureCatalogPathError, &failure, &catalog);
+    CheckCatalogPath(status, failure);
+    return catalog;
 }
 
 void MountPrivateMoviePackages(MM::Content::Vfs &filesystem, const MMVmmDependencyList &dependencies, MMVmmWork &work,

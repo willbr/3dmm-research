@@ -6605,8 +6605,13 @@ SQLite path. Marcus checks for an existing SQLite or legacy catalogue
 when first needed. Studio can create the directory. Both check the SQLite
 leaf for symlinks before opening it and use the same legacy migration.
 
-Next, move Marcus's lazy catalogue handle and open state into a C89 owner.
-Preserve the cached absence result and allow retry after a failed open.
+Marcus's C89 catalogue owner now admits the directory on demand and
+retains the open handle or the confirmed absence. Failed opens can be
+retried. The C++ adapter formats diagnostics and supplies legacy
+migration services.
+
+Next, move Marcus's installed-default mount sequence into C89, including
+the transition to loaded after the VFS and dependency update succeeds.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

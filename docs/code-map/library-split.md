@@ -4368,6 +4368,10 @@ SQLite leaf before the shared open and legacy migration. Studio requests
 directory creation. Marcus probes SQLite and legacy JSON on its first lazy
 lookup and can leave an absent catalogue unopened. Both use the canonical
 root and reject a symlink at the SQLite leaf.
+Marcus's `MMVxpLazyCatalog` retains an opened catalogue or a confirmed
+absence for the life of its content object. Admission or migration
+failures leave the next lookup free to retry. The native owner closes the
+retained handle when Marcus releases the content.
 The optional listing visitor receives rows from the same database read
 that prepares the native identity snapshot. Studio publishes its display
 rows only after that read succeeds and takes ownership of verified member

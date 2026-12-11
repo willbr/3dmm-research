@@ -61,6 +61,22 @@ const char *mm_vxp_installed_catalog_root(const MMVxpInstalledCatalog *);
 /* The snapshot address stays valid through writes and repairs. Its rows are replaced. */
 const MMVmmPackageCatalog *mm_vxp_installed_catalog_entries(const MMVxpInstalledCatalog *);
 
+typedef struct MMVxpLazyCatalog
+{
+    MMVxpInstalledCatalog *catalog;
+    int checked;
+} MMVxpLazyCatalog;
+
+/* Open the admitted paths and transfer a nonnull catalogue on success. */
+typedef int MMVxpOpenAdmittedCatalog(void *, const char *root, const char *database, MMVxpInstalledCatalog **);
+
+/* Zero-initialize the owner and serialize its use. Cache an open catalogue
+ * or a confirmed absence. Either result is borrowed until close, with NULL
+ * for absence. Failures leave the owner retryable and output untouched. */
+MMVxpCatalogPathStatus mm_vxp_lazy_catalog_get_utf8(MMVxpLazyCatalog *, const char *directory,
+    MMVxpOpenAdmittedCatalog *, MMVxpCatalogPathError *, void *context, MMVxpInstalledCatalog **);
+void mm_vxp_lazy_catalog_close(MMVxpLazyCatalog *);
+
 MMVxpInstalledMembers *mm_vxp_installed_catalog_resolve(MMVxpInstalledCatalog *, const char *id, int force,
     const MMVxpInstallServices *, const MMVxpCatalogView *, MMVxpCatalogResult *);
 /* The returned views remain valid until the member owner is closed. */

@@ -145,6 +145,53 @@ static void test_installed_catalog(void)
     mm_native_stage_close(directory);
 }
 
+static int open_lazy_catalog(void *context, const char *root, const char *database, MMVxpInstalledCatalog **opened)
+{
+    const MMVxpInstallServices services = {0};
+    MMVxpCatalogResult result;
+    int *calls = context;
+    ++*calls;
+    *opened = mm_vxp_installed_catalog_open(root, database, &services, NULL, NULL, &result);
+    return *opened != NULL;
+}
+
+static void test_lazy_catalog(void)
+{
+    MMVxpLazyCatalog owner = {0};
+    MMVxpInstalledCatalog *catalog = NULL, *cached;
+    int status, calls = 0;
+    MMNativeStage *stage = mm_native_stage_open(".", "vxp-lazy-catalog-", NULL, &status);
+    const char *directory;
+    char *legacy, *database;
+    FILE *file;
+    assert(stage && status == MM_NATIVE_STAGE_OK);
+    directory = mm_native_stage_directory(stage);
+    legacy = mm_native_child_path_utf8(directory, "catalog.json");
+    database = mm_native_child_path_utf8(directory, "catalog.sqlite3");
+    assert(legacy && database);
+    assert(mm_vxp_lazy_catalog_get_utf8(&owner, directory, open_lazy_catalog, NULL, &calls, &catalog) ==
+           MM_VXP_CATALOG_PATH_ABSENT && !catalog && !calls);
+    file = mm_native_stdio_open_output_utf8(legacy);
+    assert(file && fputs("invalid JSON", file) >= 0 && fclose(file) == 0);
+    assert(mm_vxp_lazy_catalog_get_utf8(&owner, directory, open_lazy_catalog, NULL, &calls, &catalog) ==
+           MM_VXP_CATALOG_PATH_ABSENT && !catalog && !calls && mm_native_path_exists_utf8(database, NULL) == 0);
+
+    mm_vxp_lazy_catalog_close(&owner);
+    assert(mm_vxp_lazy_catalog_get_utf8(&owner, directory, open_lazy_catalog, NULL, &calls, &catalog) ==
+           MM_VXP_CATALOG_PATH_FAILED && !catalog && calls == 1);
+    file = mm_native_stdio_open_output_utf8(legacy);
+    assert(file && fputs("[]", file) >= 0 && fclose(file) == 0);
+    assert(mm_vxp_lazy_catalog_get_utf8(&owner, directory, open_lazy_catalog, NULL, &calls, &catalog) ==
+           MM_VXP_CATALOG_PATH_READY && catalog && calls == 2);
+    cached = catalog;
+    assert(mm_vxp_lazy_catalog_get_utf8(&owner, directory, open_lazy_catalog, NULL, &calls, &catalog) ==
+           MM_VXP_CATALOG_PATH_READY && catalog == cached && calls == 2);
+    mm_vxp_lazy_catalog_close(&owner);
+    free(database);
+    free(legacy);
+    assert(mm_native_stage_remove_tree(stage));
+}
+
 int main(void)
 {
     MMVxpDbError error;
@@ -193,6 +240,7 @@ int main(void)
     mm_vxp_db_close(db);
     test_installed_catalog();
     test_catalog_paths();
+    test_lazy_catalog();
     puts("VXP catalogue transactions, installed snapshots and fingerprint rollback passed.");
     return 0;
 }
