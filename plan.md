@@ -6237,9 +6237,16 @@ stages, resumes a failed commit and discards staged generations on cancel.
 Studio supplies native paths and file operations and displays the draft
 preferences.
 
-Next, move stock expansion source access and external installation checks
-into C89. Preserve managed precedence, disabled sources and the expected
-archive set for external installations.
+Studio's stock expansion source access and external archive checks now
+run in C89. Access checks the short source name before the title and
+honours disabled installations, pending removal and managed generation
+precedence. External discovery chooses the title directory first and
+checks its immediate regular files against the expected archive names
+case-insensitively. Studio supplies native directory access and paths.
+
+Next, move the first-run import of Studio's legacy stock expansion source
+IDs into C89. Preserve the existing preference gate, product catalogue
+order, and acceptance of complete positive source IDs.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

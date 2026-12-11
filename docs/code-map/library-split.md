@@ -580,6 +580,12 @@ The managed edit session holds the draft and saved preference rows,
 removal undo flags, and pending or published stages in the same C89
 module. Studio's Options page updates the draft through the edit API and
 keeps each stage's native path in its file binding.
+`stock_content.c` resolves Studio's source access from the inspected pack
+states. It applies disabled and pending removal flags, gives the managed
+generation precedence, and leaves enabled external packs on the legacy
+source lookup. It also checks external installations against the expected
+archive set using immediate regular filenames. Studio supplies the directory
+probe and enumeration through the content VFS adapter.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

@@ -49427,3 +49427,23 @@ matched the prior storyboard VMM seek image and all 32 retained retail
 scene-cut positions. Studio matched all four retail sound requests.
 The coordinator compiled in strict C89 mode for Windows x86 and Linux x64.
 Marcus was relaunched. Evidence is in `tmp/c89-managed-edits`.
+
+### Resolve stock expansion access and external archives in C89 (11 December 2026)
+
+The C VFS test covered source alias priority, missing and invalid managed
+generations, disabled packs, pending removal, and directory errors. Old and
+new Studio builds produced identical Options status, source availability
+and mounted thumbnail paths for two fixtures. An incomplete Nickelodeon
+title directory took precedence over its complete short-name directory.
+Complete external packs mounted with mixed-case filenames, disabled
+external content stayed out of the mount, and the managed Frankie path
+took precedence over the external installation.
+
+Ten selected x64 tests and seven x86 tests passed. All seven Studio stock
+expansion workflow checks and nine V3DMM workflow checks passed. Five VMM
+exports retained their dependency names, order and archive hashes. Both
+hosts reproduced the prior storyboard VMM seek image and matched 32
+retained retail scene-cut frame positions. Studio matched all four retail
+sound requests. The stock content module compiled in strict C89 mode
+for Windows x86 and Linux x64. Marcus was relaunched. Evidence is in
+`tmp/c89-stock-access`.

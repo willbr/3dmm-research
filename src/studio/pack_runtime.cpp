@@ -10,7 +10,6 @@
 #include <exception>
 #include <filesystem>
 #include <stdexcept>
-#include <set>
 #include <utility>
 namespace StudioPacks
 {
@@ -86,37 +85,40 @@ Info External(const fs::path &contentRoot, std::size_t index)
         const fs::path &root;
         std::exception_ptr error;
     } lookup{contentRoot, {}};
+    std::vector<const char *> required;
+    required.reserve(def.files.size());
+    for (const auto &name : def.files)
+        required.push_back(name.c_str());
     const char *folder;
-    const auto status = mm_stock_find_directory(
+    MMStockStatus status;
+    const auto result = mm_stock_inspect_external(
         [](void *p, MMStockLocation, const char *child) {
             auto &host = *static_cast<DirectoryProbe *>(p);
             try { return fs::is_directory(host.root / child) ? MM_STOCK_READY : MM_STOCK_MISSING; }
             catch (...) { host.error = std::current_exception(); return MM_STOCK_ERROR; }
-        }, &lookup, MM_STOCK_CONTENT, def.sourceTitle, def.sourceFolder, &folder);
+        },
+        [](void *p, const char *child, MMVfsVisit *visit, void *receiver) -> int {
+            auto &host = *static_cast<DirectoryProbe *>(p);
+            try { return MM::Content::ReadDirectory(host.root / child, visit, receiver); }
+            catch (...) { host.error = std::current_exception(); return MM_VFS_IO; }
+        },
+        &lookup, def.sourceTitle, def.sourceFolder, required.data(), required.size(), &status, &folder);
     if (lookup.error)
         std::rethrow_exception(lookup.error);
-    if (status != MM_STOCK_READY)
+    if (result == MM_VFS_MEMORY)
+        throw std::bad_alloc();
+    if (result != MM_VFS_OK)
+        throw std::runtime_error(mm_vfs_error(result));
+    if (!folder)
         return {};
-    const auto path = contentRoot / folder;
-    Info info{true, true, path.u8string(), {}};
-    std::set<std::string> names;
-    for (const auto &entry : fs::directory_iterator(path))
-    {
-        auto name = entry.path().filename().u8string();
-        for (auto &c : name)
-            if (c >= 'a' && c <= 'z')
-                c += 'A' - 'a';
-        if (entry.is_regular_file())
-            names.insert(name);
-    }
-    for (auto name : def.files)
-    {
-        for (auto &c : name)
-            if (c >= 'a' && c <= 'z')
-                c += 'A' - 'a';
-        info.valid &= names.count(name) > 0;
-    }
-    return info;
+    return {true, status == MM_STOCK_READY, (contentRoot / folder).u8string(), {}};
+}
+
+MMStockStatus StockStatus(const Info &info)
+{
+    if (info.valid)
+        return MM_STOCK_READY;
+    return info.installed ? MM_STOCK_INVALID : MM_STOCK_MISSING;
 }
 
 template <class Host, class Operation> int RunManaged(void *context, Operation operation, int failed = 0)
@@ -260,10 +262,7 @@ void Initialize(const StudioContent::Text &contentRoot)
         } host{infos[i], external[i], {}};
         const MMStockMount services{&host,
             [](void *p, MMStockLocation location, const char *) {
-                const auto &info = static_cast<CatalogueMount *>(p)->Installation(location);
-                if (info.valid)
-                    return MM_STOCK_READY;
-                return info.installed ? MM_STOCK_INVALID : MM_STOCK_MISSING;
+                return StockStatus(static_cast<CatalogueMount *>(p)->Installation(location));
             },
             [](void *p, MMStockLocation location, const char *, const char *source) -> int {
                 auto &state = *static_cast<CatalogueMount *>(p);
@@ -328,21 +327,18 @@ StudioContent::Products Products()
 }
 Access Resolve(const std::string &longName, const std::string &shortName, std::string &path)
 {
-    int index = Identify(shortName);
-    if (index < 0)
-        index = Identify(longName);
-    if (index < 0)
-        return Access::Legacy;
-    if (!active[index].enabled && (infos[index].installed || external[index].installed))
-        return Access::Disabled;
-    if (active[index].remove)
-        return Access::Disabled;
-    if (infos[index].installed)
-    {
-        path = infos[index].path;
-        return infos[index].valid ? Access::Available : Access::Missing;
-    }
-    return Access::Legacy;
+    static_assert(int(Access::Legacy) == MM_STOCK_ACCESS_LEGACY && int(Access::Available) == MM_STOCK_ACCESS_AVAILABLE &&
+                  int(Access::Disabled) == MM_STOCK_ACCESS_DISABLED && int(Access::Missing) == MM_STOCK_ACCESS_MISSING);
+    MMStockAccessState packs[MM_STOCK_EXPANSION_COUNT];
+    for (std::size_t i = 0; i < active.size(); ++i)
+        packs[i] = {active[i].enabled, active[i].remove, StockStatus(infos[i]), StockStatus(external[i]),
+                    infos[i].path.c_str()};
+    const char *managedPath = nullptr;
+    const auto result = mm_stock_resolve_access(shortName.data(), shortName.size(), longName.data(), longName.size(),
+                                                packs, &managedPath);
+    if (managedPath)
+        path = managedPath;
+    return static_cast<Access>(result);
 }
 struct Edits::State
 {

@@ -1,7 +1,7 @@
 #ifndef MM_CONTENT_STOCK_CONTENT_H
 #define MM_CONTENT_STOCK_CONTENT_H
 
-#include <stddef.h>
+#include "mm/content_vfs.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -78,6 +78,33 @@ typedef enum MMStockExpansion
 
 /* Studio recognizes the legacy long and short names for each expansion. */
 MMStockExpansion mm_stock_expansion_identify(const char *, size_t);
+
+/* Select the title directory before the short name, then check its immediate
+ * regular files against the required archives. An incomplete directory is
+ * INVALID and retains its child name. A missing directory has no child.
+ * On an MM_VFS error, both outputs are untouched. */
+int mm_stock_inspect_external(MMStockProbe, MMVfsDirectoryRead *, void *context, const char *title,
+                              const char *folder, const char *const *required, size_t required_count,
+                              MMStockStatus *status, const char **child);
+
+typedef enum MMStockAccess
+{
+    MM_STOCK_ACCESS_LEGACY, MM_STOCK_ACCESS_AVAILABLE, MM_STOCK_ACCESS_DISABLED, MM_STOCK_ACCESS_MISSING
+} MMStockAccess;
+
+typedef struct MMStockAccessState
+{
+    int enabled, remove;
+    MMStockStatus managed, external;
+    const char *managed_path;
+} MMStockAccessState;
+
+/* Try the short name before the title. The inspected states follow stock
+ * expansion order and use READY, INVALID or MISSING. Assign the borrowed
+ * managed path only for AVAILABLE or MISSING access. */
+MMStockAccess mm_stock_resolve_access(const char *short_name, size_t short_length, const char *title,
+                                      size_t title_length, const MMStockAccessState[MM_STOCK_EXPANSION_COUNT],
+                                      const char **path);
 
 typedef struct MMStockProduct
 {

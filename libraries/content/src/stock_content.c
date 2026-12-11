@@ -86,6 +86,11 @@ static unsigned char product_byte(const void *units, unsigned unit, size_t index
         (unsigned char)((const unsigned short *)units)[index];
 }
 
+static unsigned char ascii_lower(unsigned char ch)
+{
+    return ch >= 'A' && ch <= 'Z' ? (unsigned char)(ch + ('a' - 'A')) : ch;
+}
+
 static int product_text_equal(const void *units, unsigned unit, size_t offset,
                               const char *ascii, size_t length, int fold)
 {
@@ -93,9 +98,8 @@ static int product_text_equal(const void *units, unsigned unit, size_t offset,
     for (i = 0; i < length; ++i)
     {
         unsigned char ch = product_byte(units, unit, offset + i);
-        if (fold && ch >= 'A' && ch <= 'Z')
-            ch = (unsigned char)(ch + ('a' - 'A'));
-        if (ch != (unsigned char)ascii[i])
+        unsigned char other = (unsigned char)ascii[i];
+        if (fold ? ascii_lower(ch) != ascii_lower(other) : ch != other)
             return 0;
     }
     return 1;
@@ -120,6 +124,79 @@ static MMStockExpansion identify(const void *text, unsigned unit, size_t offset,
 MMStockExpansion mm_stock_expansion_identify(const char *name, size_t length)
 {
     return identify(name, 1, 0, length);
+}
+
+typedef struct ExternalArchiveCheck
+{
+    const char *const *required;
+    size_t count, remaining;
+    unsigned char *found;
+} ExternalArchiveCheck;
+
+static int check_external_archive(void *context, const MMVfsMount *file)
+{
+    ExternalArchiveCheck *check = (ExternalArchiveCheck *)context;
+    const size_t length = strlen(file->name);
+    size_t i;
+    for (i = 0; i < check->count && check->remaining; ++i)
+        if (!check->found[i] && strlen(check->required[i]) == length &&
+            product_text_equal(file->name, 1, 0, check->required[i], length, 1))
+        {
+            check->found[i] = 1;
+            --check->remaining;
+        }
+    return 1;
+}
+
+int mm_stock_inspect_external(MMStockProbe probe, MMVfsDirectoryRead *read, void *context, const char *title,
+                              const char *folder, const char *const *required, size_t count,
+                              MMStockStatus *status, const char **child)
+{
+    const char *candidate;
+    MMStockStatus result = mm_stock_find_directory(probe, context, MM_STOCK_CONTENT, title, folder, &candidate);
+    if (result == MM_STOCK_ERROR)
+        return MM_VFS_IO;
+    if (result == MM_STOCK_READY)
+    {
+        ExternalArchiveCheck check = {NULL, 0, 0, NULL};
+        int error;
+        check.required = required;
+        check.count = check.remaining = count;
+        if (count)
+        {
+            check.found = calloc(count, sizeof(*check.found));
+            if (!check.found)
+                return MM_VFS_MEMORY;
+        }
+        error = read(context, candidate, check_external_archive, &check);
+        free(check.found);
+        if (error != MM_VFS_OK)
+            return error;
+        if (check.remaining)
+            result = MM_STOCK_INVALID;
+    }
+    *status = result;
+    *child = candidate;
+    return MM_VFS_OK;
+}
+
+MMStockAccess mm_stock_resolve_access(const char *short_name, size_t short_length, const char *title,
+                                      size_t title_length, const MMStockAccessState packs[MM_STOCK_EXPANSION_COUNT],
+                                      const char **path)
+{
+    const MMStockAccessState *pack;
+    MMStockExpansion index = mm_stock_expansion_identify(short_name, short_length);
+    if (index == MM_STOCK_UNKNOWN_EXPANSION)
+        index = mm_stock_expansion_identify(title, title_length);
+    if (index == MM_STOCK_UNKNOWN_EXPANSION)
+        return MM_STOCK_ACCESS_LEGACY;
+    pack = &packs[index];
+    if (pack->remove || (!pack->enabled && (pack->managed != MM_STOCK_MISSING || pack->external != MM_STOCK_MISSING)))
+        return MM_STOCK_ACCESS_DISABLED;
+    if (pack->managed == MM_STOCK_MISSING)
+        return MM_STOCK_ACCESS_LEGACY;
+    *path = pack->managed_path;
+    return pack->managed == MM_STOCK_READY ? MM_STOCK_ACCESS_AVAILABLE : MM_STOCK_ACCESS_MISSING;
 }
 
 MMStockExpansion mm_stock_product_expansion(const MMStockProduct *product)

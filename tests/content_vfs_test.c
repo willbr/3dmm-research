@@ -203,6 +203,7 @@ typedef struct StockCase
 {
     MMStockStatus managed, external, root_short, root_title, parent_short, parent_title;
     int root_mount, parent_mount;
+    int archive_mode;
     char order[16];
     size_t count;
 } StockCase;
@@ -295,6 +296,86 @@ static int stock_mounts(void)
     CHECK(mm_stock_find_directory(stock_probe, &test, MM_STOCK_CONTENT, "Long title", "Short", &child) ==
           MM_STOCK_ERROR && child == NULL);
     CHECK(!strcmp(test.order, "t"));
+    return 0;
+}
+
+static int external_directory(void *context, const char *child, MMVfsVisit *visit, void *receiver)
+{
+    static const MMVfsMount entries[] = {
+        {"actor.3th", "one"}, {"ACTOR.3TH", "duplicate"}, {"notes.txt", "extra"}, {"BkGdS.3Cn", "two"}};
+    StockCase *test = (StockCase *)context;
+    const size_t end = !strcmp(child, "Long title") && test->archive_mode == 0 ? 3 : 4;
+    size_t i;
+    stock_step(test, 'r');
+    for (i = 0; i < end; ++i)
+        if (!visit(receiver, &entries[i]))
+            return MM_VFS_IO;
+    return test->archive_mode == 2 ? MM_VFS_IO : MM_VFS_OK;
+}
+
+static int stock_external_archives(void)
+{
+    static const char *const required[] = {"Actor.3TH", "BKGDS.3CN"};
+    StockCase test = {0};
+    MMStockStatus status;
+    const char *child;
+    test.root_title = test.root_short = MM_STOCK_READY;
+    CHECK(mm_stock_inspect_external(stock_probe, external_directory, &test, "Long title", "Short", required, 2,
+                                    &status, &child) == MM_VFS_OK);
+    CHECK(status == MM_STOCK_INVALID && !strcmp(child, "Long title") && !strcmp(test.order, "tr"));
+    test.count = 0;
+    test.root_title = MM_STOCK_MISSING;
+    CHECK(mm_stock_inspect_external(stock_probe, external_directory, &test, "Long title", "Short", required, 2,
+                                    &status, &child) == MM_VFS_OK);
+    CHECK(status == MM_STOCK_READY && !strcmp(child, "Short") && !strcmp(test.order, "tsr"));
+    test.count = 0;
+    test.root_short = MM_STOCK_MISSING;
+    CHECK(mm_stock_inspect_external(stock_probe, external_directory, &test, "Long title", "Short", required, 2,
+                                    &status, &child) == MM_VFS_OK);
+    CHECK(status == MM_STOCK_MISSING && !child && !strcmp(test.order, "ts"));
+    test.count = 0;
+    test.root_title = MM_STOCK_READY;
+    test.archive_mode = 2;
+    CHECK(mm_stock_inspect_external(stock_probe, external_directory, &test, "Long title", "Short", required, 2,
+                                    &status, &child) == MM_VFS_IO);
+    CHECK(status == MM_STOCK_MISSING && !child && !strcmp(test.order, "tr"));
+    test.count = 0;
+    test.root_title = MM_STOCK_ERROR;
+    CHECK(mm_stock_inspect_external(stock_probe, external_directory, &test, "Long title", "Short", required, 2,
+                                    &status, &child) == MM_VFS_IO);
+    CHECK(status == MM_STOCK_MISSING && !child && !strcmp(test.order, "t"));
+    return 0;
+}
+
+static int stock_source_access(void)
+{
+    static const char doraemon[] = "Doraemon Character Kit", nickelodeon[] = "N3DMMExp";
+    static const char counted[] = "N3DMMExp\0extra";
+    static const char sentinel[] = "previous path";
+    MMStockAccessState packs[MM_STOCK_EXPANSION_COUNT] = {
+        {1, 0, MM_STOCK_INVALID, MM_STOCK_READY, "invalid managed nick"},
+        {1, 0, MM_STOCK_READY, MM_STOCK_READY, "managed dora"},
+        {1, 0, MM_STOCK_MISSING, MM_STOCK_READY, NULL}};
+    const char *path = sentinel;
+    CHECK(mm_stock_resolve_access(nickelodeon, sizeof(nickelodeon) - 1, doraemon, sizeof(doraemon) - 1, packs,
+                                  &path) == MM_STOCK_ACCESS_MISSING);
+    CHECK(!strcmp(path, "invalid managed nick"));
+    CHECK(mm_stock_resolve_access(counted, sizeof(counted) - 1, doraemon, sizeof(doraemon) - 1, packs,
+                                  &path) == MM_STOCK_ACCESS_AVAILABLE);
+    CHECK(!strcmp(path, "managed dora"));
+    path = sentinel;
+    packs[MM_STOCK_NICK].enabled = 0;
+    CHECK(mm_stock_resolve_access(nickelodeon, sizeof(nickelodeon) - 1, NULL, 0, packs, &path) ==
+          MM_STOCK_ACCESS_DISABLED && path == sentinel);
+    CHECK(mm_stock_resolve_access("Expansions", 10, NULL, 0, packs, &path) == MM_STOCK_ACCESS_LEGACY && path == sentinel);
+    packs[MM_STOCK_FRANKIE].enabled = 0;
+    packs[MM_STOCK_FRANKIE].external = MM_STOCK_INVALID;
+    CHECK(mm_stock_resolve_access("Expansions", 10, NULL, 0, packs, &path) == MM_STOCK_ACCESS_DISABLED && path == sentinel);
+    packs[MM_STOCK_FRANKIE].external = MM_STOCK_MISSING;
+    CHECK(mm_stock_resolve_access("Expansions", 10, NULL, 0, packs, &path) == MM_STOCK_ACCESS_LEGACY && path == sentinel);
+    packs[MM_STOCK_FRANKIE].remove = 1;
+    CHECK(mm_stock_resolve_access("Expansions", 10, NULL, 0, packs, &path) == MM_STOCK_ACCESS_DISABLED && path == sentinel);
+    CHECK(mm_stock_resolve_access("v3dmm", 5, "Unknown", 7, packs, &path) == MM_STOCK_ACCESS_LEGACY && path == sentinel);
     return 0;
 }
 
@@ -506,6 +587,8 @@ int main(void)
     mm_vfs_close(file);
     CHECK(memory.closed == 1);
     CHECK(stock_mounts() == 0);
+    CHECK(stock_external_archives() == 0);
+    CHECK(stock_source_access() == 0);
     CHECK(stock_products() == 0);
     CHECK(retail_mounts() == 0);
     puts("C89 VFS: aliases, namespaces, precedence, atomic mounts, portable budgets, casing, traversal and 64-bit streams passed.");
