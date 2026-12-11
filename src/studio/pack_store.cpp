@@ -200,50 +200,26 @@ struct FolderStaging
             return 1;
         });
     }
-};
 
-struct IsoStaging
-{
-    Store &store;
-    Staged stage;
-    ManagedFiles files{store.Root(), {}};
-
-    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
-                               const char *other, int error)
+    static void ImportDirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                                     const char *other, int error)
     {
-        static_cast<IsoStaging *>(context)->files.DirectoryError(operation, path, other, error,
-                                                                "ISO staging directory already exists");
+        static_cast<FolderStaging *>(context)->files.DirectoryError(operation, path, other, error,
+                                                                   "ISO staging directory already exists");
     }
 
     static void ImportError(void *context, const MMStockIsoSource *source, const char *output,
                             MMStockIsoResult result, const MMStockIsoImportError *error)
     {
-        auto &binding = *static_cast<IsoStaging *>(context);
+        auto &binding = *static_cast<FolderStaging *>(context);
         binding.files.Attempt([&](const fs::path &) -> int {
             MM::ThrowStockIsoError(*source, output, result, *error);
         });
     }
 
-    static int StageFolder(void *context, const char *directory)
+    MMManagedStageServices Services()
     {
-        auto &binding = *static_cast<IsoStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &) {
-            binding.stage = binding.store.StageFolder(binding.stage.id, fs::u8path(directory));
-            return 1;
-        });
-    }
-
-    static void DiscardStage(void *context)
-    {
-        auto &binding = *static_cast<IsoStaging *>(context);
-        try
-        {
-            binding.store.Discard(binding.stage);
-        }
-        catch (...)
-        {
-            // Preserve the import cleanup error if the pending stage cannot be discarded.
-        }
+        return {this, Generate, DirectoryError, StagePath};
     }
 };
 
@@ -363,8 +339,7 @@ Staged Store::StageFolder(Id id, const fs::path &source)
 {
     Staged stage{id, {}, {}};
     FolderStaging binding{stage, {stage.path, {}}};
-    const MMManagedStageServices services{&binding, FolderStaging::Generate, FolderStaging::DirectoryError,
-                                           FolderStaging::StagePath};
+    const auto services = binding.Services();
     const char *detail = nullptr;
     const auto result = mm_managed_stage(root.u8string().c_str(), source.u8string().c_str(), &Def(id),
                                          &services, &detail);
@@ -377,11 +352,14 @@ Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, cons
     const auto image = iso.u8string(), base = baseISO.u8string(), corrections = fixups.u8string();
     const MMStockIsoSource source{static_cast<MMStockExpansion>(id), image.c_str(), base.c_str(), corrections.c_str()};
     const auto storeRoot = root.u8string(), generation = NewGeneration();
-    IsoStaging binding{*this, {id, {}, {}}};
-    const MMManagedIsoStageServices services{&binding, IsoStaging::DirectoryError, IsoStaging::ImportError,
-                                             IsoStaging::StageFolder, IsoStaging::DiscardStage};
-    binding.files.Check(mm_managed_stage_iso(&source, storeRoot.c_str(), generation.c_str(), &services));
-    return std::move(binding.stage);
+    Staged stage{id, {}, {}};
+    FolderStaging binding{stage, {stage.path, {}}};
+    const MMManagedIsoStageServices services{binding.Services(), FolderStaging::ImportDirectoryError,
+                                             FolderStaging::ImportError};
+    const char *detail = nullptr;
+    const auto result = mm_managed_stage_iso(&source, storeRoot.c_str(), generation.c_str(), &services, &detail);
+    binding.files.Check(result, detail);
+    return stage;
 }
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {

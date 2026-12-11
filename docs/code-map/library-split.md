@@ -654,14 +654,13 @@ containment and reports symbolic links at the parent or generation leaf.
 Absent directories retain their logical paths. `managed_stage.c` uses
 that result to reserve the ISO import and pending directories.
 `managed_pack.c` uses it for inspection, publication and retirement.
-It calls the native stock importer and passes the imported archives to
-Studio's folder admission. Marcus calls the same importer from
-`media_pack_files.c`. Both stages borrow the same typed error for
-formatting, and the C importer releases its owned paths. Studio's ISO
-stage uses its canonical parent for nonrecursive catalogue-order cleanup.
-It preserves unknown files and the first error. If the import directory
-cannot be retired after folder staging succeeds, the pending generation
-is discarded.
+`managed_stage.c` calls the native stock importer and stages the extracted
+archives directly. Marcus calls the same importer from `media_pack_files.c`.
+Both hosts format the same typed import error, and the C importer releases
+its owned paths. Studio's ISO stage uses its canonical parent for
+nonrecursive catalogue-order cleanup. On failure it attempts pending
+retirement in C89, preserving the first error as well as changed and
+unowned files.
 `stock_content.c` supplies the shared expansion definitions. Studio uses their
 keys, source defaults and archive names for managed packs. Studio product
 admission and Marcus mount and media preparation use the same titles and

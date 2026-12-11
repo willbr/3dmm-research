@@ -6546,8 +6546,14 @@ graph and payloads, hashes the staged files, and writes the ownership manifest
 through checked native output. Studio supplies generation entropy, path
 conversion and diagnostics for folder staging.
 
-Next, call the native managed-folder staging and retirement directly from
-the managed ISO workflow so import rollback also stays in C89.
+The managed ISO workflow now calls folder staging and pending retirement
+directly in C89. It reports import and pending-stage errors separately.
+If import cleanup fails after staging, C89 retires the pending generation
+best-effort and preserves the first cleanup error. Studio supplies entropy,
+path conversion and diagnostic formatting for both entry points.
+
+Next, give the C managed-pack store ownership of staged generation identity
+across publication and discard.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

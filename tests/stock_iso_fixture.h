@@ -29,13 +29,12 @@ static size_t stock_iso_record(unsigned char *record, const char *name, unsigned
     return count;
 }
 
-static int write_stock_iso_fixture(const char *path, const char *payload)
+static int write_stock_iso_fixture_bytes(const char *path, const void *payload, size_t bytes)
 {
     enum { SECTOR = 2048, SECTORS = 32 };
     const MMStockExpansionDefinition *pack = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
     unsigned char image[SECTOR * SECTORS];
     unsigned char *volume = image + 16 * SECTOR, *entries = image + 21 * SECTOR;
-    const size_t bytes = strlen(payload);
     size_t index;
     FILE *file;
     int complete;
@@ -61,5 +60,10 @@ static int write_stock_iso_fixture(const char *path, const char *payload)
         return 0;
     complete = fwrite(image, 1, sizeof(image), file) == sizeof(image);
     return fclose(file) == 0 && complete;
+}
+
+static int write_stock_iso_fixture(const char *path, const char *payload)
+{
+    return write_stock_iso_fixture_bytes(path, payload, strlen(payload));
 }
 #endif

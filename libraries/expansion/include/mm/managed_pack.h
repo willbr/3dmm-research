@@ -57,7 +57,8 @@ extern "C"
     typedef struct MMManagedStageServices
     {
         void *context;
-        /* Supply the generation after source admission. Lend it to this call. */
+        /* Supply the generation after source admission. Lend it until the
+         * outer folder or ISO staging call returns. */
         const char *(*new_generation)(void *);
         MMManagedDirectoryError directory_error;
         /* Bind a successfully reserved stage before the first copy. */
@@ -116,18 +117,18 @@ extern "C"
 
     typedef struct MMManagedIsoStageServices
     {
-        void *context;
-        MMManagedDirectoryError directory_error;
+        MMManagedStageServices pending;
+        /* Import reporters receive the same context as pending. */
+        MMManagedDirectoryError import_directory_error;
         MMStockIsoErrorReporter import_error;
-        int (*stage_folder)(void *, const char *directory);
-        /* Best-effort rollback of a completed folder stage. */
-        void (*discard_stage)(void *);
     } MMManagedIsoStageServices;
 
-    /* Reserve .imports/generation under the UTF-8 store root. Source names
-     * and nonrecursive cleanup order come from the stock pack catalogue. */
+    /* Reserve .imports/generation under the UTF-8 store root, import the
+     * catalogued archives, then stage them in a pending generation. If the
+     * import cannot be removed, retire the pending generation best-effort
+     * while preserving the first cleanup error. Detail follows folder staging. */
     MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *, const char *root, const char *generation,
-                                         const MMManagedIsoStageServices *);
+                                         const MMManagedIsoStageServices *, const char **detail);
 
 #ifdef __cplusplus
 }

@@ -270,8 +270,9 @@ static MMManagedResult stage_archive(const char *directory, const char *name, St
     return result;
 }
 
-MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *definition,
-                                 const MMManagedStageServices *services, const char **detail)
+static MMManagedResult stage_folder(const char *root, const char *source, const MMStockExpansionDefinition *definition,
+                                     const MMManagedStageServices *services, const char **staged_generation,
+                                     const char **detail)
 {
     void *context = services->context;
     const size_t count = definition->archive_count;
@@ -281,6 +282,7 @@ MMManagedResult mm_managed_stage(const char *root, const char *source, const MMS
     size_t index, copied = 0;
     int manifest_created = 0;
     MMManagedResult result;
+    *staged_generation = NULL;
     *detail = NULL;
     if (count)
     {
@@ -320,6 +322,8 @@ MMManagedResult mm_managed_stage(const char *root, const char *source, const MMS
             mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, "pack.json");
         mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, NULL);
     }
+    else
+        *staged_generation = generation;
 done:
     free(directory.canonical_parent);
     free(directory.output);
@@ -327,6 +331,13 @@ done:
         free(files[index].source);
     free(files);
     return result;
+}
+
+MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *definition,
+                                 const MMManagedStageServices *services, const char **detail)
+{
+    const char *staged_generation;
+    return stage_folder(root, source, definition, services, &staged_generation, detail);
 }
 
 static MMManagedResult reserve_directory(const char *root, const char *parent, StageDirectory *stage,
@@ -396,8 +407,8 @@ static MMManagedResult prepare_stage(const char *root, const char *folder, const
     return result;
 }
 
-static int remove_iso_import(const MMStockExpansionDefinition *pack, const char *output, const char *canonical_parent,
-                             const char *generation, const MMManagedIsoStageServices *services, int best_effort)
+static int remove_iso_import(const MMStockExpansionDefinition *pack, const StageDirectory *directory,
+                             const char *generation, MMManagedDirectoryError report, void *context)
 {
     const char *name;
     size_t index;
@@ -405,40 +416,60 @@ static int remove_iso_import(const MMStockExpansionDefinition *pack, const char 
     for (index = 0; index < pack->archive_count; ++index)
     {
         name = pack->archives[index];
-        error = mm_native_remove_stage_entry_utf8(canonical_parent, generation, name);
-        if (error && !best_effort)
+        error = mm_native_remove_stage_entry_utf8(directory->canonical_parent, generation, name);
+        if (error && report)
         {
-            services->directory_error(services->context, MM_MANAGED_DIRECTORY_REMOVE, output, name, error);
+            report(context, MM_MANAGED_DIRECTORY_REMOVE, directory->output, name, error);
             return 0;
         }
     }
-    error = mm_native_remove_stage_entry_utf8(canonical_parent, generation, NULL);
-    if (error && !best_effort)
-        services->directory_error(services->context, MM_MANAGED_DIRECTORY_REMOVE, output, NULL, error);
+    error = mm_native_remove_stage_entry_utf8(directory->canonical_parent, generation, NULL);
+    if (error && report)
+        report(context, MM_MANAGED_DIRECTORY_REMOVE, directory->output, NULL, error);
     return !error;
 }
 
+static void ignore_rollback_error(void *context, MMManagedDirectoryOperation operation, const char *path,
+                                  const char *other, int error)
+{
+    (void)context;
+    (void)operation;
+    (void)path;
+    (void)other;
+    (void)error;
+}
+
 MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char *root, const char *generation,
-                                     const MMManagedIsoStageServices *services)
+                                     const MMManagedIsoStageServices *services, const char **detail)
 {
     const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(source->pack);
-    void *context = services->context;
+    void *context = services->pending.context;
     StageDirectory directory = {NULL, NULL};
-    int staged;
+    const char *pending = NULL;
     MMManagedResult result;
+    *detail = NULL;
     if (!definition)
         return MM_MANAGED_INVALID_SOURCE;
-    result = prepare_stage(root, ".imports", generation, context, services->directory_error, &directory);
+    result = prepare_stage(root, ".imports", generation, context, services->import_directory_error, &directory);
     if (result == MM_MANAGED_OK)
     {
-        staged = mm_stock_import_iso_report(source, directory.output, services->import_error, context) == MM_STOCK_ISO_OK &&
-                 services->stage_folder(context, directory.output);
-        if (!staged || !remove_iso_import(definition, directory.output, directory.canonical_parent, generation, services, 0))
-        {
-            remove_iso_import(definition, directory.output, directory.canonical_parent, generation, services, 1);
-            if (staged)
-                services->discard_stage(context);
+        if (mm_stock_import_iso_report(source, directory.output, services->import_error, context) == MM_STOCK_ISO_OK)
+            result = stage_folder(root, directory.output, definition, &services->pending, &pending, detail);
+        else
             result = MM_MANAGED_HOST_ERROR;
+        if (result == MM_MANAGED_OK &&
+            !remove_iso_import(definition, &directory, generation, services->import_directory_error, context))
+            result = MM_MANAGED_HOST_ERROR;
+        if (result != MM_MANAGED_OK)
+        {
+            remove_iso_import(definition, &directory, generation, NULL, NULL);
+            if (pending)
+            {
+                size_t kept;
+                const char *rollback_detail;
+                mm_managed_retire(root, definition, pending, strlen(pending), MM_MANAGED_DISCARD_PENDING, &kept,
+                                  &rollback_detail, ignore_rollback_error, NULL);
+            }
         }
     }
     free(directory.canonical_parent);
