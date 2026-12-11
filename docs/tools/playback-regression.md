@@ -50195,3 +50195,29 @@ seek pixels. Studio matched all four retail sound requests. Marcus was
 relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-native`.
+
+### Prepare retail ISO caches through one C89 entry point (11 December 2026)
+
+The Windows probe matched `67d3c38d` on six cache generations,
+including paths, manifest bytes, asset bytes and reported permissions.
+Each build reused the other's cache. The 17 cache reuse cases, failed
+extraction diagnostics and concurrent imports through an aliased
+parent also matched. Disc and member reads retained the tested errors
+for empty, missing, truncated, linked and locked sources. The sparse
+fixture returned the same 1,048,581-byte asset beyond 4 GiB in both
+member reads and extracted caches.
+
+The ISO cache test checked that a failed source resolution stops
+before cache-parent resolution and that a failed parent resolver
+returns before reading an existing short image. The Linux x64 probe
+under QEMU prepared and reused a cache through the C-only entry point
+and read a sparse member through the native path reader. Strict C89
+compilation covered Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. The 22
+Marcus startup cases matched the earlier baseline. Both hosts matched
+32 retained retail frame positions and reproduced their storyboard VMM
+seek pixels. Studio matched all four retail sound requests. Marcus was
+relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-prepare`.

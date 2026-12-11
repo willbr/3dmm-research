@@ -59,12 +59,12 @@ namespace fs = std::filesystem;
     }
     Fail("Cannot decode ISO contents");
 }
-void CheckPlan(MMIsoCacheResult result)
+[[noreturn]] void FailPlan(MMIsoCacheResult result)
 {
     switch (result)
     {
     case MM_ISO_CACHE_OK:
-        return;
+        break;
     case MM_ISO_CACHE_MEMORY:
         throw std::bad_alloc();
     case MM_ISO_CACHE_DUPLICATE:
@@ -74,51 +74,9 @@ void CheckPlan(MMIsoCacheResult result)
     case MM_ISO_CACHE_SUPPLEMENT_CONFLICT:
         Fail("Supplement would replace an ISO asset");
     }
+    Fail("Cannot prepare ISO cache");
 }
 
-using CachePlan = std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)>;
-
-class Disc
-{
-    MMNativeIsoImage image{};
-
-  public:
-    explicit Disc(const fs::path &path)
-    {
-        int sizeError;
-        const auto result = mm_native_iso_open(&image, path.u8string().c_str(), &sizeError);
-        if (sizeError)
-            throw MM::FileMetadataError(path, true, sizeError);
-        if (result != MM_ISO_OK)
-            FailDecode(result);
-    }
-    ~Disc() { mm_native_iso_close(&image); }
-    Disc(const Disc &) = delete;
-    Disc &operator=(const Disc &) = delete;
-
-    MMIsoCachePublishResult Publish(const MMIsoCachePlan *plan, const char *directory, char **root, int *reused,
-                                    MMNativeIsoCacheFailure *failure) const
-    {
-        return mm_native_iso_cache_publish(plan, &image, directory, root, reused, failure);
-    }
-    MMIsoResult ReadMembers(const MMIsoMemberRequests &requests, std::size_t &failed)
-    {
-        return mm_iso_read_members(image.range.length, mm_native_input_read_at, &image.range, &image.root,
-                                   &requests, &failed);
-    }
-    CachePlan ScanCache(ProductNames names)
-    {
-        MMIsoCachePlan *plan;
-        const auto result = mm_iso_cache_scan_disc(names == ProductNames::Lowercase, image.range.length,
-                                                   mm_native_input_read_at, &image.range, &image.root, &plan);
-        if (result.directory != MM_ISO_OK)
-            FailDecode(result.directory);
-        CheckPlan(result.cache);
-        if (result.missing_file)
-            Fail(std::string("ISO does not contain the retail 3D Movie Maker file ") + result.missing_file);
-        return CachePlan(plan, mm_iso_cache_plan_destroy);
-    }
-};
 [[noreturn]] void FailAsset(MMNativeIsoCacheOutput result)
 {
     switch (result)
@@ -197,17 +155,12 @@ class Disc
     Fail("Cannot prepare ISO cache");
 }
 
-Cache PublishCache(const Disc &disc, const MMIsoCachePlan *plan, const fs::path &directory)
+[[noreturn]] void FailPublication(MMIsoCachePublishResult result, const MMNativeIsoCacheFailure &failure)
 {
-    MMNativeIsoCacheFailure failure;
-    char *root = nullptr;
-    int reused;
-    const auto result = disc.Publish(plan, directory.u8string().c_str(), &root, &reused, &failure);
-    const std::unique_ptr<char, decltype(&std::free)> product(root, std::free), failedPath(failure.path, std::free);
     switch (result)
     {
     case MM_ISO_CACHE_PUBLISHED:
-        return {fs::u8path(product.get()), reused != 0};
+        break;
     case MM_ISO_CACHE_PUBLISH_IO:
         FailPublicationIO(failure);
     case MM_ISO_CACHE_PUBLISH_MEMORY:
@@ -221,11 +174,32 @@ Cache PublishCache(const Disc &disc, const MMIsoCachePlan *plan, const fs::path 
     }
     Fail("Cannot prepare ISO cache");
 }
+
+struct CacheParent
+{
+    const fs::path &directory;
+    std::string path;
+    std::exception_ptr error;
+
+    static const char *Resolve(void *context) noexcept
+    {
+        auto &parent = *static_cast<CacheParent *>(context);
+        try
+        {
+            parent.path = fs::absolute(parent.directory).lexically_normal().u8string();
+            return parent.path.c_str();
+        }
+        catch (...)
+        {
+            parent.error = std::current_exception();
+            return nullptr;
+        }
+    }
+};
 } // namespace
 std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &image, const std::string &directory,
                                                             const std::vector<std::string> &names)
 {
-    Disc disc(image);
     std::map<std::string, std::vector<unsigned char>> result;
     struct MemberBuffers
     {
@@ -250,7 +224,10 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
             catch (...) { host.error = std::current_exception(); return nullptr; }
         }};
     std::size_t failed;
-    const auto status = disc.ReadMembers(requests, failed);
+    int sizeError;
+    const auto status = mm_native_iso_read_members_utf8(image.u8string().c_str(), &requests, &failed, &sizeError);
+    if (sizeError)
+        throw MM::FileMetadataError(image, true, sizeError);
     if (host.error)
         std::rethrow_exception(host.error);
     if (status == MM_ISO_REQUEST_FILE)
@@ -262,19 +239,51 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
 Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,
               ProductNames names)
 {
-    const auto sourcePath = MM::ResolveFilePath(image, false);
-    const auto source = fs::u8path(sourcePath.get());
-    const auto cache = fs::absolute(cacheDirectory).lexically_normal();
-    Disc disc(source);
-    auto plan = disc.ScanCache(names);
-
-    const auto identity = MM::ReadFileMetadata(source, sourcePath.get(), MM::ISOFileClock);
+    CacheParent parent{cacheDirectory, {}, {}};
+    const auto sourcePath = image.u8string();
     std::vector<MMIsoCacheSupplement> inputs;
     inputs.reserve(supplements.size());
     for (const auto &supplement : supplements)
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
-    CheckPlan(mm_iso_cache_finish(plan.get(), sourcePath.get(), identity.size, identity.modified, inputs.data(),
-                                 inputs.size()));
-    return PublishCache(disc, plan.get(), cache);
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+    constexpr bool rejectEmptyImage = true;
+#else
+    constexpr bool rejectEmptyImage = false;
+#endif
+    const MMNativeIsoCacheRequest request{sourcePath.c_str(), nullptr, CacheParent::Resolve, &parent, inputs.data(),
+                                          inputs.size(), MM::ISOFileClock, names == ProductNames::Lowercase,
+                                          rejectEmptyImage};
+    MMNativeIsoCachePrepareFailure failure;
+    char *root = nullptr;
+    int reused;
+    const auto result = mm_native_iso_cache_prepare(&request, &root, &reused, &failure);
+    const std::unique_ptr<char, decltype(&std::free)> product(root, std::free), source(failure.source, std::free),
+        failedPath(failure.output.path, std::free);
+    switch (result)
+    {
+    case MM_NATIVE_ISO_CACHE_PREPARED:
+        return {fs::u8path(product.get()), reused != 0};
+    case MM_NATIVE_ISO_CACHE_PREPARE_MEMORY:
+        throw std::bad_alloc();
+    case MM_NATIVE_ISO_CACHE_PREPARE_SOURCE:
+        throw MM::CanonicalFileError(image, failure.native_error);
+    case MM_NATIVE_ISO_CACHE_PREPARE_PARENT:
+        if (parent.error)
+            std::rethrow_exception(parent.error);
+        break;
+    case MM_NATIVE_ISO_CACHE_PREPARE_DECODE:
+        FailDecode(failure.scan.directory);
+    case MM_NATIVE_ISO_CACHE_PREPARE_SIZE:
+    case MM_NATIVE_ISO_CACHE_PREPARE_TIME:
+        throw MM::FileMetadataError(fs::u8path(source.get()), result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE,
+                                    failure.native_error);
+    case MM_NATIVE_ISO_CACHE_PREPARE_PLAN:
+        FailPlan(failure.scan.cache);
+    case MM_NATIVE_ISO_CACHE_PREPARE_REQUIRED:
+        Fail(std::string("ISO does not contain the retail 3D Movie Maker file ") + failure.scan.missing_file);
+    case MM_NATIVE_ISO_CACHE_PREPARE_PUBLICATION:
+        FailPublication(failure.publication, failure.output);
+    }
+    Fail("Cannot prepare ISO cache");
 }
 } // namespace StudioISO

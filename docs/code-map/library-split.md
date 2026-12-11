@@ -4388,10 +4388,15 @@ Cache reuse follows manifest links, requires exact bytes and EOF, and
 checks each asset's regular-file size. A symbolic link at the
 generation or asset leaf prevents reuse. Windows junctions retain
 their distinct type.
-`mm-file-identity` resolves the ISO source path and encodes its size
-and modification time through the same native services as the Marcus
-expansion cache. The adapter specifies the historical file-clock
-representation and formats lookup errors.
+`mm_native_iso_cache_prepare` resolves the source, opens and scans the
+disc, collects its size and modification time, finishes the plan, and
+publishes it. The C89 owner releases the image and plan before returning.
+`mm-file-identity` supplies the same native source and metadata services
+used by the Marcus expansion cache. The ISO adapter supplies the
+historical file-clock representation and resolves the cache parent
+when requested, preserving the order and formatting of path diagnostics.
+C callers may pass an absolute, normalized parent directly. The member
+reader also opens and closes the image in C and borrows output buffers.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

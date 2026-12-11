@@ -459,6 +459,29 @@ static void CheckPublication()
     CHECK(incomplete.copies == 1 && incomplete.renames == 0 && incomplete.discards == 1);
 }
 
+static void CheckPreparationOrder(const fs::path &shortImage, const fs::path &missing)
+{
+    unsigned parentCalls = 0;
+    const auto missingPath = missing.u8string();
+    const auto imagePath = shortImage.u8string();
+    MMNativeIsoCacheRequest request{};
+    request.image = missingPath.c_str();
+    request.parent_context = &parentCalls;
+    request.resolve_parent = [](void *context) -> const char * {
+        ++*static_cast<unsigned *>(context);
+        return nullptr;
+    };
+    MMNativeIsoCachePrepareFailure failure;
+    char *product = nullptr;
+    int reused = -1;
+    CHECK(mm_native_iso_cache_prepare(&request, &product, &reused, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_SOURCE);
+    CHECK(!parentCalls && failure.native_error && !failure.source && !failure.output.path);
+    request.image = imagePath.c_str();
+    CHECK(mm_native_iso_cache_prepare(&request, &product, &reused, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_PARENT);
+    CHECK(parentCalls == 1 && !failure.native_error && !failure.source && !failure.output.path);
+    CHECK(!product && reused == -1);
+}
+
 int main(int argc, char **argv)
 {
     try
@@ -542,6 +565,7 @@ int main(int argc, char **argv)
         mm_native_iso_close(&openImage);
         CHECK(mm_native_iso_open(&openImage, mutablePath.c_str(), &sizeError) == MM_ISO_SHORT_IMAGE && !sizeError);
         CHECK(!openImage.input.file);
+        CheckPreparationOrder(mutableImage, root / "missing.iso");
         const auto requested = StudioISO::ReadFiles(image, "3dMoViE", {"bldgdata.chk", "BLDGDATA.CHK", "bldgdata.chk"});
         CHECK(requested.size() == 2 && requested.at("bldgdata.chk") == requested.at("BLDGDATA.CHK"));
         const auto &member = requested.at("bldgdata.chk");

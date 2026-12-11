@@ -26,6 +26,11 @@ void mm_native_iso_close(MMNativeIsoImage *image);
 MMIsoResult mm_native_iso_read_extent(const MMNativeIsoImage *image, MMU32 sector, MMU32 offset,
                                       void *destination, MMU32 count);
 
+/* Open the image by path, service member requests, and always close before
+ * returning. Size errors follow mm_native_iso_open's diagnostic contract. */
+MMIsoResult mm_native_iso_read_members_utf8(const char *path, const MMIsoMemberRequests *requests, size_t *failed,
+                                           int *size_error);
+
 #ifdef __cplusplus
 }
 #endif

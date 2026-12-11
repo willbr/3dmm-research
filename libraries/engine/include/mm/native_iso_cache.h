@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_ENGINE_NATIVE_ISO_CACHE_H
 #define MM_ENGINE_NATIVE_ISO_CACHE_H
+#include "file_identity.h"
 #include "iso_cache_publish.h"
 #include "native_iso.h"
 
@@ -71,6 +72,53 @@ typedef struct MMNativeIsoCacheFailure
 MMIsoCachePublishResult mm_native_iso_cache_publish(const MMIsoCachePlan *, const MMNativeIsoImage *,
                                                     const char *parent, char **product, int *reused,
                                                     MMNativeIsoCacheFailure *);
+
+typedef struct MMNativeIsoCacheRequest
+{
+    const char *image;
+    const char *parent;
+    const char *(*resolve_parent)(void *context);
+    void *parent_context;
+    const MMIsoCacheSupplement *supplements;
+    size_t supplement_count;
+    MMFileClock file_clock;
+    int lowercase_product;
+    int reject_empty_image;
+} MMNativeIsoCacheRequest;
+
+typedef enum MMNativeIsoCachePrepareResult
+{
+    MM_NATIVE_ISO_CACHE_PREPARED,
+    MM_NATIVE_ISO_CACHE_PREPARE_MEMORY,
+    MM_NATIVE_ISO_CACHE_PREPARE_SOURCE,
+    MM_NATIVE_ISO_CACHE_PREPARE_PARENT,
+    MM_NATIVE_ISO_CACHE_PREPARE_DECODE,
+    MM_NATIVE_ISO_CACHE_PREPARE_SIZE,
+    MM_NATIVE_ISO_CACHE_PREPARE_TIME,
+    MM_NATIVE_ISO_CACHE_PREPARE_PLAN,
+    MM_NATIVE_ISO_CACHE_PREPARE_REQUIRED,
+    MM_NATIVE_ISO_CACHE_PREPARE_PUBLICATION
+} MMNativeIsoCachePrepareResult;
+
+typedef struct MMNativeIsoCachePrepareFailure
+{
+    int native_error;
+    char *source;
+    MMIsoCacheScanResult scan;
+    MMIsoCachePublishResult publication;
+    MMNativeIsoCacheFailure output;
+} MMNativeIsoCachePrepareFailure;
+
+/* Resolve the image, read its retail directory, assemble the plan, and
+ * publish through the native cache. Borrow request strings and supplements.
+ * Supply a normalized absolute UTF-8 parent directly, or use resolve_parent
+ * to obtain it after image path resolution and before opening the image.
+ * A resolver returns a borrowed path or NULL on failure. A successful
+ * result owns product. On failure product and reused remain untouched.
+ * Diagnostics are initialized on every call. Free failure.source and
+ * failure.output.path with free(). The missing filename is static. */
+MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *, char **product,
+                                                          int *reused, MMNativeIsoCachePrepareFailure *);
 
 #ifdef __cplusplus
 }

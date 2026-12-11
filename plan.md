@@ -6433,9 +6433,15 @@ supplies publication services, and returns the owned product path.
 It retains the first failed operation and native diagnostic for the
 host. Studio and Marcus use this C publisher for finished plans.
 
-Next, connect disc admission, source identity, plan assembly and
-publication through one C89 preparation entry point. Preserve the
-order of path and disc diagnostics and both hosts' cache identities.
+Studio and Marcus now call one C89 preparation entry point for source
+resolution, disc admission, source identity, plan assembly and cache
+publication. The host resolves the cache parent after source resolution
+and formats the resulting diagnostics. A C consumer can provide an
+absolute, normalized cache parent directly. Individual member reads
+also own the disc handle in C89.
+
+Next, call native ISO preparation from Marcus's C89 media coordinator
+and move publication of its retail product paths out of the C++ adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

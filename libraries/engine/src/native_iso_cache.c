@@ -389,3 +389,87 @@ MMIsoCachePublishResult mm_native_iso_cache_publish(const MMIsoCachePlan *plan, 
         free(cache.path);
     return result;
 }
+
+MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *request, char **product,
+                                                          int *reused, MMNativeIsoCachePrepareFailure *failure)
+{
+    MMNativeIsoImage image = {0};
+    MMIsoCachePlan *plan = NULL;
+    char *source = NULL;
+    const char *parent;
+    MMFilePathResult path_status;
+    MMFileMetadata metadata;
+    MMFileMetadataResult metadata_status;
+    MMNativeIsoCachePrepareResult result = MM_NATIVE_ISO_CACHE_PREPARED;
+    memset(failure, 0, sizeof(*failure));
+    if (request->reject_empty_image && !*request->image)
+    {
+        failure->native_error = EINVAL;
+        return MM_NATIVE_ISO_CACHE_PREPARE_SOURCE;
+    }
+    path_status = mm_file_resolve_utf8(request->image, 0, &source, &failure->native_error);
+    if (path_status == MM_FILE_PATH_MEMORY)
+        return MM_NATIVE_ISO_CACHE_PREPARE_MEMORY;
+    if (path_status != MM_FILE_PATH_FOUND)
+        return MM_NATIVE_ISO_CACHE_PREPARE_SOURCE;
+    parent = request->resolve_parent ? request->resolve_parent(request->parent_context) : request->parent;
+    if (!parent)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_PARENT;
+        goto done;
+    }
+    failure->scan.directory = mm_native_iso_open(&image, source, &failure->native_error);
+    if (failure->native_error)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_SIZE;
+        goto done;
+    }
+    if (failure->scan.directory != MM_ISO_OK)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_DECODE;
+        goto done;
+    }
+    failure->scan = mm_iso_cache_scan_disc(request->lowercase_product, image.range.length, mm_native_input_read_at,
+                                         &image.range, &image.root, &plan);
+    if (failure->scan.directory != MM_ISO_OK)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_DECODE;
+        goto done;
+    }
+    if (failure->scan.cache != MM_ISO_CACHE_OK)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_PLAN;
+        goto done;
+    }
+    if (failure->scan.missing_file)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_REQUIRED;
+        goto done;
+    }
+    metadata_status = mm_file_read_metadata_utf8(source, request->file_clock, &metadata, &failure->native_error);
+    if (metadata_status != MM_FILE_METADATA_READY)
+    {
+        result = metadata_status == MM_FILE_METADATA_SIZE_ERROR ? MM_NATIVE_ISO_CACHE_PREPARE_SIZE
+                                                               : MM_NATIVE_ISO_CACHE_PREPARE_TIME;
+        goto done;
+    }
+    failure->scan.cache = mm_iso_cache_finish(plan, source, metadata.size, metadata.modified, request->supplements,
+                                             request->supplement_count);
+    if (failure->scan.cache != MM_ISO_CACHE_OK)
+    {
+        result = MM_NATIVE_ISO_CACHE_PREPARE_PLAN;
+        goto done;
+    }
+    failure->publication = mm_native_iso_cache_publish(plan, &image, parent, product, reused, &failure->output);
+    if (failure->publication != MM_ISO_CACHE_PUBLISHED)
+        result = MM_NATIVE_ISO_CACHE_PREPARE_PUBLICATION;
+
+done:
+    mm_iso_cache_plan_destroy(plan);
+    mm_native_iso_close(&image);
+    if (result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE || result == MM_NATIVE_ISO_CACHE_PREPARE_TIME)
+        failure->source = source;
+    else
+        free(source);
+    return result;
+}

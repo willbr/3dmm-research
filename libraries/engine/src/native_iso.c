@@ -48,3 +48,15 @@ MMIsoResult mm_native_iso_read_extent(const MMNativeIsoImage *image, MMU32 secto
         return MM_ISO_EXTENT;
     return mm_native_input_read_at(&extent, zero, destination, count) ? MM_ISO_OK : MM_ISO_READ_FAILED;
 }
+
+MMIsoResult mm_native_iso_read_members_utf8(const char *path, const MMIsoMemberRequests *requests, size_t *failed,
+                                           int *size_error)
+{
+    MMNativeIsoImage image = {0};
+    MMIsoResult result = mm_native_iso_open(&image, path, size_error);
+    if (result == MM_ISO_OK)
+        result = mm_iso_read_members(image.range.length, mm_native_input_read_at, &image.range, &image.root,
+                                     requests, failed);
+    mm_native_iso_close(&image);
+    return result;
+}
