@@ -76,24 +76,13 @@ void ThrowDirectoryError(MMNativeScanOperation operation, const char *path, int 
     throw std::filesystem::filesystem_error("directory_iterator", nativePath, NativeFileError(error));
 }
 
-int ReadDirectory(const char *directory, MMVfsVisit *visit, void *context)
-{
-    std::exception_ptr failure;
-    const auto result = mm_vfs_read_directory_utf8(directory, visit, context, CaptureDirectoryError, &failure);
-    if (failure) std::rethrow_exception(failure);
-    if (result == MM_VFS_MEMORY) throw std::bad_alloc();
-    return result;
-}
 void Vfs::MountDirectory(const std::string &source, const std::filesystem::path &directory)
 {
     std::exception_ptr failure;
-    const auto read = [](void *p, const char *path, MMVfsVisit *visit, void *context) noexcept -> int {
-        try { return ReadDirectory(path, visit, context); }
-        catch (...) { *static_cast<std::exception_ptr *>(p) = std::current_exception(); return MM_VFS_IO; }
-    };
     const auto path = directory.u8string();
-    const auto status = mm_vfs_mount_directory(vfs, source.c_str(), path.c_str(), read, &failure);
+    const auto status = mm_vfs_mount_directory_utf8(vfs, source.c_str(), path.c_str(), CaptureDirectoryError, &failure);
     if (failure) std::rethrow_exception(failure);
+    if (status == MM_VFS_MEMORY) throw std::bad_alloc();
     if (status != MM_VFS_OK) throw std::runtime_error(std::string(mm_vfs_error(status)) + " in " + source);
 }
 void Vfs::MountRetail(const std::filesystem::path &directory, MMStockRetailLayout layout)

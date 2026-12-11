@@ -15,7 +15,6 @@ namespace MM::Content
 std::string SourceKey(const std::string &title, const std::string &folder = {});
 // Convert native directory errors to the host exception format.
 [[noreturn]] void ThrowDirectoryError(MMNativeScanOperation, const char *path, int error);
-int ReadDirectory(const char *directory, MMVfsVisit *, void *);
 struct File
 {
     std::string name;

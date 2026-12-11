@@ -32,20 +32,11 @@ struct StockStoreHost
         try { return operation(host); }
         catch (...) { host.failure = std::current_exception(); return failed; }
     }
-    static int Probe(void *context, const char *path, int regularFile)
+    static void Report(void *context, MMNativeScanOperation operation, const char *path, int error) noexcept
     {
-        return Run(context, -1, [&](auto &) {
-            int error;
-            const auto found = regularFile ? mm_native_path_is_regular_utf8(path, &error)
-                                           : mm_native_path_is_directory_utf8(path, &error);
-            if (found < 0)
-                C::ThrowDirectoryError(MM_NATIVE_SCAN_STATUS, path, error);
-            return found;
-        });
-    }
-    static int ReadDirectory(void *context, const char *path, MMVfsVisit *visit, void *data)
-    {
-        return Run(context, int(MM_VFS_IO), [&](auto &) { return C::ReadDirectory(path, visit, data); });
+        auto &host = *static_cast<StockStoreHost *>(context);
+        try { C::ThrowDirectoryError(operation, path, error); }
+        catch (...) { host.failure = std::current_exception(); }
     }
     static int OpenStore(void *context)
     {
@@ -116,7 +107,7 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const auto directory = base.u8string(), adjacent = base.parent_path().u8string();
     StockStoreHost stock{impl->root, {}, {}, {}, {}, {}};
-    const MarcusStockServices stockServices{&stock, StockStoreHost::Probe, StockStoreHost::ReadDirectory,
+    const MarcusStockServices stockServices{&stock, StockStoreHost::Report,
         StockStoreHost::OpenStore, StockStoreHost::Preferences, StockStoreHost::Managed};
     MarcusStockMountError mountError{};
     const auto stockResult = marcus_mount_stock(files.Handle(), directory.c_str(), adjacent.c_str(), &stockServices, &mountError);

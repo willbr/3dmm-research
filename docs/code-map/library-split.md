@@ -4012,12 +4012,16 @@ directory, or a media directory. Managed generations suppress fallback in
 both hosts, even when validation fails. For loose packs, Marcus picks the
 short-name directory first at each root and can try the adjacent root after
 an empty mount. Media uses only the adjacent title directory. Studio chooses
-the external title before the short name, and the host checks its expected
-archives before mounting.
+the external title before the short name, and the native adapter checks its
+expected archives before mounting.
 C89 selects Studio's base retail directory. It checks for the backgrounds
 archive at the root before trying retail aliases in child enumeration order
-and stops after the first child that mounts files. Marcus supplies an
-explicit base directory. The host owns directory iteration and file probes.
+and stops after the first child that mounts files. Marcus uses the same
+adapter for its explicit base directory. `stock_mounts.c` probes the media
+marker and loose expansion paths directly through the C89 file service.
+Both hosts use `mm_vfs_mount_directory_utf8` to publish directory archives
+as one VFS transaction. Marcus's host provides the pack store and formats
+the native diagnostic path and error.
 The movie content resolver enumerates only VFS archive members and
 normalizes the source once before mounting. Marcus marks a lazy retail
 source ready after every mount succeeds and clears the timing and waveform

@@ -21,6 +21,11 @@ MMVfs *mm_vfs_create_native(void);
 int mm_vfs_read_directory_utf8(const char *directory, MMVfsVisit *, void *visitor,
                                MMNativeContentError, void *diagnostics);
 
+/* Mount the directory's archive files as one VFS transaction. Return an
+ * MM_VFS status and optionally report the native failure. */
+int mm_vfs_mount_directory_utf8(MMVfs *, const char *source, const char *directory, MMNativeContentError,
+                                void *diagnostics);
+
 /* Mount the retail source using the stock direct or discovery policy.
  * Discover alias-matched children in native directory order. A missing root
  * or a scan with no mountable retail content returns MM_VFS_OK. */

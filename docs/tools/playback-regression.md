@@ -50846,3 +50846,22 @@ passed with the local Nickelodeon reference, the retail Doraemon ISO, and
 synthetic Frankie archives. SDL Studio and headless Marcus matched three
 seeks and 240 authored playback positions on Text Acid from the retail
 base-game ISO. Evidence is in `tmp/c89-vfs-native-input`.
+
+### Native stock directory mounts in Marcus
+
+The headless Marcus content test covered an explicit UTF-8 retail directory,
+ignored a directory named as the media marker, and exercised loose,
+adjacent, managed, and media precedence. The native mount test checked that
+an unopenable directory reports its path and leaves the existing mount
+intact. The Linux fixture also exercised Marcus's stock mount entry point
+and verified the diagnostic and rollback for a failed archive entry probe.
+The selected Windows groups passed 51 tests on x64 and 22 on x86. Strict C89
+compilation passed for Windows x86, Linux x64, and macOS arm64.
+
+Before-and-after retail pack comparisons matched all eight Doraemon
+archives and 11,082 reconstructed Nickelodeon chunks. All seven Studio
+Options checks passed using the local Nickelodeon reference, the retail
+Doraemon ISO, and synthetic Frankie archives. SDL Studio and headless
+Marcus matched three seeks and 240 authored playback positions on Text
+Acid using the retail base-game ISO. Evidence is in
+`tmp/c89-stock-native-mounts`.

@@ -1,7 +1,5 @@
 #include "stock_mounts.h"
-#include "archive_file.h"
 #include "studio_settings_reader.h"
-#include <SDL3/SDL.h>
 #include <stdlib.h>
 
 typedef struct StockMount
@@ -21,32 +19,26 @@ static const char *root(const StockMount *stock, MMStockLocation location)
 static int probe_child(StockMount *stock, const char *directory, const char *leaf, int regular_file)
 {
     char *path;
-    int found;
+    int found, error;
     if (!*directory)
         return 0;
-    if (!leaf)
-        return stock->host->probe(stock->host->context, directory, regular_file);
-    path = marcus_archive_child_path(directory, leaf);
+    path = mm_native_child_path_utf8(directory, leaf);
     if (!path)
     {
         stock->error->vfs_status = MM_VFS_MEMORY;
         return -1;
     }
-    found = stock->host->probe(stock->host->context, path, regular_file);
-    SDL_free(path);
+    found = regular_file ? mm_native_path_is_regular_utf8(path, &error) : mm_native_path_is_directory_utf8(path, &error);
+    if (found < 0 && stock->host->report)
+        stock->host->report(stock->host->context, MM_NATIVE_SCAN_STATUS, path, error);
+    free(path);
     return found;
-}
-
-static int retail_probe(void *context)
-{
-    StockMount *stock = context;
-    return probe_child(stock, stock->base, NULL, 0);
 }
 
 static int mount_path(StockMount *stock, const char *path, const char *source)
 {
     const MarcusStockServices *host = stock->host;
-    const int status = mm_vfs_mount_directory(stock->files, source, path, host->read_directory, host->context);
+    const int status = mm_vfs_mount_directory_utf8(stock->files, source, path, host->report, host->context);
     if (status != MM_VFS_OK)
     {
         stock->error->source = source;
@@ -54,13 +46,6 @@ static int mount_path(StockMount *stock, const char *path, const char *source)
         return -1;
     }
     return mm_vfs_mounted(stock->files, source);
-}
-
-static int retail_mount(void *context, const char *child, const char *source)
-{
-    StockMount *stock = context;
-    (void)child;
-    return mount_path(stock, stock->base, source);
 }
 
 static MMStockStatus pack_probe(void *context, MMStockLocation location, const char *leaf)
@@ -80,14 +65,14 @@ static int pack_mount(void *context, MMStockLocation location, const char *leaf,
     int mounted;
     if (location == MM_STOCK_MANAGED)
         return mount_path(stock, stock->managed, source);
-    path = marcus_archive_child_path(root(stock, location), leaf);
+    path = mm_native_child_path_utf8(root(stock, location), leaf);
     if (!path)
     {
         stock->error->vfs_status = MM_VFS_MEMORY;
         return -1;
     }
     mounted = mount_path(stock, path, source);
-    SDL_free(path);
+    free(path);
     return mounted;
 }
 
@@ -95,21 +80,28 @@ int marcus_mount_stock(MMVfs *vfs, const char *base, const char *adjacent, const
                        MarcusStockMountError *error)
 {
     StockMount stock = {0};
-    MMStockRetailMount retail = {NULL, retail_probe, NULL, NULL, retail_mount};
     MMStockMount expansion = {NULL, pack_probe, pack_mount};
     const MarcusStockPreference *preferences;
     char *text = NULL;
     size_t length = 0, count;
-    int prepared, media;
+    int prepared, media, retail;
     stock.files = vfs;
     stock.base = base;
     stock.adjacent = adjacent;
     stock.host = host;
     stock.error = error;
-    retail.context = &stock;
     expansion.context = &stock;
     media = probe_child(&stock, base, ".marcus-media", 1);
-    if (media < 0 || !mm_stock_mount_retail(MM_STOCK_RETAIL_DIRECT, &retail) || !host->open_store(host->context))
+    if (media < 0)
+        return MARCUS_STOCK_FAILED;
+    retail = mm_vfs_mount_retail_utf8(vfs, base, MM_STOCK_RETAIL_DIRECT, host->report, host->context);
+    if (retail != MM_VFS_OK)
+    {
+        error->source = "3dmovie";
+        error->vfs_status = retail;
+        return MARCUS_STOCK_FAILED;
+    }
+    if (!host->open_store(host->context))
         return MARCUS_STOCK_FAILED;
     if (!media && studio_settings_read_string("User", "ExpansionPacks", &text, &length) == MM_INI_ERROR)
         return MARCUS_STOCK_SETTINGS;

@@ -252,11 +252,14 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     const auto &nick = *mm_stock_expansion_definition(MM_STOCK_NICK);
     const auto disc = root / fs::u8path(u8"disc-\u6f22");
     const auto base = disc / "3D Movie Maker";
+    const auto marker = base / ".marcus-media", retail = base / "retail.3cn";
     const auto shortName = base / nick.source_folder, title = base / nick.source_title, sibling = disc / nick.source_title;
     for (const auto &directory : {shortName, title, sibling})
         fs::create_directories(directory);
     for (const auto &directory : {title, sibling})
         fs::copy_file(root / "first.3cn", directory / "stock.3cn");
+    fs::copy_file(root / "first.3cn", retail);
+    fs::create_directory(marker);
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
         // The empty short-name directory wins at its root, then the sibling
@@ -270,6 +273,7 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     Write(shortName / "readme.txt", "ignored");
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+        Check(fs::equivalent(content.files.Resolve("3dmovie", "retail.3cn"), retail));
         Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), shortName / "stock.3cn"));
         Check(fs::equivalent(content.files.Resolve(nick.source_folder, "cover.3th"), shortName / "cover.3TH"));
         Check(content.files.Entries(nick.source_folder).size() == 2);
@@ -324,7 +328,8 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         { rejected = std::string(error.what()) == "Cannot read Studio's expansion preferences"; }
         Check(rejected && Read(privateSettings) == malformed);
     }
-    Write(base / ".marcus-media", "");
+    Check(fs::remove(marker));
+    Write(marker, "");
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
         Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));

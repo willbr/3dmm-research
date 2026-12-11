@@ -1,8 +1,7 @@
 #ifndef MARCUS_STOCK_MOUNTS_H
 #define MARCUS_STOCK_MOUNTS_H
 
-#include "mm/content_vfs.h"
-#include "mm/stock_content.h"
+#include "mm/native_content.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,8 +15,7 @@ typedef struct MarcusStockPreference
 typedef struct MarcusStockServices
 {
     void *context;
-    int (*probe)(void *, const char *path, int regular_file);
-    MMVfsDirectoryRead *read_directory;
+    MMNativeContentError report;
     int (*open_store)(void *);
     /* Decode the optional counted Studio preferences. Return borrowed rows
      * that follow the managed store's pack order. */

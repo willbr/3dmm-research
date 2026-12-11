@@ -107,6 +107,27 @@ int mm_vfs_read_directory_utf8(const char *directory, MMVfsVisit *visit, void *v
     return scanned == 1 || reader.result != MM_VFS_OK ? reader.result : MM_VFS_IO;
 }
 
+typedef struct DirectoryDiagnostics
+{
+    MMNativeContentError report;
+    void *context;
+} DirectoryDiagnostics;
+
+static int read_mount_directory(void *context, const char *path, MMVfsVisit *visit, void *visitor)
+{
+    const DirectoryDiagnostics *diagnostics = context;
+    return mm_vfs_read_directory_utf8(path, visit, visitor, diagnostics->report, diagnostics->context);
+}
+
+int mm_vfs_mount_directory_utf8(MMVfs *vfs, const char *source, const char *directory, MMNativeContentError report,
+                                void *diagnostics)
+{
+    DirectoryDiagnostics errors;
+    errors.report = report;
+    errors.context = diagnostics;
+    return mm_vfs_mount_directory(vfs, source, directory, read_mount_directory, &errors);
+}
+
 typedef struct RetailDirectory
 {
     MMVfs *vfs;
@@ -193,12 +214,6 @@ static int scan_retail_directories(void *context, MMStockRetailVisit *visit, voi
     return retail->result == MM_VFS_OK ? scanned : -1;
 }
 
-static int read_retail(void *context, const char *path, MMVfsVisit *visit, void *visitor)
-{
-    const RetailDirectory *retail = context;
-    return mm_vfs_read_directory_utf8(path, visit, visitor, retail->report, retail->diagnostics);
-}
-
 static int mount_retail(void *context, const char *child, const char *source)
 {
     RetailDirectory *retail = context;
@@ -208,7 +223,8 @@ static int mount_retail(void *context, const char *child, const char *source)
         retail->result = MM_VFS_MEMORY;
         return -1;
     }
-    retail->result = mm_vfs_mount_directory(retail->vfs, source, child ? path : retail->root, read_retail, retail);
+    retail->result = mm_vfs_mount_directory_utf8(retail->vfs, source, child ? path : retail->root,
+                                                retail->report, retail->diagnostics);
     free(path);
     return retail->result == MM_VFS_OK ? (!child || mm_vfs_mounted(retail->vfs, source)) : -1;
 }

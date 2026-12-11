@@ -241,6 +241,19 @@ static int first_retail_fixture(void *context, const char *name)
     return !*first;
 }
 
+typedef struct MountFailure
+{
+    const char *path;
+    int calls;
+} MountFailure;
+
+static void unopenable_mount(void *context, MMNativeScanOperation operation, const char *path, int error)
+{
+    MountFailure *failure = context;
+    CHECK(operation == MM_NATIVE_SCAN_OPEN && !strcmp(path, failure->path) && error);
+    ++failure->calls;
+}
+
 #ifndef _WIN32
 static void retail_probe_failure(void *context, MMNativeScanOperation operation, const char *path, int error)
 {
@@ -271,6 +284,16 @@ static void test_native_retail_directory(void)
     write_pack_fixture(root_file, "explicit root");
     expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, NULL, NULL, NULL);
     expect_retail_mount(root, MM_STOCK_RETAIL_DIRECT, "root.3cn", root_file, "ignored.3cn");
+    {
+        MMVfs *vfs = mm_vfs_create(NULL);
+        MountFailure failure;
+        failure.path = root_file;
+        failure.calls = 0;
+        CHECK(vfs && mm_vfs_mount_directory_utf8(vfs, "stock", root, NULL, NULL) == MM_VFS_OK);
+        CHECK(mm_vfs_mount_directory_utf8(vfs, "stock", root_file, unopenable_mount, &failure) == MM_VFS_IO);
+        CHECK(failure.calls == 1 && mm_vfs_resolve(vfs, "stock", "root.3cn"));
+        mm_vfs_destroy(vfs);
+    }
 
     iso_fixture_path(title_file, sizeof(title_file), title, "title.3cn");
     iso_fixture_path(alias_file, sizeof(alias_file), alias, "alias.3th");

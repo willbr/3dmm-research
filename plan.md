@@ -6584,9 +6584,14 @@ Studio and Marcus now open mounted VFS files through the same native C89
 input provider. Reads preserve wide offsets and return the bytes available
 at EOF. An open file keeps its own handle when the mount table is released.
 
-Next, route Marcus's stock path probes and directory mounting directly
-through the native C89 content adapter. Keep the pack store and diagnostics
-at the host boundary.
+Marcus now probes stock paths in C89 and uses the shared native adapter for
+direct retail and expansion directory mounts. Studio uses the same
+transactional mount for installed pack directories. The host supplies
+store access and formats filesystem diagnostics.
+
+Next, use the shared C89 managed-pack services directly for Marcus's
+stock preferences and generation inspection. Preserve the existing
+fallback rules and settings diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
