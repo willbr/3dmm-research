@@ -36,9 +36,11 @@ MMNativeStage *mm_native_stage_open_movie(const struct MMBlockFileServices *, co
 const char *mm_native_stage_directory(const MMNativeStage *);
 const char *mm_native_stage_path(const MMNativeStage *);
 void mm_native_stage_close(MMNativeStage *);
-/* Release a plain directory reservation after the caller has taken over
- * cleanup. This performs no filesystem operations. */
-void mm_native_stage_disown(MMNativeStage *);
+/* Consume a plain stage and try to remove its directory tree. Verify the
+ * original parent, leave a linked stage root alone, and unlink descendant
+ * links without following them. Report successful removal or confirmed
+ * absence under the verified parent. */
+int mm_native_stage_remove_tree(MMNativeStage *);
 /* Owner callback for APIs that carry an opaque stage. */
 void mm_native_stage_release(void *);
 

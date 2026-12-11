@@ -52,7 +52,6 @@ typedef struct MarcusMediaPackFiles
     int (*populate)(void *, const char *stage, const char *output);
     int (*target_exists)(void *, const char *);
     void (*wait)(unsigned milliseconds);
-    void (*cleanup)(void *, const char *stage);
     void (*directory_error)(void *, const char *, int native_error);
 } MarcusMediaPackFiles;
 

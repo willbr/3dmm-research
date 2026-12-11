@@ -108,8 +108,16 @@ Marcus pack imports use the shared stage reservation with a 32-name
 limit. On POSIX the reservation uses private permissions and the output
 directory uses the ordinary umask before publication. The rename
 service preserves each platform's destination replacement rules and
-reports the native error code. Marcus's stage cleanup callback removes
-the private directory before the C owner releases its paths.
+reports the native error code. The stage owner removes the private
+tree after the import attempt and releases its paths.
+
+Recursive stage cleanup checks the recorded parent and admits only a
+real directory at the reserved leaf. POSIX opens each parent component
+without following links and performs descendant lookup and removal
+relative to directory descriptors. Windows checks the opened paths,
+holds directory handles without delete sharing during traversal and
+removes entries by handle. Descendant links are removed as entries.
+Cleanup is best effort and preserves the import result.
 
 The checked nonempty-file reader examines the directory leaf before
 enumerating and skips linked entries. Windows gets nonzero file size

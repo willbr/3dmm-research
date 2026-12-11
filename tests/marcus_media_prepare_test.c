@@ -493,7 +493,8 @@ static const char native_pack_leaf[] = "Native \xe6\xbc\xa2 pack";
 typedef struct NativePackFixture
 {
     const char *parent, *target;
-    unsigned populated, cleaned;
+    char stage[2048];
+    unsigned populated;
     int concurrent, error;
 } NativePackFixture;
 
@@ -535,6 +536,7 @@ static const char *native_pack_parent(void *context)
 static int populate_native_pack(void *context, const char *stage, const char *output)
 {
     NativePackFixture *test = context;
+    char extra[2048], junk[2048];
 #ifndef _WIN32
     struct stat info;
     CHECK(stat(stage, &info) == 0 && (info.st_mode & 0777) == 0700);
@@ -542,7 +544,13 @@ static int populate_native_pack(void *context, const char *stage, const char *ou
 #endif
     CHECK(mm_native_directory_status_utf8(stage) == MM_NATIVE_INPUT_FOUND);
     CHECK(mm_native_directory_status_utf8(output) == MM_NATIVE_INPUT_FOUND);
+    CHECK(strlen(stage) < sizeof(test->stage));
+    strcpy(test->stage, stage);
     ++test->populated;
+    pack_path(extra, sizeof(extra), stage, "extra");
+    pack_path(junk, sizeof(junk), extra, "junk");
+    CHECK(mm_native_directory_create_exclusive_utf8(extra) == MM_NATIVE_DIRECTORY_CREATED);
+    write_installer_fixture(junk, "staged junk", 11);
     fill_native_pack(output, "candidate");
     if (test->concurrent)
     {
@@ -563,16 +571,6 @@ static void native_pack_wait(unsigned milliseconds)
 {
     (void)milliseconds;
     CHECK(0);
-}
-
-static void cleanup_native_pack(void *context, const char *stage)
-{
-    NativePackFixture *test = context;
-    char output[2048];
-    ++test->cleaned;
-    pack_path(output, sizeof(output), stage, native_pack_leaf);
-    remove_native_pack(output);
-    CHECK(mm_native_directory_remove_utf8(stage));
 }
 
 static void native_pack_error(void *context, const char *path, int code)
@@ -597,9 +595,9 @@ static void test_native_pack(void)
 {
     const MMStockExpansionDefinition pack = {"fixture", "Fixture", native_pack_leaf, "fixture", 0, native_pack_names, 2};
     char target[2048], archive[2048], missing[2048];
-    NativePackFixture fixture = {NULL, NULL, 0, 0, 0, 0};
+    NativePackFixture fixture = {0};
     MarcusMediaPackFiles files = {NULL, native_pack_scan_error, equal_archive, native_pack_parent, populate_native_pack,
-                                  native_pack_exists, native_pack_wait, cleanup_native_pack, native_pack_error};
+                                  native_pack_exists, native_pack_wait, native_pack_error};
     int error = -1, status;
 #ifndef _WIN32
     const mode_t saved_mask = umask(0027);
@@ -614,15 +612,17 @@ static void test_native_pack(void)
     pack_path(target, sizeof(target), parent, native_pack_leaf);
     pack_path(archive, sizeof(archive), target, native_pack_names[0]);
     CHECK(marcus_prepare_media_pack_files(&pack, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
-    CHECK(error == -1 && fixture.populated == 1 && fixture.cleaned == 1);
+    CHECK(error == -1 && fixture.populated == 1);
+    CHECK(mm_native_directory_status_utf8(fixture.stage) == MM_NATIVE_INPUT_MISSING);
     expect_installer_bytes(archive, "candidate");
     CHECK(marcus_prepare_media_pack_files(&pack, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
-    CHECK(fixture.populated == 1 && fixture.cleaned == 1);
+    CHECK(fixture.populated == 1);
     remove_native_pack(target);
 
     fixture.concurrent = 1;
     CHECK(marcus_prepare_media_pack_files(&pack, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
-    CHECK(error == -1 && fixture.populated == 2 && fixture.cleaned == 2);
+    CHECK(error == -1 && fixture.populated == 2);
+    CHECK(mm_native_directory_status_utf8(fixture.stage) == MM_NATIVE_INPUT_MISSING);
     expect_installer_bytes(archive, "winner");
     remove_native_pack(target);
     fixture.concurrent = 0;
@@ -639,7 +639,7 @@ static void test_native_pack(void)
     expect_installer_bytes(target, "blocked");
     CHECK(mm_native_path_delete_utf8(target));
 #endif
-    CHECK(fixture.populated == 3 && fixture.cleaned == 3);
+    CHECK(fixture.populated == 3 && mm_native_directory_status_utf8(fixture.stage) == MM_NATIVE_INPUT_MISSING);
 
     CHECK(mm_native_directory_create_exclusive_utf8(target) == MM_NATIVE_DIRECTORY_CREATED);
 #ifdef _WIN32
@@ -653,12 +653,92 @@ static void test_native_pack(void)
     pack_path(missing, sizeof(missing), parent, "absent");
     fixture.parent = missing;
     CHECK(marcus_prepare_media_pack_files(&pack, target, &files, &error) == MARCUS_MEDIA_PACK_HOST_ERROR);
-    CHECK(fixture.error > 0 && fixture.populated == 4 && fixture.cleaned == 4);
+    CHECK(fixture.error > 0 && fixture.populated == 4);
     CHECK(mm_native_directory_remove_utf8(parent));
-    mm_native_stage_disown(root);
+    CHECK(mm_native_stage_remove_tree(root));
 #ifndef _WIN32
     umask(saved_mask);
 #endif
+}
+
+static void test_stage_tree_cleanup(void)
+{
+    char stage_path[2048], nested[2048], stored[2048], sibling[2048], sentinel[2048];
+    int status;
+    MMNativeStage *root = mm_native_stage_open(".", "stage-tree-test-", NULL, &status);
+    MMNativeStage *stage;
+    const char *parent;
+#ifndef _WIN32
+    char link[2048], moved[2048], clone[2048], protected_file[2048];
+    MMNativeStage *original_parent;
+    const char *original_path, *leaf;
+#endif
+    CHECK(root && status == MM_NATIVE_STAGE_OK);
+    parent = mm_native_stage_directory(root);
+    pack_path(sibling, sizeof(sibling), parent, "other");
+    pack_path(sentinel, sizeof(sentinel), sibling, "keep");
+    CHECK(mm_native_directory_create_exclusive_utf8(sibling) == MM_NATIVE_DIRECTORY_CREATED);
+    write_installer_fixture(sentinel, "sibling", 7);
+    stage = mm_native_stage_open(parent, ".media-", NULL, &status);
+    CHECK(stage && status == MM_NATIVE_STAGE_OK && strlen(mm_native_stage_directory(stage)) < sizeof(stage_path));
+    strcpy(stage_path, mm_native_stage_directory(stage));
+    pack_path(nested, sizeof(nested), stage_path, "nested-\xe6\xbc\xa2");
+    pack_path(stored, sizeof(stored), nested, "file");
+    CHECK(mm_native_directory_create_exclusive_utf8(nested) == MM_NATIVE_DIRECTORY_CREATED);
+    write_installer_fixture(stored, "staged", 6);
+#ifndef _WIN32
+    pack_path(link, sizeof(link), nested, "directory-link");
+    CHECK(symlink(sibling, link) == 0);
+    pack_path(link, sizeof(link), nested, "dangling-link");
+    CHECK(symlink("missing", link) == 0);
+#endif
+    CHECK(mm_native_stage_remove_tree(stage));
+    CHECK(mm_native_directory_status_utf8(stage_path) == MM_NATIVE_INPUT_MISSING);
+    expect_installer_bytes(sentinel, "sibling");
+
+    stage = mm_native_stage_open(parent, ".media-", NULL, &status);
+    CHECK(stage && status == MM_NATIVE_STAGE_OK && strlen(mm_native_stage_directory(stage)) < sizeof(stage_path));
+    strcpy(stage_path, mm_native_stage_directory(stage));
+    CHECK(mm_native_directory_remove_utf8(stage_path));
+    write_installer_fixture(stage_path, "replacement", 11);
+    CHECK(!mm_native_stage_remove_tree(stage));
+    expect_installer_bytes(stage_path, "replacement");
+    CHECK(mm_native_path_delete_utf8(stage_path));
+
+#ifndef _WIN32
+    stage = mm_native_stage_open(parent, ".media-", NULL, &status);
+    CHECK(stage && status == MM_NATIVE_STAGE_OK && strlen(mm_native_stage_directory(stage)) < sizeof(stage_path));
+    strcpy(stage_path, mm_native_stage_directory(stage));
+    CHECK(mm_native_directory_remove_utf8(stage_path));
+    CHECK(symlink(sibling, stage_path) == 0);
+    CHECK(!mm_native_stage_remove_tree(stage));
+    expect_installer_bytes(sentinel, "sibling");
+    CHECK(unlink(stage_path) == 0);
+
+    original_parent = mm_native_stage_open(parent, "original-", NULL, &status);
+    CHECK(original_parent && status == MM_NATIVE_STAGE_OK);
+    original_path = mm_native_stage_directory(original_parent);
+    stage = mm_native_stage_open(original_path, ".media-", NULL, &status);
+    CHECK(stage && status == MM_NATIVE_STAGE_OK && strlen(mm_native_stage_directory(stage)) < sizeof(stage_path));
+    strcpy(stage_path, mm_native_stage_directory(stage));
+    leaf = strrchr(stage_path, '/') + 1;
+    pack_path(clone, sizeof(clone), sibling, leaf);
+    CHECK(mm_native_directory_create_exclusive_utf8(clone) == MM_NATIVE_DIRECTORY_CREATED);
+    pack_path(protected_file, sizeof(protected_file), clone, "keep");
+    write_installer_fixture(protected_file, "outside", 7);
+    pack_path(moved, sizeof(moved), parent, "moved");
+    CHECK(mm_native_directory_rename_utf8(original_path, moved, NULL));
+    CHECK(symlink(sibling, original_path) == 0);
+    CHECK(!mm_native_stage_remove_tree(stage));
+    expect_installer_bytes(protected_file, "outside");
+    CHECK(unlink(original_path) == 0);
+    CHECK(mm_native_directory_rename_utf8(moved, original_path, NULL));
+    CHECK(mm_native_directory_remove_utf8(stage_path));
+    mm_native_stage_close(original_parent);
+    CHECK(mm_native_path_delete_utf8(protected_file) && mm_native_directory_remove_utf8(clone));
+#endif
+    CHECK(mm_native_path_delete_utf8(sentinel) && mm_native_directory_remove_utf8(sibling));
+    CHECK(mm_native_stage_remove_tree(root));
 }
 
 typedef struct NativeScanFixture
@@ -725,7 +805,7 @@ static void test_native_pack_scan(void)
     CHECK(scan.visited == 1 && scan.error > 0 && scan.operation == MM_NATIVE_SCAN_STATUS);
     CHECK(mm_native_path_delete_utf8(regular) && mm_native_path_delete_utf8(empty));
     CHECK(mm_native_directory_remove_utf8(nested) && mm_native_directory_remove_utf8(directory));
-    mm_native_stage_disown(root);
+    CHECK(mm_native_stage_remove_tree(root));
 }
 
 static void test_media_marker_file(void)
@@ -913,6 +993,7 @@ int main(void)
     test_media_output();
     test_media_pack();
     test_native_pack();
+    test_stage_tree_cleanup();
     test_native_pack_scan();
     test_media_installer();
     test_installer_files();

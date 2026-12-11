@@ -12,6 +12,7 @@
 #include "mm/native_files.h"
 #include "mm/native_path.h"
 #include "native_input_platform.h"
+#include "native_stage_platform.h"
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -698,32 +699,112 @@ void mm_native_directory_close(void *handle)
     if (directory) { closedir(directory->stream); free(directory->path); free(directory); }
 }
 
+static int open_directory_nofollow(int parent, const char *path)
+{
+    int fd, flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    do { fd = openat(parent, path, flags); } while (fd < 0 && errno == EINTR);
+    return fd;
+}
+
+static DIR *own_directory(int fd)
+{
+    DIR *directory;
+    if (fd < 0)
+        return NULL;
+    directory = fdopendir(fd);
+    if (!directory)
+    {
+        const int error = errno;
+        close(fd);
+        errno = error;
+    }
+    return directory;
+}
+
 static DIR *open_scan_directory(const char *path, int nofollow)
 {
-#ifdef O_NOFOLLOW
     if (nofollow)
-    {
-        DIR *directory;
-        int fd, flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW;
-#ifdef O_CLOEXEC
-        flags |= O_CLOEXEC;
-#endif
-        do { fd = open(path, flags); } while (fd < 0 && errno == EINTR);
-        if (fd < 0)
-            return NULL;
-        directory = fdopendir(fd);
-        if (!directory)
-        {
-            const int error = errno;
-            close(fd);
-            errno = error;
-        }
-        return directory;
-    }
-#else
-    (void)nofollow;
-#endif
+        return own_directory(open_directory_nofollow(AT_FDCWD, path));
     return opendir(path);
+}
+
+static int open_stage_parent(const char *parent)
+{
+    char *path = mm_native_normalized_path_utf8(parent), *part, *end;
+    int fd, next;
+    if (!path)
+        return -1;
+    fd = open_directory_nofollow(AT_FDCWD, "/");
+    for (part = path + 1; fd >= 0 && *part; part = end + 1)
+    {
+        end = strchr(part, '/');
+        if (end)
+            *end = '\0';
+        next = open_directory_nofollow(fd, part);
+        close(fd);
+        fd = next;
+        if (!end)
+            break;
+    }
+    free(path);
+    return fd;
+}
+
+static int same_directory(const struct stat *a, const struct stat *b)
+{
+    return S_ISDIR(b->st_mode) && a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+static int remove_stage_entry(int parent, const char *leaf, int root)
+{
+    struct stat original, current;
+    struct dirent *item;
+    DIR *directory;
+    int fd, ok;
+    if (fstatat(parent, leaf, &original, AT_SYMLINK_NOFOLLOW))
+        return errno == ENOENT;
+    if (!S_ISDIR(original.st_mode))
+        return !root && (!unlinkat(parent, leaf, 0) || errno == ENOENT);
+    directory = own_directory(open_directory_nofollow(parent, leaf));
+    if (!directory)
+        return errno == ENOENT;
+    fd = dirfd(directory);
+    ok = !fstat(fd, &current) && same_directory(&original, &current);
+    while (ok)
+    {
+        errno = 0;
+        item = readdir(directory);
+        if (!item)
+        {
+            ok = !errno;
+            break;
+        }
+        if (strcmp(item->d_name, ".") && strcmp(item->d_name, ".."))
+            ok = remove_stage_entry(fd, item->d_name, 0);
+    }
+    if (ok)
+    {
+        if (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW))
+            ok = errno == ENOENT;
+        else
+            ok = same_directory(&original, &current) && (!unlinkat(parent, leaf, AT_REMOVEDIR) || errno == ENOENT);
+    }
+    closedir(directory);
+    return ok;
+}
+
+int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
+{
+    const int fd = open_stage_parent(parent);
+    int removed;
+    if (fd < 0)
+        return 0;
+    removed = remove_stage_entry(fd, leaf, 1);
+    close(fd);
+    return removed;
 }
 
 static int visit_regular_files(const char *path, int nonempty, int (*visit)(void *, const char *),

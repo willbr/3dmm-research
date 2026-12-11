@@ -90,7 +90,6 @@ template<class Prepare> struct PackHost
 {
     const fs::path &root;
     const Prepare &prepare;
-    fs::path parent{};
     std::string stageParent{};
     std::exception_ptr failure{};
 
@@ -113,8 +112,7 @@ template<class Prepare> struct PackHost
     {
         const char *path = nullptr;
         Attempt<PackHost>(context, 0, [&](PackHost &host) {
-            host.parent = fs::canonical(host.root);
-            host.stageParent = host.parent.u8string();
+            host.stageParent = fs::canonical(host.root).u8string();
             path = host.stageParent.c_str();
             return 1;
         });
@@ -141,21 +139,6 @@ template<class Prepare> struct PackHost
         });
     }
 
-    static void Cleanup(void *context, const char *path)
-    {
-        const auto &host = *static_cast<PackHost *>(context);
-        try
-        {
-            std::error_code error;
-            const auto stage = fs::u8path(path);
-            if (!fs::is_symlink(stage, error) && fs::weakly_canonical(stage, error).parent_path() == host.parent && !error)
-                fs::remove_all(stage, error);
-        }
-        catch (...)
-        {
-            // Preserve the media result if preparing a cleanup path fails.
-        }
-    }
 };
 
 template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack, const fs::path &root, const Prepare &prepare)
@@ -166,7 +149,7 @@ template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack,
     const MarcusMediaPackFiles services{&host, Native::ScanError, [](const char *a, const char *b) {
                                            return int(SDL_strcasecmp(a, b) == 0);
                                        }, Native::StageParent, Native::Populate, Native::TargetExists, SDL_Delay,
-                                       Native::Cleanup, Native::DirectoryError};
+                                       Native::DirectoryError};
     int publishError = 0;
     switch (marcus_prepare_media_pack_files(&pack, target.c_str(), &services, &publishError))
     {

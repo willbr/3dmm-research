@@ -6369,9 +6369,16 @@ regular entries to the case-insensitive duplicate check. A missing path
 or another leaf type is a cache miss. A failed scan carries the native
 error and operation back to the host for its diagnostic.
 
-Next, move guarded cleanup of private pack stages into the native
-directory service. Preserve the canonical-parent check and avoid
-following links during recursive removal.
+The C89 stage owner now removes the private pack tree after each import
+attempt. It checks the recorded parent, admits only real stage roots,
+and removes descendant links without traversing them. A locked entry
+can leave a private remainder while the import still reports its
+original result.
+
+Next, move canonical cache-path lookup and target existence checks onto
+the shared native services. Preserve lookup diagnostics and the
+distinction between a temporarily absent target and an existing
+destination that blocks publication.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

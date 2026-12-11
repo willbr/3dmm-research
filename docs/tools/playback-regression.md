@@ -49935,3 +49935,28 @@ after a rebuild without debug symbols.
 Evidence is in `tmp/c89-marcus-pack-scan`. Older generated raw captures
 were archived to `D:/CodexBuildEvidence/c89-marcus-recordings-2026-12-11.zip`.
 Their JSON traces remain with the original runs.
+
+### Clean up Marcus private pack stages in C89 (11 December 2026)
+
+Native Windows and Linux fixtures removed nested staging files and
+descendant links while preserving sibling data. They also rejected a
+linked stage root, a redirected parent and a file substituted for the
+stage directory. The Windows probe removed a read-only staged file
+and reported failure for a locked file while preserving its contents.
+
+Native Windows imports from `4e8619f0` and the rebuilt application
+published the same 16 Frankie archives and returned the same rename
+diagnostics for blocked destinations. Both removed the stage after
+an invalid community ZIP. Two competing Nickelodeon imports reused
+the completed pack and removed both private stages.
+
+All 20 selected x64 and 15 x86 Windows CTests passed after reclaiming
+space and rerunning the suites. The headless media test passed on Linux
+x64 under QEMU. The POSIX native cleanup also passed strict C89
+compilation for Linux x64 and arm64 macOS. Both hosts reproduced the
+storyboard VMM seek pixels and matched 32 retained retail frame
+positions. Studio also matched the
+four retail sound requests. Studio and the x64 V3DMM test were linked
+with LLVM LLD to fit the available disk space. Marcus was relaunched
+after an x64 rebuild without debug symbols. Evidence is in
+`tmp/c89-marcus-pack-cleanup`.

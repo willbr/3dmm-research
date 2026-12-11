@@ -3,6 +3,7 @@
 #include "mm/native_files.h"
 #include "mm/native_path.h"
 #include "native_input_platform.h"
+#include "native_stage_platform.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -625,6 +626,287 @@ int mm_native_directory_remove_utf8(const char *path)
     free(wide);
     return result;
 }
+
+typedef struct StageDirectory
+{
+    struct StageDirectory *parent;
+    WCHAR *path;
+    HANDLE file, entries;
+    WIN32_FIND_DATAW entry;
+} StageDirectory;
+
+static WCHAR *join_wide_path(const WCHAR *parent, const WCHAR *leaf)
+{
+    const size_t length = wcslen(parent), units = wcslen(leaf);
+    const int separator = length && parent[length - 1] != L'\\';
+    WCHAR *path;
+    if (length + separator + units >= 32768)
+        return NULL;
+    path = malloc((length + separator + units + 1) * sizeof(*path));
+    if (!path)
+        return NULL;
+    memcpy(path, parent, length * sizeof(*path));
+    if (separator)
+        path[length] = L'\\';
+    memcpy(path + length + separator, leaf, (units + 1) * sizeof(*path));
+    return path;
+}
+
+static const WCHAR *ordinary_path(const WCHAR *path, int *unc)
+{
+    *unc = 0;
+    if (!wcsncmp(path, L"\\\\?\\UNC\\", 8))
+    {
+        *unc = 1;
+        return path + 8;
+    }
+    if (!wcsncmp(path, L"\\\\?\\", 4))
+        return path + 4;
+    if (!wcsncmp(path, L"\\\\", 2))
+    {
+        *unc = 1;
+        return path + 2;
+    }
+    return path;
+}
+
+static int same_stage_path(const WCHAR *expected, const WCHAR *actual)
+{
+    int expected_unc, actual_unc;
+    size_t a, b;
+    expected = ordinary_path(expected, &expected_unc);
+    actual = ordinary_path(actual, &actual_unc);
+    a = wcslen(expected);
+    b = wcslen(actual);
+    while (a && expected[a - 1] == L'\\')
+        --a;
+    while (b && actual[b - 1] == L'\\')
+        --b;
+    return expected_unc == actual_unc && a == b && !wcsncmp(expected, actual, a);
+}
+
+static WCHAR *verified_stage_path(HANDLE file, const WCHAR *expected)
+{
+    const DWORD capacity = GetFinalPathNameByHandleW(file, NULL, 0, FILE_NAME_NORMALIZED);
+    WCHAR *actual;
+    DWORD used;
+    if (!capacity || capacity > 32768)
+        return NULL;
+    actual = malloc(capacity * sizeof(*actual));
+    if (!actual)
+        return NULL;
+    used = GetFinalPathNameByHandleW(file, actual, capacity, FILE_NAME_NORMALIZED);
+    if (used && used < capacity && same_stage_path(expected, actual))
+        return actual;
+    free(actual);
+    return NULL;
+}
+
+static HANDLE open_stage_entry(const WCHAR *path, DWORD access)
+{
+    /* Keep each real directory open without delete sharing while opening its
+     * children. Open reparse points themselves so removal cannot follow one. */
+    return CreateFileW(path, access | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                       NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
+}
+
+static int stage_entry_matches(HANDLE file, const WCHAR *path)
+{
+    WCHAR *actual = verified_stage_path(file, path);
+    const int matches = actual != NULL;
+    free(actual);
+    return matches;
+}
+
+static int real_stage_directory(DWORD attributes)
+{
+    return (attributes & FILE_ATTRIBUTE_DIRECTORY) && !(attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+static int mark_stage_entry_deleted(HANDLE file)
+{
+    FILE_DISPOSITION_INFO disposition;
+#ifdef FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE
+    FILE_DISPOSITION_INFO_EX extended;
+    extended.Flags = FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS |
+                     FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE;
+    if (SetFileInformationByHandle(file, FileDispositionInfoEx, &extended, sizeof(extended)))
+        return 1;
+#endif
+    disposition.DeleteFile = TRUE;
+    return SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition)) != 0;
+}
+
+static StageDirectory *push_stage_directory(StageDirectory *parent, WCHAR *path, HANDLE file)
+{
+    StageDirectory *directory = malloc(sizeof(*directory));
+    if (directory)
+    {
+        directory->parent = parent;
+        directory->path = path;
+        directory->file = file;
+        directory->entries = INVALID_HANDLE_VALUE;
+    }
+    return directory;
+}
+
+static StageDirectory *pop_stage_directory(StageDirectory *directory)
+{
+    StageDirectory *parent = directory->parent;
+    if (directory->entries != INVALID_HANDLE_VALUE)
+        FindClose(directory->entries);
+    CloseHandle(directory->file);
+    free(directory->path);
+    free(directory);
+    return parent;
+}
+
+static int stage_directory_next(StageDirectory *directory)
+{
+    DWORD error;
+    if (directory->entries == INVALID_HANDLE_VALUE)
+    {
+        WCHAR *pattern = join_wide_path(directory->path, L"*");
+        if (!pattern)
+            return MM_NATIVE_ITERATION_ERROR;
+        directory->entries = FindFirstFileW(pattern, &directory->entry);
+        error = GetLastError();
+        free(pattern);
+        if (directory->entries != INVALID_HANDLE_VALUE)
+            return MM_NATIVE_ENTRY;
+    }
+    else
+    {
+        if (FindNextFileW(directory->entries, &directory->entry))
+            return MM_NATIVE_ENTRY;
+        error = GetLastError();
+    }
+    return error == ERROR_NO_MORE_FILES || error == ERROR_FILE_NOT_FOUND ? MM_NATIVE_END : MM_NATIVE_ITERATION_ERROR;
+}
+
+static int remove_stage_child(StageDirectory **directory)
+{
+    const WCHAR *leaf = (*directory)->entry.cFileName;
+    WCHAR *path;
+    HANDLE file;
+    BY_HANDLE_FILE_INFORMATION info;
+    int removed = 0;
+    if (!wcscmp(leaf, L".") || !wcscmp(leaf, L".."))
+        return 1;
+    path = join_wide_path((*directory)->path, leaf);
+    if (!path)
+        return 0;
+    file = open_stage_entry(path, DELETE);
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        if (GetFileInformationByHandle(file, &info) && stage_entry_matches(file, path))
+        {
+            if (real_stage_directory(info.dwFileAttributes))
+            {
+                StageDirectory *child = push_stage_directory(*directory, path, file);
+                if (child)
+                {
+                    *directory = child;
+                    return 1;
+                }
+            }
+            else
+                removed = mark_stage_entry_deleted(file);
+        }
+        CloseHandle(file);
+    }
+    else
+    {
+        const DWORD error = GetLastError();
+        removed = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    free(path);
+    return removed;
+}
+
+static int remove_stage_directories(StageDirectory *directory)
+{
+    int ok = 1;
+    while (directory && ok)
+    {
+        const int status = stage_directory_next(directory);
+        if (status == MM_NATIVE_ENTRY)
+            ok = remove_stage_child(&directory);
+        else if (status == MM_NATIVE_END)
+        {
+            if (directory->entries != INVALID_HANDLE_VALUE)
+                FindClose(directory->entries);
+            directory->entries = INVALID_HANDLE_VALUE;
+            ok = mark_stage_entry_deleted(directory->file);
+            directory = pop_stage_directory(directory);
+        }
+        else
+            ok = 0;
+    }
+    while (directory)
+        directory = pop_stage_directory(directory);
+    return ok;
+}
+
+static int remove_stage_root(HANDLE parent, const WCHAR *expected, const WCHAR *leaf)
+{
+    BY_HANDLE_FILE_INFORMATION info;
+    WCHAR *actual, *path;
+    HANDLE file;
+    StageDirectory *directory = NULL;
+    int removed = 0;
+    if (!GetFileInformationByHandle(parent, &info) || !real_stage_directory(info.dwFileAttributes))
+        return 0;
+    actual = verified_stage_path(parent, expected);
+    if (!actual)
+        return 0;
+    path = join_wide_path(actual, leaf);
+    free(actual);
+    if (!path)
+        return 0;
+    file = open_stage_entry(path, DELETE);
+    if (file != INVALID_HANDLE_VALUE)
+    {
+        if (GetFileInformationByHandle(file, &info) && real_stage_directory(info.dwFileAttributes) &&
+            stage_entry_matches(file, path))
+            directory = push_stage_directory(NULL, path, file);
+        if (directory)
+            return remove_stage_directories(directory);
+        CloseHandle(file);
+    }
+    else
+    {
+        const DWORD error = GetLastError();
+        removed = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    free(path);
+    return removed;
+}
+
+int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
+{
+    WCHAR *wide = wide_path(parent, NULL), *name = wide_path(leaf, NULL);
+    WCHAR *full = wide ? full_path_wide(wide, NULL) : NULL;
+    int removed = 0;
+    if (full && name)
+    {
+        size_t length = wcslen(full);
+        HANDLE directory;
+        if (length > 1 && full[length - 1] == L'\\' && full[length - 2] != L':')
+            full[length - 1] = 0;
+        directory = open_stage_entry(full, 0);
+        if (directory != INVALID_HANDLE_VALUE)
+        {
+            removed = remove_stage_root(directory, full, name);
+            CloseHandle(directory);
+        }
+    }
+    free(full);
+    free(name);
+    free(wide);
+    return removed;
+}
+
 int mm_native_make_directory(const MMNativePathChar *path) { return CreateDirectory(native(path),NULL) != 0; }
 int mm_native_delete_directory(const MMNativePathChar *path) { return RemoveDirectory(native(path)) != 0; }
 int mm_native_paths_equal(const MMNativePathChar *a, const MMNativePathChar *b)

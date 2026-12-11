@@ -98,8 +98,7 @@ static void wait(void *context, unsigned milliseconds)
 static void cleanup(void *context)
 {
     PackStage *stage = context;
-    stage->host->cleanup(stage->host->context, mm_native_stage_directory(stage->stage));
-    mm_native_stage_disown(stage->stage);
+    mm_native_stage_remove_tree(stage->stage);
 }
 
 MarcusMediaPackResult marcus_prepare_media_pack_files(const MMStockExpansionDefinition *pack, const char *target,

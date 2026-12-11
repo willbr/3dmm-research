@@ -4,6 +4,7 @@
 #include "mm/native_path.h"
 #include "mm/native_text.h"
 #include "mm/string_wire.h"
+#include "native_stage_platform.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,6 +13,7 @@
 struct MMNativeStage
 {
     char *directory, *path;
+    size_t leaf_offset;
     const MMBlockFileServices *files;
     MMFileCleanup cleanup;
 };
@@ -59,6 +61,7 @@ static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int ad
     base = parent_bytes;
     if (add_separator)
         stage->directory[base++] = (char)mm_native_separator();
+    stage->leaf_offset = base;
     memcpy(stage->directory + base, prefix, prefix_bytes);
     base += prefix_bytes;
     *status = MM_NATIVE_STAGE_FAILED;
@@ -228,7 +231,25 @@ void mm_native_stage_release(void *stage)
     mm_native_stage_close(stage);
 }
 
-void mm_native_stage_disown(MMNativeStage *stage)
+int mm_native_stage_remove_tree(MMNativeStage *stage)
 {
+    char *parent;
+    int removed = 0;
+    if (!stage)
+        return 1;
+    if (stage->files || !stage->leaf_offset)
+    {
+        mm_native_stage_close(stage);
+        return 0;
+    }
+    parent = malloc(stage->leaf_offset + 1);
+    if (parent)
+    {
+        memcpy(parent, stage->directory, stage->leaf_offset);
+        parent[stage->leaf_offset] = '\0';
+        removed = mm_native_remove_stage_tree_utf8(parent, stage->directory + stage->leaf_offset);
+        free(parent);
+    }
     free(stage);
+    return removed;
 }
