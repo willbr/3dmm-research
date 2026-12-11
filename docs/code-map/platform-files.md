@@ -155,6 +155,10 @@ The UTF-8 recursive directory service uses ordinary directory permissions
 for the cache root and extracted asset parents. It follows existing
 directory links and reports the native error from an occupied path.
 The separate private-directory helper retains its private mode.
+Stock ISO admission follows the staging path and checks for any directory
+entry, including a zero-length file or a dangling link. It reports
+status and enumeration failures separately. The archive rename service
+preserves normal replacement behavior and reports the native error.
 ISO stage reservation uses ordinary directory permissions and treats a
 directory at the reserved name as a collision. Cleanup uses the canonical
 parent recorded at reservation, retaining the Windows extended path for

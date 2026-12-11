@@ -50321,3 +50321,26 @@ requests. Playback used the existing Studio build for this Marcus-only
 change. Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-marcus-pack-dispatch`.
+
+### Admit and populate stock ISO output stages in C89 (11 December 2026)
+
+Thirteen Windows stage comparisons matched `713c67de`. Empty and
+linked stages each produced eight files with identical bytes and reported
+permissions. A zero-length file, nested directory, or dangling link
+occupied the stage. Missing paths and ordinary files kept the empty-stage
+diagnostic, and a stage link loop retained the native status error.
+The 26 Marcus startup cases and nine additional import cases matched.
+
+The Linux x64 C-only QEMU probe distinguished a status failure from a
+directory that denied enumeration. It checked writes through a linked
+stage, preserved the first write failure, and replaced a published
+archive through the native rename. Strict C89 compilation covered
+Windows x86, Linux x64 and arm64 macOS.
+
+All 22 selected Windows x64 CTests and 17 x86 CTests passed. Studio's
+retail Doraemon ISO check matched all eight archive files byte for byte.
+Both hosts matched all 32 retained retail frame positions and reproduced
+their previous storyboard VMM seek pixels. Studio matched the four
+retail sound requests. Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-stock-iso-output`.

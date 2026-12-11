@@ -27,6 +27,11 @@ int mm_native_path_exists_utf8(const char *path, int *error);
  * zero for a missing target or a different file type, and minus one on
  * lookup failure. Report the native error on failure and zero otherwise. */
 int mm_native_path_is_regular_utf8(const char *path, int *error);
+/* Follow the path and check for an empty directory. Return one for an
+ * empty directory, zero for a missing, non-directory or occupied path,
+ * and minus one for a native error. On error, scanning distinguishes
+ * enumeration failures from the initial status lookup. */
+int mm_native_directory_is_empty_utf8(const char *path, int *error, int *scanning);
 /* Check the symbolic-link type at the leaf, without following that leaf.
  * Windows junctions have a distinct type. Return zero if lookup fails. */
 int mm_native_path_is_symlink_utf8(const char *path);
@@ -74,6 +79,9 @@ int mm_native_directory_ensure_utf8(const char *path, int *error);
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error);
+/* Rename a file and replace an existing destination. Windows also allows
+ * the native cross-volume file move. Return zero or a native error code. */
+int mm_native_file_rename_utf8(const char *source, const char *destination);
 /* Return an absolute path to the OS temporary directory if it exists and is
  * a directory. The result is owned by the caller and freed with free(). */
 char *mm_native_temp_directory_utf8(void);

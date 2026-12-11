@@ -2,6 +2,7 @@
 #include "studio_packs.h"
 #include "pack_hash.h"
 #include "iso_cache.h"
+#include "mm/file_identity.hpp"
 #include "mm/nick_expansion.h"
 #include "mm/stock_iso.h"
 #include <cstring>
@@ -285,7 +286,22 @@ struct NickImportFiles
     static int PublishArchive(void *context, const char *name)
     {
         return WithHost<NickImportFiles>(context, [&](const NickImportFiles &files) {
-            fs::rename(files.Path(MM_NICK_IMPORT_FINAL) / name, files.output / name);
+            const auto final = files.Path(MM_NICK_IMPORT_FINAL);
+            const int error = mm_stock_iso_publish_archive_utf8(final.u8string().c_str(), files.output.u8string().c_str(),
+                                                                 name);
+            if (error < 0)
+                throw std::bad_alloc();
+            if (error)
+            {
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+                constexpr auto operation = "cannot rename";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+                constexpr auto operation = "in rename";
+#else
+                constexpr auto operation = "rename";
+#endif
+                throw fs::filesystem_error(operation, final / name, files.output / name, MM::NativeFileError(error));
+            }
             return true;
         });
     }
@@ -355,21 +371,11 @@ struct IsoImport
             auto &files = disc == MM_STOCK_ISO_BASE_DISC ? host.base : host.expansion;
             files = StudioISO::ReadFiles(image, batch->directory,
                                          std::vector<std::string>(batch->names, batch->names + batch->count));
-            if (views)
-                for (std::size_t index = 0; index < batch->count; ++index)
-                {
-                    const auto &file = files.at(batch->names[index]);
-                    views[index] = {file.data(), file.size()};
-                }
-            return true;
-        });
-    }
-
-    static int WriteArchive(void *context, const char *name)
-    {
-        return WithHost<IsoImport>(context, [&](const IsoImport &host) {
-            const auto &bytes = host.expansion.at(name);
-            Write(host.nick.output / name, bytes.data(), bytes.size());
+            for (std::size_t index = 0; index < batch->count; ++index)
+            {
+                const auto &file = files.at(batch->names[index]);
+                views[index] = {file.data(), file.size()};
+            }
             return true;
         });
     }
@@ -406,13 +412,12 @@ struct IsoImport
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
-    if (!fs::is_directory(output) || !fs::is_empty(output))
-        throw std::runtime_error("ISO output must be empty staging");
     IsoImport files(iso, baseISO, fixups, output);
-    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::WriteArchive, IsoImport::ReadFixups,
+    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::ReadFixups,
                                         IsoImport::OpenWorkspace, IsoImport::CloseWorkspace};
     MMStockIsoImportError error{};
-    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(), &host, &error))
+    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(),
+                                output.u8string().c_str(), &host, &error))
     {
     case MM_STOCK_ISO_OK:
         return;
@@ -431,6 +436,23 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     case MM_STOCK_ISO_RECONSTRUCTION_ERROR:
         CheckReconstruction(error, files.failure);
         return;
+    case MM_STOCK_ISO_STAGE_OCCUPIED:
+        throw std::runtime_error("ISO output must be empty staging");
+    case MM_STOCK_ISO_STAGE_ERROR:
+        if (!error.stage_scanning)
+            throw MM::FileStatusError(output, error.native_error);
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        throw fs::filesystem_error("cannot check if file is empty", output, MM::NativeFileError(error.native_error));
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", output,
+                                   MM::NativeFileError(error.native_error));
+#else
+        throw fs::filesystem_error("is_empty", output, MM::NativeFileError(error.native_error));
+#endif
+    case MM_STOCK_ISO_WRITE_ERROR:
+        throw std::runtime_error("Cannot write pack staging data");
+    case MM_STOCK_ISO_MEMORY:
+        throw std::bad_alloc();
     }
 }
 } // namespace StudioPacks

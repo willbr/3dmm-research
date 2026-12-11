@@ -1,6 +1,60 @@
 /* Licensed under the MIT License. */
 #include "mm/stock_iso.h"
+#include "mm/native_files.h"
+#include "mm/native_path.h"
+#include "mm/native_stdio.h"
 #include <stdlib.h>
+#include <string.h>
+
+static char *archive_path(const char *directory, const char *leaf)
+{
+    size_t length = strlen(directory);
+    const size_t name = strlen(leaf) + 1;
+    int append_separator = length && !mm_native_is_separator(directory[length - 1]);
+    char *path;
+#ifdef _WIN32
+    if (length == 2 && directory[1] == ':' &&
+        ((directory[0] >= 'A' && directory[0] <= 'Z') || (directory[0] >= 'a' && directory[0] <= 'z')))
+        append_separator = 0;
+#endif
+    if (name == (size_t)-1 || length > (size_t)-1 - name - 1)
+        return NULL;
+    path = malloc(length + name + 1);
+    if (!path)
+        return NULL;
+    memcpy(path, directory, length);
+    if (append_separator)
+        path[length++] = (char)mm_native_separator();
+    memcpy(path + length, leaf, name);
+    return path;
+}
+
+static MMStockIsoResult write_archive(const char *directory, const char *name, const MMNickSourceBytes *bytes)
+{
+    char *path = archive_path(directory, name);
+    FILE *file;
+    int complete;
+    if (!path)
+        return MM_STOCK_ISO_MEMORY;
+    file = mm_native_stdio_open_output_utf8(path);
+    free(path);
+    if (!file)
+        return MM_STOCK_ISO_WRITE_ERROR;
+    complete = !bytes->size || fwrite(bytes->data, 1, bytes->size, file) == bytes->size;
+    /* The staging stream reports the write result before closing. */
+    fclose(file);
+    return complete ? MM_STOCK_ISO_OK : MM_STOCK_ISO_WRITE_ERROR;
+}
+
+int mm_stock_iso_publish_archive_utf8(const char *final_directory, const char *output, const char *leaf)
+{
+    char *source = archive_path(final_directory, leaf);
+    char *destination = archive_path(output, leaf);
+    const int result = source && destination ? mm_native_file_rename_utf8(source, destination) : -1;
+    free(destination);
+    free(source);
+    return result;
+}
 
 static int read_nick_sources(const MMStockIsoImportServices *host, MMNickSourceBytes *sources)
 {
@@ -21,20 +75,26 @@ static int read_nick_sources(const MMStockIsoImportServices *host, MMNickSourceB
     return host->read_disc(host->context, MM_STOCK_ISO_BASE_DISC, &batch, sources + MM_NICK_BASE_INPUT) > 0;
 }
 
-static MMStockIsoResult import_doraemon(const MMStockIsoImportServices *host)
+static MMStockIsoResult import_doraemon(const char *output, const MMStockIsoImportServices *host)
 {
     const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
     MMStockIsoBatch batch;
+    MMNickSourceBytes *views = calloc(definition->archive_count, sizeof(*views));
+    MMStockIsoResult result = MM_STOCK_ISO_IO;
     size_t i;
+    if (!views)
+        return MM_STOCK_ISO_MEMORY;
     batch.directory = "CONTENTS";
     batch.names = definition->archives;
     batch.count = definition->archive_count;
-    if (host->read_disc(host->context, MM_STOCK_ISO_EXPANSION_DISC, &batch, NULL) <= 0)
-        return MM_STOCK_ISO_IO;
-    for (i = 0; i < batch.count; ++i)
-        if (host->write_archive(host->context, batch.names[i]) <= 0)
-            return MM_STOCK_ISO_IO;
-    return MM_STOCK_ISO_OK;
+    if (host->read_disc(host->context, MM_STOCK_ISO_EXPANSION_DISC, &batch, views) > 0)
+    {
+        result = MM_STOCK_ISO_OK;
+        for (i = 0; i < batch.count && result == MM_STOCK_ISO_OK; ++i)
+            result = write_archive(output, batch.names[i], &views[i]);
+    }
+    free(views);
+    return result;
 }
 
 typedef struct MMStockIsoManifest
@@ -80,16 +140,19 @@ static MMStockIsoResult import_nick(MMNickFixupZip *zip, const MMNickSourceBytes
     return result;
 }
 
-MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, int has_base, int has_fixups,
+MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, int has_base, int has_fixups, const char *output,
     const MMStockIsoImportServices *host, MMStockIsoImportError *error)
 {
     MMNickSourceBytes sources[MM_NICK_INPUT_COUNT], fixups;
     MMNickFixupZip *zip;
     MMStockIsoResult result;
+    const int stage = mm_native_directory_is_empty_utf8(output, &error->native_error, &error->stage_scanning);
+    if (stage <= 0)
+        return stage < 0 ? MM_STOCK_ISO_STAGE_ERROR : MM_STOCK_ISO_STAGE_OCCUPIED;
     if (pack == MM_STOCK_FRANKIE)
         return MM_STOCK_ISO_LOOSE_ONLY;
     if (pack == MM_STOCK_DORAEMON)
-        return import_doraemon(host);
+        return import_doraemon(output, host);
     if (!has_base || !has_fixups)
         return MM_STOCK_ISO_NEEDS_SUPPORT;
     if (!read_nick_sources(host, sources) ||

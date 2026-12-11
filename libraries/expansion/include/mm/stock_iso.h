@@ -25,16 +25,16 @@ typedef struct MMStockIsoBatch
 typedef enum MMStockIsoResult
 {
     MM_STOCK_ISO_OK, MM_STOCK_ISO_LOOSE_ONLY, MM_STOCK_ISO_NEEDS_SUPPORT, MM_STOCK_ISO_IO,
-    MM_STOCK_ISO_ZIP_ERROR, MM_STOCK_ISO_MANIFEST_ERROR, MM_STOCK_ISO_RECONSTRUCTION_ERROR
+    MM_STOCK_ISO_ZIP_ERROR, MM_STOCK_ISO_MANIFEST_ERROR, MM_STOCK_ISO_RECONSTRUCTION_ERROR,
+    MM_STOCK_ISO_STAGE_OCCUPIED, MM_STOCK_ISO_STAGE_ERROR, MM_STOCK_ISO_WRITE_ERROR, MM_STOCK_ISO_MEMORY
 } MMStockIsoResult;
 
 typedef struct MMStockIsoImportServices
 {
     void *context;
     /* Callbacks return positive on success. The batch and names are borrowed
-     * for the call. Return source views in batch order if views is supplied. */
+     * for the call. Return source views in batch order. */
     int (*read_disc)(void *, MMStockIsoDisc, const MMStockIsoBatch *, MMNickSourceBytes *views);
-    int (*write_archive)(void *, const char *name);
     /* Source and fixup bytes remain valid until the import returns. */
     int (*read_fixups)(void *, size_t limit, MMNickSourceBytes *);
     /* Close the workspace after every successful open, including on failure.
@@ -50,12 +50,17 @@ typedef struct MMStockIsoImportError
     MMNickFixupFieldError field;
     MMNickImportResult reconstruction;
     MMNickFixupApplyResult fixup;
+    int native_error, stage_scanning;
 } MMStockIsoImportError;
 
-/* Import into an empty stage. The caller owns stage cleanup on failure.
+/* Import into an empty UTF-8 stage. The caller owns cleanup on failure.
  * Read error details only for their corresponding result category. */
-MMStockIsoResult mm_stock_import_iso(MMStockExpansion, int has_base, int has_fixups,
+MMStockIsoResult mm_stock_import_iso(MMStockExpansion, int has_base, int has_fixups, const char *output,
     const MMStockIsoImportServices *, MMStockIsoImportError *);
+
+/* Publish a reconstructed archive under the same leaf in the output stage.
+ * Return zero on success, a native rename error, or minus one for allocation. */
+int mm_stock_iso_publish_archive_utf8(const char *final_directory, const char *output, const char *leaf);
 
 #ifdef __cplusplus
 }

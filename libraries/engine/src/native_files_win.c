@@ -890,7 +890,7 @@ int mm_native_directory_publish_utf8(const char *source, const char *destination
     return mm_native_path_rename_utf8(source, destination);
 }
 
-int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
+static DWORD rename_utf8(const char *source, const char *destination, DWORD flags)
 {
     int from_status, to_status;
     WCHAR *from = wide_path(source, &from_status), *to = wide_path(destination, &to_status);
@@ -898,12 +898,23 @@ int mm_native_directory_rename_utf8(const char *source, const char *destination,
     if (!from || !to)
         result = wide_path_error(from ? to_status : from_status);
     else
-        result = MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS : GetLastError();
+        result = MoveFileExW(from, to, flags) ? ERROR_SUCCESS : GetLastError();
     free(from);
     free(to);
+    return result;
+}
+
+int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
+{
+    const DWORD result = rename_utf8(source, destination, MOVEFILE_REPLACE_EXISTING);
     if (error)
         *error = (int)result;
     return result == ERROR_SUCCESS;
+}
+
+int mm_native_file_rename_utf8(const char *source, const char *destination)
+{
+    return (int)rename_utf8(source, destination, MOVEFILE_COPY_ALLOWED | MOVEFILE_REPLACE_EXISTING);
 }
 
 #ifdef FILE_RENAME_FLAG_POSIX_SEMANTICS
@@ -1617,4 +1628,65 @@ int mm_native_visit_nonempty_files_utf8(const char *directory, int (*visit)(void
                                         MMNativeScanFailure failure, void *context)
 {
     return visit_regular_files(directory, 1, visit, failure, context);
+}
+
+static DWORD scan_for_entry(const WCHAR *path, int *empty)
+{
+    WCHAR *pattern;
+    size_t length = wcslen(path);
+    WIN32_FIND_DATAW data;
+    HANDLE found;
+    DWORD error;
+    if (length >= 32768)
+        return ERROR_FILENAME_EXCED_RANGE;
+    pattern = malloc((length + 3) * sizeof(*pattern));
+    if (!pattern)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    memcpy(pattern, path, length * sizeof(*pattern));
+    if (!wide_separator(path[length - 1]) && !(length == 2 && drive_prefix(path, length)))
+        pattern[length++] = L'\\';
+    pattern[length++] = L'*';
+    pattern[length] = 0;
+    found = FindFirstFileW(pattern, &data);
+    error = found == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    free(pattern);
+    if (found != INVALID_HANDLE_VALUE)
+    {
+        while (!wcscmp(data.cFileName, L".") || !wcscmp(data.cFileName, L".."))
+            if (!FindNextFileW(found, &data))
+            {
+                error = GetLastError();
+                break;
+            }
+        FindClose(found);
+    }
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_NO_MORE_FILES)
+    {
+        *empty = 1;
+        return ERROR_SUCCESS;
+    }
+    return error;
+}
+
+int mm_native_directory_is_empty_utf8(const char *path, int *error, int *scanning)
+{
+    int status, empty = 0;
+    WCHAR *wide = wide_path(path, &status);
+    DWORD code = wide ? ERROR_SUCCESS : wide_path_error(status);
+    *scanning = 0;
+    if (wide)
+    {
+        DWORD attributes;
+        code = target_attributes(wide, &attributes);
+        if (code == ERROR_SUCCESS && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+        {
+            *scanning = 1;
+            code = scan_for_entry(wide, &empty);
+        }
+    }
+    if (!*scanning && missing_path_error(code))
+        code = ERROR_SUCCESS;
+    free(wide);
+    *error = (int)code;
+    return code == ERROR_SUCCESS ? empty : -1;
 }

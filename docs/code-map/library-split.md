@@ -619,13 +619,16 @@ positional reads. The adapter reports the first error.
 directory indexes and applies member admission and byte reads in request
 order. Studio supplies the request names and result buffers and publishes
 the map after every member succeeds.
-`stock_iso.c` drives the stock expansion import. Doraemon reads and writes
-the eight archives in its managed-pack catalogue. Nickelodeon reads its
-eleven expansion members and then the base archive. The C89 importer owns
-the fixup ZIP reader and manifest plan. It opens a workspace only after
-the plan is admitted, runs `mm_nick_import`, and closes the workspace on
-success or failure. Studio owns the source and fixup buffers and supplies
-the native path, file and diagnostic bindings.
+`stock_iso.c` drives the stock expansion import. It follows the staging
+directory path and requires an empty directory before reading the disc.
+Doraemon writes the eight archives in its managed-pack catalogue from
+the returned source buffers. Nickelodeon reads its eleven expansion
+members and then the base archive. The C89 importer owns the fixup ZIP
+reader and manifest plan. It opens a workspace only after the plan is
+admitted, runs `mm_nick_import`, and closes the workspace on success or
+failure. The native file service moves reconstructed archives into the
+output stage. Studio owns the source and fixup buffers and supplies
+the workspace and diagnostic bindings.
 `managed_stage.c` reserves the ISO import directory through the host, runs
 the stock import, and stages the imported archives through folder admission.
 It retires the known temporary files in catalogue order and preserves the

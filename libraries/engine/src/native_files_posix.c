@@ -225,6 +225,41 @@ int mm_native_path_is_symlink_utf8(const char *path)
     return result == 0 && S_ISLNK(info.st_mode);
 }
 
+int mm_native_directory_is_empty_utf8(const char *path, int *error, int *scanning)
+{
+    struct stat info;
+    DIR *directory;
+    const struct dirent *entry;
+    int empty;
+    *scanning = 0;
+    *error = stat_path(path, &info);
+    if (*error == ENOENT || *error == ENOTDIR)
+    {
+        *error = 0;
+        return 0;
+    }
+    if (*error)
+        return -1;
+    if (!S_ISDIR(info.st_mode))
+        return 0;
+    *scanning = 1;
+    directory = opendir(path);
+    if (!directory)
+    {
+        *error = errno;
+        return -1;
+    }
+    do
+    {
+        errno = 0;
+        entry = readdir(directory);
+    } while (entry && (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")));
+    empty = entry == NULL;
+    *error = empty ? errno : 0;
+    closedir(directory);
+    return *error ? -1 : empty;
+}
+
 int mm_native_path_file_size_utf8(const char *path, MMWide *size)
 {
     struct stat info;
@@ -688,10 +723,15 @@ int mm_native_directory_ensure_utf8(const char *path, int *error)
 }
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
 {
-    const int code = rename(source, destination) == 0 ? 0 : errno;
+    const int code = mm_native_file_rename_utf8(source, destination);
     if (error)
         *error = code;
     return !code;
+}
+
+int mm_native_file_rename_utf8(const char *source, const char *destination)
+{
+    return rename(source, destination) == 0 ? 0 : errno;
 }
 int mm_native_directory_remove_utf8(const char *path)
 {

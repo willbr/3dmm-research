@@ -6463,9 +6463,15 @@ imports through the shared Studio importer and community ZIPs through
 the C89 installer after reserving a private directory. Both paths share
 cache admission, publication and cleanup.
 
-Next, move stock ISO output-directory admission and archive output into
-the C89 importer shared by Studio and Marcus. Preserve empty-stage
-validation and native file diagnostics.
+The stock ISO importer shared by Studio and Marcus now checks the empty
+output stage through native C89 files. It writes Doraemon archives from
+the borrowed source buffers and moves reconstructed Nickelodeon archives
+into place through the native rename service. The adapter formats the
+reported filesystem errors.
+
+Next, move creation and guarded cleanup of the Nickelodeon reconstruction
+workspace to the native C89 stage owner. Preserve the converter's input
+paths and the cleanup rules for replaced or linked directories.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
