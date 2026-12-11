@@ -6,14 +6,7 @@ namespace StudioContent
 {
 Root ValidateRoot(Text path, bool windows)
 {
-    if (path.empty())
-        return {};
-    const auto separator = [](Char ch) { return ch == '/' || ch == '\\'; };
-    const auto drive = [](Char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z'); };
-    const bool absolute = windows ? ((path.length() >= 3 && drive(path[0]) && path[1] == ':' && separator(path[2])) ||
-                                     (path.length() >= 3 && separator(path[0]) && separator(path[1])))
-                                  : path[0] == '/';
-    if (!absolute || path.length() > 255 || path.find(Char(0)) != Text::npos)
+    if (!mm_stock_content_root_valid(path.data(), path.size(), sizeof(Char), windows))
         return {Status::Invalid, {}, 0};
     return {Status::Ready, std::move(path), 0};
 }

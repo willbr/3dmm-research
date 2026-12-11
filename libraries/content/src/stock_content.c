@@ -6,6 +6,39 @@
 #include <stdlib.h>
 #include <string.h>
 
+static unsigned short native_character(const void *units, unsigned unit, size_t index)
+{
+    return unit == 1 ? ((const unsigned char *)units)[index] : ((const unsigned short *)units)[index];
+}
+
+static int root_separator(unsigned short ch)
+{
+    return ch == '/' || ch == '\\';
+}
+
+int mm_stock_content_root_valid(const void *path, size_t length, unsigned unit, int windows)
+{
+    unsigned short first, second;
+    size_t i;
+    if ((unit != 1 && unit != 2) || length > MM_STOCK_CONTENT_ROOT_LIMIT)
+        return 0;
+    if (!length)
+        return 1;
+    for (i = 0; i < length; ++i)
+        if (!native_character(path, unit, i))
+            return 0;
+    first = native_character(path, unit, 0);
+    if (!windows)
+        return first == '/';
+    if (length < 3)
+        return 0;
+    second = native_character(path, unit, 1);
+    if (root_separator(first) && root_separator(second))
+        return 1;
+    return ((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z')) && second == ':' &&
+           root_separator(native_character(path, unit, 2));
+}
+
 MMStockStatus mm_stock_find_directory(MMStockProbe probe, void *context, MMStockLocation location,
                                       const char *first, const char *second, const char **child)
 {
@@ -83,8 +116,7 @@ int mm_stock_mount_retail(MMStockRetailLayout layout, const MMStockRetailMount *
 static unsigned char product_byte(const void *units, unsigned unit, size_t index)
 {
     /* Preserve Studio's byte comparisons while lending original native rows. */
-    return unit == 1 ? ((const unsigned char *)units)[index] :
-        (unsigned char)((const unsigned short *)units)[index];
+    return (unsigned char)native_character(units, unit, index);
 }
 
 static unsigned char ascii_lower(unsigned char ch)

@@ -6262,9 +6262,15 @@ and lends counted names and bounded titles to Studio. The Windows adapter
 supplies registry calls and reports native errors. Studio publishes the
 catalogue after enumeration succeeds.
 
-Next, move Studio's configured content root validation into C89, including
-the root supplied by ISO bootstrap. Preserve the platform's absolute path
-rules, the counted path limit, and the empty override used by discovery.
+Studio now uses C89 to validate configured content roots from the native
+environment, the POSIX catalogue reader and ISO bootstrap. The validator
+keeps the platform's absolute path rules, the 255-unit limit and the empty
+override used by discovery. Native source discovery opens and verifies the
+selected tree.
+
+Next, move Studio's ISO input selection into C89. Preserve command-line
+precedence, the environment fallback and the automatic discovery gate.
+Keep native filename conversion and media preparation at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

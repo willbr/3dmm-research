@@ -22,6 +22,13 @@ typedef enum MMStockLayout
     MM_STOCK_LOOSE, MM_STOCK_MEDIA, MM_STOCK_CATALOGUE
 } MMStockLayout;
 
+enum { MM_STOCK_CONTENT_ROOT_LIMIT = 255 };
+
+/* Validate a counted native content-root candidate. An empty path leaves
+ * discovery enabled. A nonempty path must be absolute, fit the limit and
+ * contain no zero code units. unit is 1 or 2; this check does no I/O. */
+int mm_stock_content_root_valid(const void *path, size_t length, unsigned unit, int windows);
+
 /* The child is NULL when probing a managed or previously inspected
  * external installation. A directory probe reports existence. */
 typedef MMStockStatus (*MMStockProbe)(void *, MMStockLocation, const char *child);

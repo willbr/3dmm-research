@@ -18,9 +18,10 @@ StudioContent::Text NativeText(const NativeChar *value, std::size_t count)
 } // namespace
 StudioContent::Root StudioContent::ConfiguredRoot()
 {
-    NativeChar path[256] = {};
+    constexpr DWORD capacity = MM_STOCK_CONTENT_ROOT_LIMIT + 1;
+    NativeChar path[capacity] = {};
     SetLastError(ERROR_SUCCESS);
-    const DWORD length = GetEnvironmentVariable(TEXT("THREEDMM_CONTENT_ROOT"), path, 256);
+    const DWORD length = GetEnvironmentVariable(TEXT("THREEDMM_CONTENT_ROOT"), path, capacity);
     if (!length)
     {
         const DWORD error = GetLastError();
@@ -28,7 +29,7 @@ StudioContent::Root StudioContent::ConfiguredRoot()
             return {};
         return {Status::Error, {}, error};
     }
-    if (length >= 256)
+    if (length >= capacity)
         return {Status::Invalid, {}, 0};
     try
     {

@@ -528,6 +528,43 @@ static int stock_registry_products(void)
     return 0;
 }
 
+static int stock_content_roots(void)
+{
+    static const char counted[] = {'/', 'r', 0, 'x'};
+    static const unsigned short unicode_path[] = {'C', ':', '\\', 0x0100, 0x0143};
+    static const unsigned short wrong_drive[] = {0x0143, ':', '/', 'x'};
+    static const unsigned short wrong_separator[] = {0x012f, '/', 'x'};
+    static const unsigned short embedded_zero[] = {'/', 0x0100, 0};
+    char bound[MM_STOCK_CONTENT_ROOT_LIMIT + 1];
+    CHECK(mm_stock_content_root_valid(NULL, 0, 1, 0));
+    CHECK(mm_stock_content_root_valid(NULL, 0, 2, 1));
+    CHECK(!mm_stock_content_root_valid("/", 1, 3, 0));
+    CHECK(mm_stock_content_root_valid("/", 1, 1, 0));
+    CHECK(!mm_stock_content_root_valid("/", 1, 1, 1));
+    CHECK(!mm_stock_content_root_valid("//", 2, 1, 1));
+    CHECK(mm_stock_content_root_valid("\\/x", 3, 1, 1));
+    CHECK(mm_stock_content_root_valid("z:/", 3, 1, 1));
+    CHECK(!mm_stock_content_root_valid("z:x", 3, 1, 1));
+    CHECK(!mm_stock_content_root_valid("z:/", 3, 1, 0));
+    CHECK(mm_stock_content_root_valid(counted, 2, 1, 0));
+    CHECK(!mm_stock_content_root_valid(counted, sizeof(counted), 1, 0));
+    CHECK(mm_stock_content_root_valid(unicode_path, 5, 2, 1));
+    CHECK(!mm_stock_content_root_valid(wrong_drive, 4, 2, 1));
+    CHECK(!mm_stock_content_root_valid(wrong_separator, 3, 2, 1));
+    CHECK(!mm_stock_content_root_valid(wrong_separator, 3, 2, 0));
+    CHECK(mm_stock_content_root_valid(embedded_zero, 2, 2, 0));
+    CHECK(!mm_stock_content_root_valid(embedded_zero, 3, 2, 0));
+
+    memset(bound, 'x', sizeof(bound));
+    bound[0] = '/';
+    CHECK(mm_stock_content_root_valid(bound, sizeof(bound) - 1, 1, 0));
+    CHECK(!mm_stock_content_root_valid(bound, sizeof(bound), 1, 0));
+    bound[1] = '/';
+    CHECK(mm_stock_content_root_valid(bound, sizeof(bound) - 1, 1, 1));
+    CHECK(!mm_stock_content_root_valid(bound, sizeof(bound), 1, 1));
+    return 0;
+}
+
 static int stock_products_tsv(void)
 {
     static const char valid[] = "# comment\twith\rbytes\r\n\r\n001\tFirst\r\n+2\tCaf\xe9/CAFE\n001\tLast\r";
@@ -734,6 +771,7 @@ int main(void)
     CHECK(stock_external_archives() == 0);
     CHECK(stock_source_access() == 0);
     CHECK(stock_registry_products() == 0);
+    CHECK(stock_content_roots() == 0);
     CHECK(stock_products_tsv() == 0);
     CHECK(stock_product_source_ids() == 0);
     CHECK(stock_products() == 0);

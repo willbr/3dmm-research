@@ -49509,3 +49509,29 @@ Both hosts reproduced the prior storyboard VMM seek image and matched
 retail sound requests. The reader compiled in strict C89 mode for Windows
 x86, Linux x64 and arm64 macOS. Marcus was relaunched. Evidence is in
 `tmp/c89-registry-products`.
+
+### Validate configured content roots in C89 (11 December 2026)
+
+The C89 validator matched the previous C++ implementation on 8,350
+one-byte and 530,590 two-byte path checks for POSIX and Windows rules.
+The comparisons included every code unit in key prefix positions,
+embedded zero units, mixed separators and both sides of the length
+limit. The Linux Studio content test ran under headless QEMU. Both the
+core and the Studio POSIX adapter cross-compiled for arm64 macOS.
+
+The old and rebuilt Studio executables matched for an extracted tree,
+an explicit ISO over an invalid override, a relative override, an
+incomplete tree, and paths of exactly 255 and 256 native characters.
+Automatic discovery also selected the same ISO, reused the same cache
+and mounted identical archives. The cache test covered fresh extraction
+and reuse using its ISO fixture. Fresh extraction of the full retail ISO
+hit the same cache write error in both Studio builds before root validation.
+Free space dropped below 19 MB during those extraction attempts.
+
+Twelve selected x64 tests and eight x86 tests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports retained their dependency names, order and archive hashes.
+Both hosts reproduced the prior storyboard VMM seek image and matched
+32 retained retail scene-cut frame positions. Studio matched all four
+retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-configured-root`.

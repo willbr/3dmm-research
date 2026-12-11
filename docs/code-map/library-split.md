@@ -599,6 +599,10 @@ The Windows registry catalogue uses the same product row interface.
 C89 enumerates values in registry order and checks their type and
 native widths before borrowing the counted name and bounded title.
 Studio supplies the registry handle, native diagnostics and row storage.
+The same library validates Studio's counted content root before source
+discovery. It supports POSIX and Windows path prefixes with one- and
+two-byte native units. The environment, POSIX catalogue reader and ISO
+bootstrap use the same validator.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
