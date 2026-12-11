@@ -4543,6 +4543,9 @@ used by the Marcus expansion cache. The ISO adapters supply the
 historical file-clock representation and format the native diagnostics.
 The member reader also opens and closes the image in C and borrows output
 buffers.
+The Studio and Marcus targets link the shared host diagnostic formatter
+alongside the native ISO library. The ISO cache and stock pack tests link
+the C++ adapters that collect member bytes and hold cache fixture results.
 Marcus's C media coordinator appends the media cache directory and key to
 the SDL preference directory. It calls native preparation and owns the
 returned root through expansion installation. It builds the retail

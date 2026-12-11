@@ -51480,3 +51480,25 @@ round trip passed. Retail comparison matched eight Doraemon archives and
 11,082 Nickelodeon chunks. Studio and Marcus matched three seeks and 240
 playback positions on Text Acid.
 Evidence is in `tmp/c89-native-iso-status`.
+
+### ISO cache test adapter linkage
+
+The Ninja link audit checked x64 Studio and Marcus and the x86 Marcus
+configuration. The applications linked the native ISO library and shared
+diagnostic formatter. The ISO cache and pack tests linked the C++ test
+support in both configurations. Symbol inspection put `Prepare` and
+`ReadFiles` in test support and the error formatters in the shared
+diagnostics archive.
+
+Studio reported the same missing and short ISO diagnostics as the prior
+build. Marcus reported the short ISO through its media startup error.
+Both applications reused existing caches. The isolated Studio ISO
+workflow passed bundled MIDI, scene authoring, and save and reopen.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. The formatter
+and test support compiled for Linux x64 and macOS arm64, and the Linux
+runtime fixture passed. All seven Studio Options workflows, managed stock
+admission, and the embedded VMM round trip passed. Retail comparison
+matched eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and
+Marcus matched three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-iso-adapter-link`.

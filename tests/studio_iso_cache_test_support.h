@@ -1,6 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-#ifndef STUDIO_ISO_CACHE_H
-#define STUDIO_ISO_CACHE_H
+#ifndef STUDIO_ISO_CACHE_TEST_SUPPORT_H
+#define STUDIO_ISO_CACHE_TEST_SUPPORT_H
 #include <cstddef>
 #include <filesystem>
 #include <string>

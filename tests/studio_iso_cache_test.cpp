@@ -1,5 +1,5 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-#include "iso_cache.h"
+#include "studio_iso_cache_test_support.h"
 #include "mm/iso_cache_publish.h"
 #include "mm/native_content.h"
 #include "mm/native_files.h"

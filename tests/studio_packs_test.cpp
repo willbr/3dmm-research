@@ -1,6 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_packs.h"
-#include "iso_cache.h"
+#include "studio_iso_cache_test_support.h"
 #include "mm/managed_pack.h"
 #include "mm/nick_expansion.h"
 #include "mm/stock_content.h"

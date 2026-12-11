@@ -6750,8 +6750,12 @@ The C89 coordinator transfers the prepared paths into Studio's published
 ISO status after validation and asset binding. Studio's diagnostics and
 expansion options read borrowed paths from that state.
 
-Next, remove the ISO cache test adapters from the application link and
-retain the shared host diagnostic formatter.
+Studio and Marcus link the native ISO library and the shared host
+diagnostic formatter. The ISO cache and pack tests link their C++ adapters
+from test support.
+
+Next, move Studio's bundled ISO asset table and embedded resource lookup
+into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
