@@ -1,6 +1,10 @@
 /* Licensed under the MIT License. */
 #include "media_prepare.h"
 #include "media_pack.h"
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
+
 #include "media_installer.h"
 #include "mm/native_files.h"
 #include "mm/native_input.h"
@@ -12,6 +16,7 @@
 #ifndef _WIN32
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <unistd.h>
 #endif
 
 #define CHECK(test) do { if (!(test)) { fprintf(stderr, "%d: %s\n", __LINE__, #test); exit(1); } } while (0)
@@ -521,23 +526,6 @@ static void remove_native_pack(const char *directory)
     mm_native_directory_remove_utf8(directory);
 }
 
-static int scan_native_pack(void *context, const char *directory, MarcusMediaPackVisit visit, void *receiver)
-{
-    char path[2048];
-    MMWide size;
-    size_t i;
-    (void)context;
-    if (mm_native_directory_status_utf8(directory) != MM_NATIVE_INPUT_FOUND)
-        return 0;
-    for (i = 0; i < sizeof(native_pack_names) / sizeof(*native_pack_names); ++i)
-    {
-        pack_path(path, sizeof(path), directory, native_pack_names[i]);
-        if (mm_native_path_size_utf8(path, &size) && (size.low || size.high))
-            visit(receiver, native_pack_names[i]);
-    }
-    return 1;
-}
-
 static const char *native_pack_parent(void *context)
 {
     const NativePackFixture *test = context;
@@ -594,12 +582,23 @@ static void native_pack_error(void *context, const char *path, int code)
     test->error = code;
 }
 
+static void native_pack_scan_error(void *context, const char *path, MMNativeScanOperation operation,
+                                   const char *leaf, int code)
+{
+    (void)context;
+    (void)path;
+    (void)operation;
+    (void)leaf;
+    (void)code;
+    CHECK(0);
+}
+
 static void test_native_pack(void)
 {
     const MMStockExpansionDefinition pack = {"fixture", "Fixture", native_pack_leaf, "fixture", 0, native_pack_names, 2};
     char target[2048], archive[2048], missing[2048];
     NativePackFixture fixture = {NULL, NULL, 0, 0, 0, 0};
-    MarcusMediaPackFiles files = {NULL, scan_native_pack, equal_archive, native_pack_parent, populate_native_pack,
+    MarcusMediaPackFiles files = {NULL, native_pack_scan_error, equal_archive, native_pack_parent, populate_native_pack,
                                   native_pack_exists, native_pack_wait, cleanup_native_pack, native_pack_error};
     int error = -1, status;
 #ifndef _WIN32
@@ -660,6 +659,73 @@ static void test_native_pack(void)
 #ifndef _WIN32
     umask(saved_mask);
 #endif
+}
+
+typedef struct NativeScanFixture
+{
+    int visited, error;
+    MMNativeScanOperation operation;
+} NativeScanFixture;
+
+static int observe_scan_file(void *context, const char *name)
+{
+    NativeScanFixture *scan = context;
+    CHECK(!strcmp(name, "FIRST-\xe6\xbc\xa2.3CN"));
+    ++scan->visited;
+    return 1;
+}
+
+static void observe_scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int error)
+{
+    NativeScanFixture *scan = context;
+    CHECK(!leaf);
+    scan->error = error;
+    scan->operation = operation;
+}
+
+static void test_native_pack_scan(void)
+{
+    NativeScanFixture scan = {0};
+    char regular[2048], empty[2048], nested[2048];
+    int status;
+    MMNativeStage *root = mm_native_stage_open(".", "native-scan-test-", NULL, &status);
+    const char *directory;
+#ifndef _WIN32
+    char link[2048], loop[2048], beneath[2048];
+#endif
+    CHECK(root && status == MM_NATIVE_STAGE_OK);
+    directory = mm_native_stage_directory(root);
+    pack_path(regular, sizeof(regular), directory, "FIRST-\xe6\xbc\xa2.3CN");
+    pack_path(empty, sizeof(empty), directory, "empty.3cn");
+    pack_path(nested, sizeof(nested), directory, "directory.3cn");
+    CHECK(mm_native_visit_nonempty_files_utf8(regular, observe_scan_file, observe_scan_error, &scan) == 0);
+    CHECK(mm_native_visit_nonempty_files_utf8(directory, observe_scan_file, observe_scan_error, &scan) == 1);
+    CHECK(!scan.visited && !scan.error);
+    write_installer_fixture(regular, "archive", 7);
+    write_installer_fixture(empty, "", 0);
+    CHECK(mm_native_directory_create_exclusive_utf8(nested) == MM_NATIVE_DIRECTORY_CREATED);
+#ifndef _WIN32
+    pack_path(link, sizeof(link), directory, "linked.3cn");
+    CHECK(symlink(regular, link) == 0);
+#endif
+    CHECK(mm_native_visit_nonempty_files_utf8(directory, observe_scan_file, observe_scan_error, &scan) == 1);
+    CHECK(scan.visited == 1 && !scan.error);
+    CHECK(mm_native_visit_nonempty_files_utf8(regular, observe_scan_file, observe_scan_error, &scan) == 0);
+#ifdef _WIN32
+    CHECK(mm_native_visit_nonempty_files_utf8("\xff", observe_scan_file, observe_scan_error, &scan) == -1);
+#else
+    CHECK(unlink(link) == 0 && symlink(directory, link) == 0);
+    CHECK(mm_native_visit_nonempty_files_utf8(link, observe_scan_file, observe_scan_error, &scan) == 0);
+    pack_path(loop, sizeof(loop), directory, "loop");
+    pack_path(beneath, sizeof(beneath), loop, "child");
+    CHECK(symlink("loop", loop) == 0);
+    CHECK(mm_native_visit_nonempty_files_utf8(beneath, observe_scan_file, observe_scan_error, &scan) == -1);
+    CHECK(unlink(loop) == 0 && unlink(link) == 0);
+#endif
+    CHECK(scan.visited == 1 && scan.error > 0 && scan.operation == MM_NATIVE_SCAN_STATUS);
+    CHECK(mm_native_path_delete_utf8(regular) && mm_native_path_delete_utf8(empty));
+    CHECK(mm_native_directory_remove_utf8(nested) && mm_native_directory_remove_utf8(directory));
+    mm_native_stage_disown(root);
 }
 
 static void test_media_marker_file(void)
@@ -847,6 +913,7 @@ int main(void)
     test_media_output();
     test_media_pack();
     test_native_pack();
+    test_native_pack_scan();
     test_media_installer();
     test_installer_files();
     test_media_marker_file();

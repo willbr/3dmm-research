@@ -1,6 +1,7 @@
 #ifndef MARCUS_MEDIA_PACK_H
 #define MARCUS_MEDIA_PACK_H
 
+#include "mm/native_path.h"
 #include "mm/stock_content.h"
 
 #ifdef __cplusplus
@@ -44,7 +45,7 @@ MarcusMediaPackResult marcus_prepare_media_pack(const MMStockExpansionDefinition
 typedef struct MarcusMediaPackFiles
 {
     void *context;
-    int (*scan)(void *, const char *, MarcusMediaPackVisit, void *);
+    void (*scan_error)(void *, const char *directory, MMNativeScanOperation, const char *leaf, int native_error);
     int (*names_equal)(const char *, const char *);
     /* Borrow the canonical cache directory until preparation returns. */
     const char *(*stage_parent)(void *);

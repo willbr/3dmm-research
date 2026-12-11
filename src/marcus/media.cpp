@@ -94,16 +94,18 @@ template<class Prepare> struct PackHost
     std::string stageParent{};
     std::exception_ptr failure{};
 
-    static int Scan(void *context, const char *path, MarcusMediaPackVisit visit, void *receiver)
+    static void ScanError(void *context, const char *directory, MMNativeScanOperation operation, const char *leaf,
+                          int code)
     {
-        return Attempt<PackHost>(context, -1, [&](const PackHost &) {
-            const auto directory = fs::u8path(path);
-            if (!fs::is_directory(fs::symlink_status(directory)))
-                return 0;
-            for (const auto &entry : fs::directory_iterator(directory))
-                if (fs::is_regular_file(entry.symlink_status()) && entry.file_size())
-                    visit(receiver, entry.path().filename().u8string().c_str());
-            return 1;
+        static const char *const operations[] = {
+            "symlink_status", "directory_iterator::directory_iterator", "directory_iterator::operator++",
+            "symlink_status", "encode filename"
+        };
+        Attempt<PackHost>(context, 0, [&](PackHost &) -> int {
+            auto path = fs::u8path(directory);
+            if (leaf)
+                path /= fs::u8path(leaf);
+            throw fs::filesystem_error(operations[operation], path, PackError(code));
         });
     }
 
@@ -161,7 +163,7 @@ template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack,
     using Native = PackHost<Prepare>;
     Native host{root, prepare};
     const auto target = (root / pack.source_title).u8string();
-    const MarcusMediaPackFiles services{&host, Native::Scan, [](const char *a, const char *b) {
+    const MarcusMediaPackFiles services{&host, Native::ScanError, [](const char *a, const char *b) {
                                            return int(SDL_strcasecmp(a, b) == 0);
                                        }, Native::StageParent, Native::Populate, Native::TargetExists, SDL_Delay,
                                        Native::Cleanup, Native::DirectoryError};

@@ -111,6 +111,12 @@ service preserves each platform's destination replacement rules and
 reports the native error code. Marcus's stage cleanup callback removes
 the private directory before the C owner releases its paths.
 
+The checked nonempty-file reader examines the directory leaf before
+enumerating and skips linked entries. Windows gets nonzero file size
+from the directory enumeration data. POSIX checks type and size with
+`fstatat` on the open directory. Scan failures carry the native error,
+the failing operation and an entry name when available.
+
 ## POSIX backend
 
 `native_files_posix.c` supplies macOS/Linux file descriptors, native byte

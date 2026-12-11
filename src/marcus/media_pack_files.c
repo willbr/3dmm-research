@@ -12,11 +12,36 @@ typedef struct PackStage
     int publish_error;
 } PackStage;
 
+typedef struct PackScan
+{
+    const MarcusMediaPackFiles *host;
+    const char *directory;
+    MarcusMediaPackVisit visit;
+    void *receiver;
+} PackScan;
+
+static int visit_file(void *context, const char *name)
+{
+    const PackScan *scan = context;
+    scan->visit(scan->receiver, name);
+    return 1;
+}
+
+static void scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int error)
+{
+    const PackScan *scan = context;
+    scan->host->scan_error(scan->host->context, scan->directory, operation, leaf, error);
+}
+
 static int scan(void *context, MarcusMediaPackDirectory directory, MarcusMediaPackVisit visit, void *receiver)
 {
     const PackStage *stage = context;
-    const char *path = directory == MARCUS_MEDIA_PACK_TARGET ? stage->target : mm_native_stage_path(stage->stage);
-    return stage->host->scan(stage->host->context, path, visit, receiver);
+    PackScan source = {NULL, NULL, NULL, NULL};
+    source.host = stage->host;
+    source.directory = directory == MARCUS_MEDIA_PACK_TARGET ? stage->target : mm_native_stage_path(stage->stage);
+    source.visit = visit;
+    source.receiver = receiver;
+    return mm_native_visit_nonempty_files_utf8(source.directory, visit_file, scan_error, &source);
 }
 
 static MarcusMediaPackResult reserve(void *context)

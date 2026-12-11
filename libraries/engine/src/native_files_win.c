@@ -767,23 +767,50 @@ int mm_native_directory_next(void *handle, MMNativePathChar *name, MMNativePathI
 }
 void mm_native_directory_close(void *handle) { if (handle) FindClose(handle); }
 
-int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void *, const char *name), void *context)
+static int scan_failure(MMNativeScanFailure failure, void *context, MMNativeScanOperation operation, DWORD code)
 {
-    WCHAR *wide = wide_path(directory, NULL), *pattern;
+    if (failure)
+        failure(context, operation, NULL, (int)code);
+    return -1;
+}
+
+static int visit_regular_files(const char *directory, int nonempty, int (*visit)(void *, const char *),
+                               MMNativeScanFailure failure, void *context)
+{
+    int status;
+    WCHAR *wide = wide_path(directory, &status), *pattern;
     WIN32_FIND_DATAW data;
     HANDLE found;
     char name[1024];
     size_t length;
     DWORD error, attributes;
-    int result = 0;
+    int result = -1;
     if (!wide)
-        return 0;
+        return scan_failure(failure, context, MM_NATIVE_SCAN_STATUS, wide_path_error(status));
+    if (nonempty)
+    {
+        attributes = GetFileAttributesW(wide);
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+        {
+            error = GetLastError();
+            free(wide);
+            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIRECTORY)
+                return 0;
+            return scan_failure(failure, context, MM_NATIVE_SCAN_STATUS, error);
+        }
+        if (!(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+        {
+            free(wide);
+            return 0;
+        }
+    }
     length = wcslen(wide);
     pattern = length < 32768 ? malloc((length + 3) * sizeof(*pattern)) : NULL;
     if (!pattern)
     {
         free(wide);
-        return 0;
+        return scan_failure(failure, context, MM_NATIVE_SCAN_OPEN,
+                            length < 32768 ? ERROR_NOT_ENOUGH_MEMORY : ERROR_FILENAME_EXCED_RANGE);
     }
     memcpy(pattern, wide, length * sizeof(*pattern));
     if (wide[length - 1] != L'\\' && wide[length - 1] != L'/')
@@ -796,20 +823,32 @@ int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void 
     if (found == INVALID_HANDLE_VALUE)
     {
         attributes = GetFileAttributesW(wide);
-        result = (error == ERROR_FILE_NOT_FOUND || error == ERROR_NO_MORE_FILES) &&
-                 attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+        if ((error == ERROR_FILE_NOT_FOUND || error == ERROR_NO_MORE_FILES) &&
+            attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+            (!nonempty || !(attributes & FILE_ATTRIBUTE_REPARSE_POINT)))
+            result = 1;
+        else
+            result = scan_failure(failure, context, MM_NATIVE_SCAN_OPEN, error);
     }
     else
     {
         for (;;)
         {
             if (!(data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) &&
-                (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.cFileName, -1, name, sizeof(name), NULL, NULL) ||
-                 !visit(context, name)))
-                break;
+                (!nonempty || data.nFileSizeHigh || data.nFileSizeLow))
+            {
+                if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.cFileName, -1, name, sizeof(name), NULL, NULL))
+                {
+                    result = scan_failure(failure, context, MM_NATIVE_SCAN_NAME, GetLastError());
+                    break;
+                }
+                if (!visit(context, name))
+                    break;
+            }
             if (!FindNextFileW(found, &data))
             {
-                result = GetLastError() == ERROR_NO_MORE_FILES;
+                error = GetLastError();
+                result = error == ERROR_NO_MORE_FILES ? 1 : scan_failure(failure, context, MM_NATIVE_SCAN_NEXT, error);
                 break;
             }
         }
@@ -817,4 +856,15 @@ int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void 
     }
     free(wide);
     return result;
+}
+
+int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void *, const char *), void *context)
+{
+    return visit_regular_files(directory, 0, visit, NULL, context) == 1;
+}
+
+int mm_native_visit_nonempty_files_utf8(const char *directory, int (*visit)(void *, const char *),
+                                        MMNativeScanFailure failure, void *context)
+{
+    return visit_regular_files(directory, 1, visit, failure, context);
 }

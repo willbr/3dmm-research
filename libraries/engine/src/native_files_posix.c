@@ -698,32 +698,101 @@ void mm_native_directory_close(void *handle)
     if (directory) { closedir(directory->stream); free(directory->path); free(directory); }
 }
 
-int mm_native_visit_regular_files_utf8(const char *path, int (*visit)(void *, const char *name), void *context)
+static DIR *open_scan_directory(const char *path, int nofollow)
 {
-    DIR *directory = opendir(path);
+#ifdef O_NOFOLLOW
+    if (nofollow)
+    {
+        DIR *directory;
+        int fd, flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW;
+#ifdef O_CLOEXEC
+        flags |= O_CLOEXEC;
+#endif
+        do { fd = open(path, flags); } while (fd < 0 && errno == EINTR);
+        if (fd < 0)
+            return NULL;
+        directory = fdopendir(fd);
+        if (!directory)
+        {
+            const int error = errno;
+            close(fd);
+            errno = error;
+        }
+        return directory;
+    }
+#else
+    (void)nofollow;
+#endif
+    return opendir(path);
+}
+
+static int visit_regular_files(const char *path, int nonempty, int (*visit)(void *, const char *),
+                               MMNativeScanFailure failure, void *context)
+{
+    DIR *directory;
     struct dirent *item;
     struct stat status;
-    int result = 0;
+    int code, result = -1;
+    MMNativeScanOperation operation = MM_NATIVE_SCAN_NEXT;
+    const char *leaf = NULL;
+    if (nonempty)
+    {
+        if (lstat(path, &status))
+        {
+            code = errno;
+            if (code == ENOENT || code == ENOTDIR)
+                return 0;
+            if (failure)
+                failure(context, MM_NATIVE_SCAN_STATUS, NULL, code);
+            return -1;
+        }
+        if (!S_ISDIR(status.st_mode))
+            return 0;
+    }
+    directory = open_scan_directory(path, nonempty);
     if (!directory)
-        return 0;
+    {
+        if (failure)
+            failure(context, MM_NATIVE_SCAN_OPEN, NULL, errno);
+        return -1;
+    }
+    code = 0;
     for (;;)
     {
         errno = 0;
         item = readdir(directory);
         if (!item)
         {
-            result = !errno;
+            code = errno;
+            if (!code)
+                result = 1;
             break;
         }
         if (fstatat(dirfd(directory), item->d_name, &status, AT_SYMLINK_NOFOLLOW))
         {
             if (errno == ENOENT)
                 continue;
+            code = errno;
+            operation = MM_NATIVE_SCAN_ENTRY;
+            leaf = item->d_name;
             break;
         }
-        if (S_ISREG(status.st_mode) && !visit(context, item->d_name))
+        if (S_ISREG(status.st_mode) && (!nonempty || status.st_size > 0) && !visit(context, item->d_name))
             break;
     }
+    if (failure && code)
+        failure(context, operation, leaf, code);
     closedir(directory);
     return result;
+}
+
+int mm_native_visit_regular_files_utf8(const char *path, int (*visit)(void *, const char *), void *context)
+{
+    return visit_regular_files(path, 0, visit, NULL, context) == 1;
+}
+
+int mm_native_visit_nonempty_files_utf8(const char *path, int (*visit)(void *, const char *),
+                                        MMNativeScanFailure failure, void *context)
+{
+    return visit_regular_files(path, 1, visit, failure, context);
 }

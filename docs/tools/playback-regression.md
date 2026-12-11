@@ -49906,3 +49906,32 @@ Both hosts reproduced the storyboard VMM seek pixels and matched
 32 retained retail scene-cut frame positions. Studio also matched the
 four retail sound requests. Marcus was relaunched after an x64 relink
 without debug symbols. Evidence is in `tmp/c89-marcus-native-pack`.
+
+### Scan Marcus expansion archives through the native C89 reader (11 December 2026)
+
+Cold Windows imports from `88e29a8e` and the rebuilt application
+published the same 16 archives from the original Frankie's Expansion
+ZIP. Both accepted a complete pack with mixed-case names. Both
+rejected a zero-length required archive, a directory at a required
+archive path, a file symbolic link, and a directory symbolic link at
+the pack path.
+
+Headless tests exercised the real directory reader during staging,
+cache reuse and concurrent-winner admission. The focused scan fixture
+checked absent paths, empty directories, a non-ASCII archive name,
+ignored directory entries and native status errors. Linux also checked
+file and directory symbolic links. The existing policy test still
+rejects duplicate archive names after case folding.
+
+All 20 selected x64 and 15 x86 Windows CTests passed, and the headless
+test passed on Linux x64 under QEMU. The POSIX native reader passed
+strict C89 compilation on Linux x64 and arm64 macOS. Both hosts
+reproduced the storyboard VMM seek pixels and matched 32 retained
+retail frame positions. Studio also matched four retail sound
+requests. Studio and the x64 V3DMM test were relinked with LLVM LLD
+after the MSVC linker ran out of disk space. Marcus was relaunched
+after a rebuild without debug symbols.
+
+Evidence is in `tmp/c89-marcus-pack-scan`. Older generated raw captures
+were archived to `D:/CodexBuildEvidence/c89-marcus-recordings-2026-12-11.zip`.
+Their JSON traces remain with the original runs.

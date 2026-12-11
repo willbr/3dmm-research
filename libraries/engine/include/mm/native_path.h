@@ -16,6 +16,18 @@ char *mm_native_normalized_path_utf8(const char *path);
  * both words on success. This needs only metadata access and leaves the
  * output untouched on failure. */
 int mm_native_path_size_utf8(const char *path, MMWide *size);
+typedef enum MMNativeScanOperation
+{
+    MM_NATIVE_SCAN_STATUS, MM_NATIVE_SCAN_OPEN, MM_NATIVE_SCAN_NEXT, MM_NATIVE_SCAN_ENTRY, MM_NATIVE_SCAN_NAME
+} MMNativeScanOperation;
+typedef void (*MMNativeScanFailure)(void *, MMNativeScanOperation, const char *leaf, int native_error);
+/* Admit a real directory and visit its nonempty regular entries. Check
+ * directory and entry types without following links at either leaf.
+ * Return one on completion, zero for an absent or non-directory leaf,
+ * and minus one on a scan error or a stopped visitor. The optional
+ * failure callback borrows an entry name when available. */
+int mm_native_visit_nonempty_files_utf8(const char *directory, int (*visit)(void *, const char *name),
+                                        MMNativeScanFailure failure, void *context);
 /* Create a new directory and return an MM_NATIVE_DIRECTORY_* result.
  * POSIX applies the umask to 0700 for a private directory and 0777 for an
  * ordinary directory. Windows uses its default ACL. Report the OS error

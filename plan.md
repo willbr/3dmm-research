@@ -6363,9 +6363,15 @@ raw error code, validates a concurrent winner before reusing it, and
 releases the private stage after the import attempt. The host still
 supplies archive enumeration, diagnostics, import and recursive cleanup.
 
-Next, move expansion archive enumeration onto the shared native reader.
-Preserve real-directory and nonempty regular-file admission, the
-case-insensitive duplicate check, and scan errors.
+Marcus now scans expansion archives through the shared C89 native
+directory reader. It admits real directories and passes only nonempty
+regular entries to the case-insensitive duplicate check. A missing path
+or another leaf type is a cache miss. A failed scan carries the native
+error and operation back to the host for its diagnostic.
+
+Next, move guarded cleanup of private pack stages into the native
+directory service. Preserve the canonical-parent check and avoid
+following links during recursive removal.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
