@@ -49759,3 +49759,25 @@ Both hosts matched the prior storyboard VMM seek pixels and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 Marcus was relaunched after an x64 relink without debug symbols. Evidence
 is in `tmp/c89-marcus-media-pack`.
+
+### Extract Marcus community installer ZIPs in C89 (11 December 2026)
+
+Native probes from `d32daea6` and the rebuilt importer matched diagnostics
+and exit status in 14 cases. They covered the exact archive limit, oversize
+archive and member, empty and malformed ZIPs, a missing or nested name,
+empty, directory and encrypted members, an unsupported compression method,
+a bad CRC, case-insensitive lookup and case-equivalent duplicate selection.
+All failed imports removed their private stages. Cold imports of the original
+Nickelodeon and Frankie ZIPs matched all 10 and 16 archive hashes respectively.
+
+The headless test checked payload bytes and stream failure ordering on
+Windows x64 and x86 and Linux x64 under QEMU. The installer, ZIP reader and
+tests compiled in strict C89 mode for Windows x86, Linux x64 and arm64 macOS.
+Sixteen selected x64 CTests and thirteen x86 CTests passed.
+
+All seven Studio stock expansion workflow checks and nine V3DMM workflow
+checks passed. Five VMM exports matched dependency names, order and archive
+hashes. Both hosts matched the prior storyboard VMM seek pixels and 32
+retained retail scene-cut positions. Studio matched all four retail sound
+requests. Marcus was relaunched after an x64 relink without debug symbols.
+Evidence is in `tmp/c89-marcus-installer`.

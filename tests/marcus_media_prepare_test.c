@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "media_prepare.h"
 #include "media_pack.h"
+#include "media_installer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -246,6 +247,119 @@ static void test_media_pack(void)
     CHECK(test.trace[test.steps - 1] == 'C');
 }
 
+/* A stored Setup.ExE member containing the seven bytes "fixture". */
+static const unsigned char installer_zip[] = {
+    0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xee, 0x40,
+    0xe5, 0x05, 0x07, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x53, 0x65,
+    0x74, 0x75, 0x70, 0x2e, 0x45, 0x78, 0x45, 0x66, 0x69, 0x78, 0x74, 0x75, 0x72, 0x65, 0x50, 0x4b,
+    0x01, 0x02, 0x14, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x21, 0x00, 0xee, 0x40,
+    0xe5, 0x05, 0x07, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x01, 0x00, 0x00, 0x00, 0x00, 0x53, 0x65, 0x74, 0x75,
+    0x70, 0x2e, 0x45, 0x78, 0x45, 0x50, 0x4b, 0x05, 0x06, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01,
+    0x00, 0x37, 0x00, 0x00, 0x00, 0x2e, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+typedef struct InstallerFixture
+{
+    MMZipSize length;
+    unsigned char zip[sizeof(installer_zip)], output[7];
+    size_t written;
+    char trace[16];
+    char failure, native_failure;
+} InstallerFixture;
+
+static int installer_step(InstallerFixture *test, char step)
+{
+    size_t end = strlen(test->trace);
+    CHECK(end + 1 < sizeof(test->trace));
+    test->trace[end] = step;
+    test->trace[end + 1] = '\0';
+    return test->native_failure == step ? -1 : test->failure != step;
+}
+
+static int installer_size(void *context, MMZipSize *length)
+{
+    InstallerFixture *test = context;
+    *length = test->length;
+    return installer_step(test, 'S');
+}
+
+static int installer_read(void *context, void *bytes, size_t count)
+{
+    InstallerFixture *test = context;
+    CHECK(count == sizeof(test->zip));
+    memcpy(bytes, test->zip, count);
+    return installer_step(test, 'R');
+}
+
+static int installer_open(void *context)
+{
+    return installer_step(context, 'O');
+}
+
+static int installer_append(void *context, const void *bytes, size_t count)
+{
+    InstallerFixture *test = context;
+    CHECK(count <= sizeof(test->output) - test->written);
+    memcpy(test->output + test->written, bytes, count);
+    test->written += count;
+    return installer_step(test, 'A');
+}
+
+static int installer_close(void *context)
+{
+    return installer_step(context, 'C');
+}
+
+static void expect_installer(InstallerFixture *test, const char *name, MarcusInstallerResult result, const char *trace)
+{
+    MarcusInstallerServices host = {NULL, installer_size, installer_read, installer_open, installer_append,
+                                     installer_close};
+    host.context = test;
+    test->trace[0] = '\0';
+    test->written = 0;
+    CHECK(marcus_extract_installer(name, &host) == result);
+    CHECK(!strcmp(test->trace, trace));
+}
+
+static void test_media_installer(void)
+{
+    InstallerFixture test = {0};
+    const char *name = "setup.exe";
+    test.length.low = sizeof(installer_zip);
+    memcpy(test.zip, installer_zip, sizeof(test.zip));
+    expect_installer(&test, name, MARCUS_INSTALLER_OK, "SROAC");
+    CHECK(test.written == 7 && !memcmp(test.output, "fixture", test.written));
+    expect_installer(&test, "nested/setup.exe", MARCUS_INSTALLER_MEMBER, "SR");
+
+    test.length.low = 0;
+    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "S");
+    test.length.low = MARCUS_INSTALLER_LIMIT + 1;
+    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "S");
+    test.length.low = sizeof(installer_zip);
+    test.length.high = 1;
+    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "S");
+    test.length.high = 0;
+    test.failure = 'R';
+    expect_installer(&test, name, MARCUS_INSTALLER_READ, "SR");
+    test.failure = 'O';
+    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "SRO");
+    test.failure = 'A';
+    test.native_failure = 'C';
+    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "SROAC");
+    test.failure = 'C';
+    test.native_failure = 'A';
+    expect_installer(&test, name, MARCUS_INSTALLER_HOST_ERROR, "SROAC");
+    test.native_failure = 0;
+    expect_installer(&test, name, MARCUS_INSTALLER_FINISH, "SROAC");
+
+    test.failure = 0;
+    test.zip[39] ^= 1; /* Damage the payload without updating its CRC. */
+    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "SROAC");
+    test.zip[46] = 0; /* Break the central directory signature. */
+    expect_installer(&test, name, MARCUS_INSTALLER_ZIP, "SR");
+}
+
 int main(void)
 {
     static const char loose[] = "beside base.iso;workspace base.iso;";
@@ -305,5 +419,6 @@ int main(void)
            "explicit base.iso;beside dora.iso;workspace dora.iso;beside nick.zip;workspace nick.zip;"
            "beside frankie.zip;workspace frankie.zip;prepare base;publish media;");
     test_media_pack();
+    test_media_installer();
     return 0;
 }

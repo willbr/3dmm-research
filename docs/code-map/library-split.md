@@ -3607,6 +3607,11 @@ names with SDL's case comparison. It reserves a private stage on a miss,
 verifies the imported pack before publication, and checks for a complete
 concurrent winner after a failed rename. It owns retry limits, delays and
 stage cleanup. The host supplies directory scans and native file operations.
+`media_installer.c` checks the size of the community ZIP, reads an immutable
+snapshot and selects the installer through the shared ZIP reader. Its member
+admission keeps the original name comparison, encryption checks and size
+limit. The bounded extraction checks the payload length and CRC while the
+host supplies native file streams and starts 7-Zip.
 
 Marcus's C89 stock mount step detects retail media, reads the Studio
 preferences snapshot and applies the shared stock precedence rules.

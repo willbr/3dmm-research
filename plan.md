@@ -6324,9 +6324,15 @@ requires exactly one match per archive, and owns private staging and
 publication retries. A complete pack from another publisher is reused.
 Marcus supplies native enumeration, extraction, rename and cleanup.
 
-Next, move Marcus's community installer ZIP admission and extraction policy
-into C89. Reuse the native ZIP reader, preserve archive and member limits,
-and keep installer process execution and native paths in the host binding.
+C89 now admits and extracts Marcus community installer ZIPs through the
+shared ZIP reader. It preserves the 64 MiB archive and member limits, the
+case-insensitive full-name lookup, and the diagnostics for an inadmissible
+member or a failed extraction. Marcus supplies the native file streams.
+
+Next, move community installer command construction and executable selection
+into C89. Preserve the 7-Zip executable search order, the exact stock archive
+arguments and the distinction between launch and exit failures. Marcus
+supplies native path encoding and process execution.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

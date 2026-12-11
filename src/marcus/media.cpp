@@ -1,9 +1,9 @@
+#include "media_installer.h"
 #include "media_pack.h"
 #include "media_prepare.h"
 #include "iso_cache.h"
 #include "studio_packs.h"
 #include <SDL3/SDL.h>
-#include <miniz.h>
 #include <array>
 #include <exception>
 #include <fstream>
@@ -28,36 +28,88 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
 {
     auto &host = *static_cast<Host *>(context);
     try { return operation(host); }
-    catch (...) { host.failure = std::current_exception(); return error; }
+    catch (...)
+    {
+        if (!host.failure)
+            host.failure = std::current_exception();
+        return error;
+    }
 }
+
+struct InstallerFiles
+{
+    const fs::path &archive, &installer;
+    std::ofstream output{};
+    std::exception_ptr failure{};
+
+    static int ArchiveSize(void *context, MMZipSize *out)
+    {
+        return Attempt<InstallerFiles>(context, -1, [&](const InstallerFiles &host) {
+            const auto size = fs::file_size(host.archive);
+            *out = {static_cast<MMU32>(size), static_cast<MMU32>(size >> 32)};
+            return 1;
+        });
+    }
+
+    static int ReadArchive(void *context, void *bytes, std::size_t size)
+    {
+        return Attempt<InstallerFiles>(context, -1, [&](const InstallerFiles &host) {
+            std::ifstream input(host.archive, std::ios::binary);
+            return bool(input.read(static_cast<char *>(bytes), size));
+        });
+    }
+
+    static int OpenOutput(void *context)
+    {
+        return Attempt<InstallerFiles>(context, -1, [](InstallerFiles &host) {
+            host.output.open(host.installer, std::ios::binary);
+            return bool(host.output);
+        });
+    }
+
+    static int AppendOutput(void *context, const void *bytes, std::size_t size)
+    {
+        return Attempt<InstallerFiles>(context, -1, [&](InstallerFiles &host) {
+            return bool(host.output.write(static_cast<const char *>(bytes), size));
+        });
+    }
+
+    static int CloseOutput(void *context)
+    {
+        return Attempt<InstallerFiles>(context, -1, [](InstallerFiles &host) {
+            host.output.close();
+            return bool(host.output);
+        });
+    }
+};
 
 void ExtractInstaller(const fs::path &archive, const char *memberName, const fs::path &installer)
 {
-    constexpr std::size_t limit = 64u * 1024 * 1024;
-    const auto length = fs::file_size(archive);
-    Require(length && length <= limit, "The expansion ZIP is too large or empty");
-    std::vector<char> raw(static_cast<std::size_t>(length));
-    std::ifstream file(archive, std::ios::binary);
-    Require(bool(file.read(raw.data(), raw.size())), "Cannot read the expansion ZIP");
-    mz_zip_archive zip{};
-    Require(mz_zip_reader_init_mem(&zip, raw.data(), raw.size(), 0) != 0,
-            "Cannot open the expansion ZIP");
-    const auto closeZip = [](mz_zip_archive *value) { mz_zip_reader_end(value); };
-    const std::unique_ptr<mz_zip_archive, decltype(closeZip)> guard(&zip, closeZip);
-    const auto index = mz_zip_reader_locate_file(&zip, memberName, nullptr, 0);
-    mz_zip_archive_file_stat member{};
-    Require(index >= 0 && mz_zip_reader_file_stat(&zip, index, &member) && !member.m_is_directory &&
-                !member.m_is_encrypted && member.m_uncomp_size && member.m_uncomp_size <= limit,
-            "The expansion ZIP is missing a valid installer payload");
-    std::ofstream output(installer, std::ios::binary);
-    const auto write = [](void *context, mz_uint64, const void *data, std::size_t count) -> std::size_t {
-        auto &stream = *static_cast<std::ofstream *>(context);
-        return stream.write(static_cast<const char *>(data), count) ? count : 0;
-    };
-    Require(mz_zip_reader_extract_to_callback(&zip, index, write, &output, 0) != 0,
-            "Cannot read the installer payload from the expansion ZIP");
-    output.close();
-    Require(bool(output), "Cannot write the private installer payload");
+    InstallerFiles host{archive, installer};
+    const MarcusInstallerServices services{&host, InstallerFiles::ArchiveSize, InstallerFiles::ReadArchive,
+                                           InstallerFiles::OpenOutput, InstallerFiles::AppendOutput,
+                                           InstallerFiles::CloseOutput};
+    switch (marcus_extract_installer(memberName, &services))
+    {
+    case MARCUS_INSTALLER_OK:
+        return;
+    case MARCUS_INSTALLER_HOST_ERROR:
+        std::rethrow_exception(host.failure);
+    case MARCUS_INSTALLER_SIZE:
+        throw std::runtime_error("The expansion ZIP is too large or empty");
+    case MARCUS_INSTALLER_MEMORY:
+        throw std::bad_alloc();
+    case MARCUS_INSTALLER_READ:
+        throw std::runtime_error("Cannot read the expansion ZIP");
+    case MARCUS_INSTALLER_ZIP:
+        throw std::runtime_error("Cannot open the expansion ZIP");
+    case MARCUS_INSTALLER_MEMBER:
+        throw std::runtime_error("The expansion ZIP is missing a valid installer payload");
+    case MARCUS_INSTALLER_EXTRACT:
+        throw std::runtime_error("Cannot read the installer payload from the expansion ZIP");
+    case MARCUS_INSTALLER_FINISH:
+        throw std::runtime_error("Cannot write the private installer payload");
+    }
 }
 
 void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &archive, const char *memberName,

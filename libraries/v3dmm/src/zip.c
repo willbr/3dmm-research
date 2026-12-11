@@ -42,6 +42,20 @@ MMZipResult mm_zip_open(const MMZipInput *input, MMZip **output)
     return MM_ZIP_OK;
 }
 
+MMZipResult mm_zip_open_memory(const void *bytes, size_t length, MMZip **output)
+{
+    MMZip *zip = (MMZip *)calloc(1, sizeof(*zip));
+    if (!zip)
+        return MM_ZIP_MEMORY;
+    if (!mz_zip_reader_init_mem(&zip->archive, bytes, length, 0))
+    {
+        free(zip);
+        return MM_ZIP_INVALID;
+    }
+    *output = zip;
+    return MM_ZIP_OK;
+}
+
 static int read_native_range(void *context, MMZipSize offset, void *bytes, size_t count)
 {
     MMWide position;
@@ -92,6 +106,15 @@ size_t mm_zip_name(MMZip *zip, MMU32 slot, char *buffer, size_t capacity)
     if (capacity > (size_t)MZ_UINT32_MAX)
         return 0;
     return mz_zip_reader_get_filename(&zip->archive, slot, buffer, (mz_uint)capacity);
+}
+
+int mm_zip_locate(MMZip *zip, const char *name, MMU32 *slot)
+{
+    const int index = mz_zip_reader_locate_file(&zip->archive, name, NULL, 0);
+    if (index < 0)
+        return 0;
+    *slot = (MMU32)index;
+    return 1;
 }
 
 typedef struct ZipSink
