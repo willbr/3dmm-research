@@ -4430,6 +4430,10 @@ Studio requests it and measures registered members for both hosts. Marcus's
 installed defaults and private VMM mounts use the UTF-8 path directly. The
 native callback distinguishes an unrepresentable path from an unreadable
 file, while the VFS keeps the prior mounts if measurement fails.
+`mm_vxp_installed_source_filename` binds the catalogue directory while a
+portable package selection is active. `mm_vxp_movie_archive_filename` pairs
+the shared archive resolver with the native filename adapter used by Studio
+tag lookups. A mount probe or unresolved archive keeps the previous filename.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

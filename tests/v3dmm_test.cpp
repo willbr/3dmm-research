@@ -573,6 +573,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(!saveState.autosaveDirty);
     applyStore.ApplyMoviePackages(&saveState, nullptr, 0, access);
     Check(saveState.autosaveDirty && !mm_vfs_mounted(vfs.get(), "v3dmm"));
+    Check(!applyStore.BindPortableSource(state.get(), &destinationName) && destinationName.state->type == MM_SAVE_BUNDLE);
 
     static int stockReads;
     stockReads = 0;
@@ -590,6 +591,10 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
 
     applyStore.ActivateDefaultPackages(state.get(), access, nullptr, readStock);
     Check(stockReads == 1 && mm_movie_package_active_count(state.get()) == 1 && mm_vfs_mounted(vfs.get(), "v3dmm"));
+    char rootPath[MM_STRING_UTF8_MAX + 1];
+    Check(applyStore.BindPortableSource(state.get(), &destinationName) && destinationName.state->type == MM_FILENAME_DIRECTORY &&
+          mm_native_filename_utf8(&destinationName, rootPath, sizeof(rootPath)) &&
+          fs::equivalent(fs::u8path(rootPath), applyStore.Root()));
     Reject([&] { applyStore.OpenMovie(&workingName, false, nullptr, state.get(), access, loose.container,
         []() -> MMVmmStockLibraries { throw std::runtime_error("Stock read failed"); }); }, "Stock read failed");
     Check(!loose.container.document && mm_movie_package_active_count(state.get()) == 1 &&
@@ -709,6 +714,40 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     Check(mm_vxp_files_append(installation.files.get(), &oversized));
     Reject(mount, "Applied portable content exceeds its disk budget");
     Check(filesystem.Resolve("v3dmm", "fixture.3cn") == published);
+
+    MM::Content::Vfs archives;
+    const auto tooLong = std::string(256, 'x') + ".3cn";
+    const MMVfsMount portable[] = {{"a.3cn", "first.3cn"}, {"b.3cn", "second.3cn"}, {"c.3cn", tooLong.c_str()},
+                                   {"a.3th", "thumb.3th"}};
+    const MMVfsMount stock[] = {{"stock.3cn", "stock.3cn"}};
+    Check(mm_vfs_mount(archives.Handle(), "v3dmm", portable, std::size(portable), 1) == MM_VFS_OK);
+    Check(mm_vfs_mount(archives.Handle(), "oldfixture", stock, std::size(stock), 1) == MM_VFS_OK);
+    MMNativeFilename storage{};
+    const auto output = mm_native_filename_view(&storage);
+    const auto leafIs = [&](const char *expected) {
+        char path[MM_STRING_UTF8_MAX + 1];
+        return mm_native_filename_utf8(&output, path, sizeof(path)) && fs::u8path(path).filename() == expected;
+    };
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 6, ".3cn", 1, nullptr, nullptr, &output) == 1 &&
+          leafIs("second.3cn"));
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 6, nullptr, -1, nullptr, nullptr, &output) == 1 &&
+          leafIs("second.3cn"));
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 6, ".3cn", 2, nullptr, nullptr, &output) == 0 &&
+          leafIs("second.3cn"));
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 6, ".3th", 0, nullptr, nullptr, &output) == 1 &&
+          leafIs("thumb.3th"));
+
+    const auto productAt = [](void *, std::size_t index, MMMovieContentProduct *row) {
+        static const MMMovieContentProduct products[] = {{"11", "newfixture", 2}, {"11", "oldfixture", 2}};
+        if (index >= std::size(products)) return 0;
+        *row = products[index];
+        return 1;
+    };
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 11, ".3cn", 0, productAt, nullptr, &output) == 0 &&
+          leafIs("thumb.3th"));
+    Check(mm_vfs_mount(archives.Handle(), "newfixture", stock, std::size(stock), 1) == MM_VFS_OK);
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 11, ".3cn", 0, productAt, nullptr, &output) == 1 &&
+          leafIs("stock.3cn"));
 }
 
 void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)

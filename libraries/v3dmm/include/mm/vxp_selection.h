@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_VXP_SELECTION_H
 #define MM_VXP_SELECTION_H
+#include "mm/movie_content_resolver.h"
 #include "mm/movie_package.h"
 #include "mm/vmm_work.h"
 #include "mm/vxp_installed.h"
@@ -95,6 +96,16 @@ struct MMFilenameValue;
 int mm_vxp_installed_open_movie(const struct MMFilenameValue *original, int required,
     const struct MMFilenameValue *working, const MMVxpMovieOpenServices *, MMMoviePackageState *, int *bundled,
     MMMovieContainer *out, MMVxpMovieOpenResult *);
+
+/* Bind the catalogue directory only while a portable selection is active. */
+int mm_vxp_installed_source_filename(const MMVxpInstalledCatalog *, const MMMoviePackageState *,
+                                     const struct MMFilenameValue *);
+
+/* Bind an indexed archive with the native filename adapter. Preserve the
+ * resolver's probe, miss and provider error behavior and leave the filename
+ * unchanged when no usable archive path is returned. */
+int mm_vxp_movie_archive_filename(const MMVfs *, MMI32 source, const char *extension, MMI32 index,
+    MMMovieContentProductAt *, void *context, const struct MMFilenameValue *);
 
 typedef struct MMVxpMovieSaveResult
 {

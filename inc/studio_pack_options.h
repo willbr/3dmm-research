@@ -8,7 +8,6 @@ namespace StudioPacks
 std::string UTF8(const void *text, std::size_t count);
 std::string UTF8(PString text);
 bool SetText(PString text, const std::string &utf8);
-bool SetFilename(const MMFilenameValue *path, const std::string &utf8, FileType type = ftgNil);
 TagSourceAccess ResolveSource(const void *longText, MMU32 longCount, const void *shortText, MMU32 shortCount,
                               const MMFilenameValue *path);
 class Options

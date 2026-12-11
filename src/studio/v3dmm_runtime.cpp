@@ -17,7 +17,6 @@
 #include <optional>
 #include <stdexcept>
 #include "studio.h"
-#include "studio_pack_options.h"
 #include "studio_v3dmm.h"
 #undef size
 ASSERTNAME
@@ -25,7 +24,6 @@ namespace StudioV3dmm
 {
 namespace
 {
-namespace fs = std::filesystem;
 std::unique_ptr<Store> store;
 std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
     nullptr, mm_movie_package_state_close};
@@ -156,9 +154,7 @@ std::string Display(const std::string &bytes)
 }
 bool SourceRoot(const MMFilenameValue *path)
 {
-    if (!mm_movie_package_active_count(packageState.get()))
-        return false;
-    return StudioPacks::SetFilename(path, store->Root().u8string(), kftgDir);
+    return store && store->BindPortableSource(packageState.get(), path);
 }
 bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path)
 {
@@ -185,13 +181,12 @@ bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameVa
         }
         catch (...) { rows.error = std::current_exception(); return -1; }
     };
-    const char *location = nullptr;
-    const int found = mm_movie_content_find_archive(StudioPacks::Filesystem().Handle(), sid,
-        type == kftgContent ? ".3cn" : ".3th", index, productAt, &rows, &location);
+    const int found = mm_vxp_movie_archive_filename(StudioPacks::Filesystem().Handle(), sid,
+        type == kftgContent ? ".3cn" : ".3th", index, productAt, &rows, path);
     if (rows.error)
         std::rethrow_exception(rows.error);
     if (found < 0)
         throw std::bad_alloc();
-    return found && (!location || StudioPacks::SetFilename(path, location));
+    return found != 0;
 }
 } // namespace StudioV3dmm

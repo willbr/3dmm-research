@@ -68,6 +68,7 @@ class Store
                     MMVxpWritableMovie &);
     bool OpenMovie(const MMFilenameValue *original, bool required, const MMFilenameValue *working,
                    MMMoviePackageState *, PackageFileAccess &, MMMovieContainer &, MMVmmStockLibraries (*readStock)());
+    bool BindPortableSource(const MMMoviePackageState *, const MMFilenameValue *) const;
     void ActivateDefaultPackages(MMMoviePackageState *, PackageFileAccess &, MMMovieContainer *,
                                  MMVmmStockLibraries (*readStock)());
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);

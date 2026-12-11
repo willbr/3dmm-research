@@ -6667,8 +6667,13 @@ members. Studio and Marcus measure those files through the same C89 service.
 Marcus continues to use UTF-8 paths without the legacy filename length limit.
 A rejected member leaves the current portable mounts available.
 
-Next, move the remaining Studio tag source and archive filename binding onto
-the native path adapter so lookups use the same rules as mount validation.
+Studio now binds managed tag source directories and indexed archive results
+through the native filename adapter. A portable source binds directly from
+the active catalogue. Archive probes and failed bindings leave the caller's
+filename intact, and indices keep the existing VFS order.
+
+Next, share the mounted product enumeration for Studio's archive lookup and
+stock-library availability, and move the availability scan into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

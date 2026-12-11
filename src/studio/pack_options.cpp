@@ -2,6 +2,7 @@
 #include "studio_pack_runtime.h"
 #include "studio_vxp_store.h"
 #include "studio_iso.h"
+#include "mm/native_movie_save.h"
 #include "utestres.h"
 #include "handle_services.h"
 #include "platform_text.h"
@@ -84,18 +85,6 @@ bool SetText(PString text, const std::string &utf8)
     text->SetSz(native);
     return UTF8(text) == utf8;
 }
-bool SetFilename(const MMFilenameValue *path, const std::string &utf8, FileType type)
-{
-    ZString native;
-    std::size_t count;
-    if (utf8.find('\0') != std::string::npos || !ReadUTF8(utf8, native, count) || UTF8(native, count) != utf8)
-        return false;
-    MMSourcePath storage;
-    const auto input = mm_source_path_view(&storage, sizeof(achar));
-    mm_string_value_set(&input.path, native, static_cast<MMI32>(count));
-    const auto host = KauaiFilenamePathHost();
-    return mm_filename_build(path, &host, &input.path, type) != 0;
-}
 TagSourceAccess ResolveSource(const void *longText, MMU32 longCount, const void *shortText, MMU32 shortCount,
                               const MMFilenameValue *path)
 {
@@ -108,7 +97,9 @@ TagSourceAccess ResolveSource(const void *longText, MMU32 longCount, const void 
     switch (access)
     {
     case Access::Available:
-        return SetFilename(path, directory, kftgDir) ? TagSourceAccess::Available : TagSourceAccess::Missing;
+        return directory.find('\0') == std::string::npos &&
+                       mm_native_filename_build_utf8(path, directory.c_str(), MM_FILENAME_DIRECTORY)
+                   ? TagSourceAccess::Available : TagSourceAccess::Missing;
     case Access::Disabled:
         return TagSourceAccess::Disabled;
     case Access::Missing:

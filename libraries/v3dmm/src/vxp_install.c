@@ -1326,6 +1326,23 @@ int mm_vxp_installed_open_movie(const MMFilenameValue *original, int required, c
     return 1;
 }
 
+int mm_vxp_installed_source_filename(const MMVxpInstalledCatalog *catalog, const MMMoviePackageState *state,
+                                     const MMFilenameValue *filename)
+{
+    return catalog && mm_movie_package_active_count(state) &&
+           mm_native_filename_build_utf8(filename, mm_vxp_installed_catalog_root(catalog), MM_FILENAME_DIRECTORY);
+}
+
+int mm_vxp_movie_archive_filename(const MMVfs *vfs, MMI32 source, const char *extension, MMI32 index,
+    MMMovieContentProductAt *product_at, void *context, const MMFilenameValue *filename)
+{
+    const char *location = NULL;
+    const int found = mm_movie_content_find_archive(vfs, source, extension, index, product_at, context, &location);
+    if (found <= 0 || !location)
+        return found;
+    return mm_native_filename_build_utf8(filename, location, MM_FILENAME_NIL);
+}
+
 MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *catalog,
     const MMVxpSelectionServices *services, MMMovieSaveState *save, const char *const *ids, size_t count,
     void *mount_context, int *mount_error, MMVxpCatalogResult *result)

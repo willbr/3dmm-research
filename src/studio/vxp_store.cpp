@@ -520,6 +520,11 @@ bool Store::OpenMovie(const MMFilenameValue *original, bool required, const MMFi
     throw std::runtime_error("Cannot prepare movie packages");
 }
 
+bool Store::BindPortableSource(const MMMoviePackageState *state, const MMFilenameValue *filename) const
+{
+    return mm_vxp_installed_source_filename(catalog.get(), state, filename) != 0;
+}
+
 void Store::ActivateDefaultPackages(MMMoviePackageState *state, PackageFileAccess &files, MMMovieContainer *out,
                                     MMVmmStockLibraries (*readStock)())
 {

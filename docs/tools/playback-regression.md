@@ -51121,3 +51121,19 @@ Studio Options checks passed. Retail pack comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-vxp-mount-sizing`.
+
+### Native tag source and archive filename binding in Studio
+
+The V3DMM test checked active catalogue roots, indexed portable archives and
+thumbnails, overlong paths, and stock-product precedence. Mount probes and
+failed lookups preserved the previous filename. The Linux fixture also
+tested indexed binding, probes, misses, and provider error propagation.
+Headless Studio found portable thumbnails when opening a loose movie and
+reopening a VMM with the original embedded expansion bytes.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64. The seven
+Studio Options checks passed. Retail pack comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-studio-source-names`.
