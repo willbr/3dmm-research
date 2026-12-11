@@ -205,16 +205,16 @@ struct SelectionAccess
     CatalogView view;
     MMVxpInstallServices install;
     MMVxpCatalogView visitor;
-    std::vector<Installation> *output;
+    std::vector<Installation> &output;
 
-    SelectionAccess(const fs::path &root, std::vector<Installation> *entries)
+    SelectionAccess(const fs::path &root, std::vector<Installation> &entries)
         : diagnostics(root), view{root, {}, {}}, install(diagnostics.Services()), visitor(view.Services()), output(entries) {}
 
     MMVxpSelectionServices Services()
     {
         return {&install, &visitor, this, [](void *context) noexcept {
             auto &self = *static_cast<SelectionAccess *>(context);
-            self.view.PublishRows(*self.output);
+            self.view.PublishRows(self.output);
         }};
     }
 
@@ -434,46 +434,62 @@ InstalledMembers Store::InstallMembers(const MMVmmRetainedDependency &source)
     return ResolveMembers(result.install.hash);
 }
 
-MovieSelection Store::ResolveMoviePackages(const MMVmmDependencyList &dependencies, MMVmmStockLibraries stock,
-    const std::function<Store *()> &openCatalog,
-    MMVmmDependencyList *libraries)
+bool Store::AdmitMovie(const char *source, bool required, bool workingAvailable, MMVmmStockLibraries (*readStock)(),
+                      MMVxpWritableMovie &movie)
 {
-    fs::path root;
-    SelectionAccess access(root, nullptr);
+    SelectionAccess access(root, entries);
     struct Host
     {
-        const std::function<Store *()> &openCatalog;
-        fs::path &root;
         SelectionAccess &access;
+        bool workingAvailable;
+        MMVmmStockLibraries (*readStock)();
+        std::string directory;
         std::exception_ptr error;
-    } host{openCatalog, root, access, {}};
-    const MMVxpWritableSelectionServices services{&host, stock,
-        [](void *context, MMVxpInstalledCatalog **catalog) noexcept -> int {
+    } host{access, workingAvailable, readStock, {}, {}};
+    const MMVxpWritableMovieServices services{&host, catalog.get(), access.Services(),
+        [](void *context, MMVmmStockLibraries *stock) noexcept -> int {
             auto &self = *static_cast<Host *>(context);
             try
             {
-                auto *store = self.openCatalog();
-                if (!store) throw std::runtime_error("Cannot open the VXP catalog");
-                self.root = store->Root();
-                self.access.output = &store->entries;
-                *catalog = store->catalog.get();
+                *stock = self.readStock();
+                if (!self.workingAvailable) throw std::runtime_error("VMM working path is unavailable");
                 return 1;
             }
             catch (...) { self.error = std::current_exception(); return 0; }
-        }, access.Services()};
-    MMVxpWritableSelectionResult result;
-    MMMoviePackageSelection *resolved = nullptr;
-    const auto status = mm_vxp_installed_select_bundle(&dependencies, &services, libraries, &resolved, &result);
-    MovieSelection selection(resolved, mm_movie_package_selection_close);
+        },
+        [](void *context) noexcept -> const char * {
+            auto &self = *static_cast<Host *>(context);
+            try
+            {
+                const auto work = self.access.diagnostics.root / "work";
+                fs::create_directories(work);
+                self.directory = work.u8string();
+                return self.directory.c_str();
+            }
+            catch (...) { self.error = std::current_exception(); return nullptr; }
+        },
+        [](void *context, const MMVmmDependencyList *dependencies, MMVmmDependencyResult status,
+           const MMVxpWritableSelectionResult *result) noexcept {
+            auto &self = *static_cast<Host *>(context);
+            try
+            {
+                self.access.Check(result->package);
+                CheckDependencies(status, *dependencies, result->failed, self.access.diagnostics.checks,
+                                  result->opened, false);
+            }
+            catch (...) { self.error = std::current_exception(); }
+        }};
+    const auto status = mm_vxp_installed_admit_movie(source, required, &services, &movie);
     if (host.error) std::rethrow_exception(host.error);
-    access.Check(result.package);
-    CheckDependencies(status, dependencies, result.failed, access.diagnostics.checks, result.opened, false);
-    return selection;
+    if (status == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (status == MM_VMM_NOT_BUNDLE) return false;
+    if (status != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(status));
+    return true;
 }
 
 MovieSelection Store::DefaultMoviePackages()
 {
-    SelectionAccess access(root, &entries);
+    SelectionAccess access(root, entries);
     const auto services = access.Services();
     MMVxpCatalogResult result;
     MMMoviePackageSelection *selected = nullptr;
@@ -488,7 +504,7 @@ MovieSelection Store::DefaultMoviePackages()
 void Store::ApplyMoviePackages(MMMovieSaveState *save, const char *const *ids, std::size_t count,
                                PackageFileAccess &files)
 {
-    SelectionAccess access(root, &entries);
+    SelectionAccess access(root, entries);
     const auto services = access.Services();
     MMVxpCatalogResult result;
     int mountError = MM_VFS_OK;

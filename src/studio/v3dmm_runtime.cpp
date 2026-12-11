@@ -107,83 +107,35 @@ const MMMoviePackageHost packageHost = {
             studio->ReleaseBrcn();
     }};
 
-struct StudioMovieAdmission
-{
-    void *working = nullptr;
-    MovieSelection selection{nullptr, mm_movie_package_selection_close};
-    V::DependencyList libraries{nullptr, mm_vmm_dependency_list_close};
-    MMVmmMovieAdmission admitted{};
-    std::string directory;
-    std::exception_ptr error;
-
-    ~StudioMovieAdmission() { mm_vmm_admission_close(&admitted); }
-
-    static const char *WorkspaceParent(void *context) noexcept
-    {
-        auto &host = *static_cast<StudioMovieAdmission *>(context);
-        try
-        {
-            const auto work = store->Root() / "work";
-            fs::create_directories(work);
-            host.directory = work.u8string();
-            return host.directory.c_str();
-        }
-        catch (...) { host.error = std::current_exception(); return nullptr; }
-    }
-
-    static MMVmmResult Packages(void *context, const MMVmmDependencyList *authored, MMVmmWork *) noexcept
-    {
-        auto &host = *static_cast<StudioMovieAdmission *>(context);
-        try
-        {
-            // Include installed stock libraries even when this movie uses none of their assets.
-            const auto stock = AvailableStock();
-            host.libraries = StockLibraries(stock);
-            if (!host.working)
-                throw std::runtime_error("VMM working path is unavailable");
-            host.selection = Store::ResolveMoviePackages(*authored, stock, [] { return store.get(); },
-                                                         host.libraries.get());
-            return MM_VMM_OK;
-        }
-        catch (...) { host.error = std::current_exception(); return MM_VMM_READ_FAILED; }
-    }
-};
-
 int Prepare(void *, void *original, void *working, int *bundled, MMMovieContainer *result)
 {
     try
     {
         const auto source = original ? fs::absolute(Path(static_cast<const MMFilenameValue *>(original))).u8string()
                                      : std::string{};
-        StudioMovieAdmission host;
-        host.working = working;
-        const MMVmmAdmissionServices services{&host, "", MM_VMM_WRITABLE_CATALOG,
-            StudioMovieAdmission::WorkspaceParent, StudioMovieAdmission::Packages};
-        const auto admission = mm_vmm_admit_movie(source.c_str(), original && *bundled, nullptr, &services, &host.admitted);
-        if (host.error) std::rethrow_exception(host.error);
-        if (admission == MM_VMM_NO_MEMORY) throw std::bad_alloc();
-        if (admission != MM_VMM_OK && admission != MM_VMM_NOT_BUNDLE)
-            throw std::runtime_error(mm_vmm_error(admission));
-        const bool isBundled = admission == MM_VMM_OK;
+        WritableMovieAdmission admission;
+        auto &movie = admission.value;
+        const bool isBundled = store->AdmitMovie(source.c_str(), original && *bundled, working != nullptr,
+                                                AvailableStock, movie);
         if (isBundled)
         {
             String path;
-            if (!StudioPacks::SetText(&path, host.admitted.archive.path) ||
+            if (!StudioPacks::SetText(&path, movie.bundle.archive.path) ||
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
         }
         else
         {
-            host.selection = store->DefaultMoviePackages();
-            host.libraries = StockLibraries(AvailableStock());
+            movie.selection = store->DefaultMoviePackages().release();
+            movie.libraries = StockLibraries(AvailableStock()).release();
         }
         PackageFileAccess files{ValidatePackagePath, {}};
         int mountError = MM_VFS_OK;
-        const auto status = mm_movie_package_open(packageState.get(), &host.admitted.archive, isBundled,
-            host.selection.get(), host.libraries.get(), &files, result, &mountError);
+        const auto status = mm_movie_package_open(packageState.get(), &movie.bundle.archive, isBundled,
+            movie.selection, movie.libraries, &files, result, &mountError);
         CheckActivation(status, files, mountError);
-        host.libraries.release();
-        host.selection.release();
+        movie.libraries = nullptr;
+        movie.selection = nullptr;
         *bundled = isBundled;
         return true;
     }

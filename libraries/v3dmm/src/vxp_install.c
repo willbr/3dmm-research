@@ -934,8 +934,8 @@ void mm_vxp_installed_catalog_set_enabled(MMVxpInstalledCatalog *catalog, const 
 typedef struct WritableSelection
 {
     const MMVmmDependencyList *dependencies;
-    const MMVxpWritableSelectionServices *host;
-    MMVxpInstalledCatalog *catalog;
+    const MMVxpWritableMovieServices *host;
+    MMVmmStockLibraries stock;
     MMMoviePackageSelection *selection;
     MMVxpInstalledMembers *pending;
     MMVxpCatalogResult *package;
@@ -945,15 +945,15 @@ static int writable_library(void *context, size_t slot)
 {
     const WritableSelection *writable = context;
     const MMVmmRetainedDependency *row = mm_vmm_dependency_list_at(writable->dependencies, slot);
-    return mm_vmm_stock_library_available(writable->host->stock, mm_vmm_library_id(row->name));
+    return mm_vmm_stock_library_available(writable->stock, mm_vmm_library_id(row->name));
 }
 
 static int open_writable_catalog(void *context, const MMVmmPackageCatalog **snapshot)
 {
-    WritableSelection *writable = context;
-    if (!writable->host->open(writable->host->context, &writable->catalog) || !writable->catalog)
+    const WritableSelection *writable = context;
+    if (!writable->host->catalog)
         return 0;
-    *snapshot = mm_vxp_installed_catalog_entries(writable->catalog);
+    *snapshot = mm_vxp_installed_catalog_entries(writable->host->catalog);
     return 1;
 }
 
@@ -986,14 +986,14 @@ static int select_writable_package(void *context, size_t slot, const char *id, M
     if (!id)
     {
         const MMVmmRetainedDependency *source = mm_vmm_dependency_list_at(writable->dependencies, slot);
-        mm_vxp_installed_catalog_install(writable->catalog, source, services->install, services->view, result);
+        mm_vxp_installed_catalog_install(writable->host->catalog, source, services->install, services->view, result);
         publish_selection_view(services, result);
         if (result->status != MM_VXP_INSTALL_OK && result->status != MM_VXP_INSTALL_EXISTING)
             return 0;
         memcpy(imported, result->install.hash, sizeof(imported));
         id = imported;
     }
-    writable->pending = resolve_selection_member(writable->catalog, id, services, result);
+    writable->pending = resolve_selection_member(writable->host->catalog, id, services, result);
     if (!writable->pending)
         return 0;
     mm_vxp_installed_movie_entry(writable->pending, &row);
@@ -1021,9 +1021,9 @@ static int keep_writable_package(void *context)
     return 1;
 }
 
-MMVmmDependencyResult mm_vxp_installed_select_bundle(const MMVmmDependencyList *dependencies,
-    const MMVxpWritableSelectionServices *host, MMVmmDependencyList *external,
-    MMMoviePackageSelection **output, MMVxpWritableSelectionResult *result)
+static MMVmmDependencyResult select_writable_dependencies(const MMVmmDependencyList *dependencies,
+    const MMVxpWritableMovieServices *host, MMVmmStockLibraries stock, MMVxpWritableMovie *movie,
+    MMVxpWritableSelectionResult *result)
 {
     const MMVmmWriteHooks *hooks = host->selection.install->package_errors;
     WritableSelection writable = {0};
@@ -1037,18 +1037,83 @@ MMVmmDependencyResult mm_vxp_installed_select_bundle(const MMVmmDependencyList *
         return MM_VMM_DEPENDENCIES_MEMORY;
     writable.dependencies = dependencies;
     writable.host = host;
+    writable.stock = stock;
     writable.package = &result->package;
     services.context = &writable;
-    status = mm_vmm_resolve_file_dependencies(dependencies, MM_VMM_WRITABLE_CATALOG, &services, external,
+    status = mm_vmm_resolve_file_dependencies(dependencies, MM_VMM_WRITABLE_CATALOG, &services, movie->libraries,
         &result->failed, hooks ? hooks->package_error : NULL, hooks ? hooks->context : NULL, &result->opened);
     mm_vxp_installed_members_close(writable.pending);
     if (result->package.status == MM_VXP_INSTALL_MEMORY)
         status = MM_VMM_DEPENDENCIES_MEMORY;
     if (status == MM_VMM_DEPENDENCIES_OK)
-        *output = writable.selection;
+        movie->selection = writable.selection;
     else
         mm_movie_package_selection_close(writable.selection);
     return status;
+}
+
+typedef struct WritableAdmission
+{
+    const MMVxpWritableMovieServices *host;
+    MMVxpWritableMovie movie;
+} WritableAdmission;
+
+static MMVmmResult admit_writable_packages(void *context, const MMVmmDependencyList *dependencies, MMVmmWork *work)
+{
+    WritableAdmission *admission = context;
+    const MMVxpWritableMovieServices *host = admission->host;
+    MMVmmStockLibraries stock = 0;
+    MMVxpWritableSelectionResult result;
+    MMVmmDependencyResult status;
+    (void)work;
+    if (!host->read_stock(host->context, &stock))
+        return MM_VMM_READ_FAILED;
+    admission->movie.libraries = mm_vmm_dependency_list_create(mm_vmm_source_close);
+    if (!admission->movie.libraries ||
+        mm_vmm_append_available_stock(admission->movie.libraries, stock) != MM_VMM_DEPENDENCIES_OK)
+        return MM_VMM_NO_MEMORY;
+    status = select_writable_dependencies(dependencies, host, stock, &admission->movie, &result);
+    if (status == MM_VMM_DEPENDENCIES_OK)
+        return MM_VMM_OK;
+    if (host->failed)
+        host->failed(host->context, dependencies, status, &result);
+    return status == MM_VMM_DEPENDENCIES_MEMORY ? MM_VMM_NO_MEMORY : MM_VMM_READ_FAILED;
+}
+
+static const char *writable_workspace_parent(void *context)
+{
+    const WritableAdmission *admission = context;
+    return admission->host->workspace_parent(admission->host->context);
+}
+
+void mm_vxp_writable_movie_close(MMVxpWritableMovie *movie)
+{
+    mm_movie_package_selection_close(movie->selection);
+    mm_vmm_dependency_list_close(movie->libraries);
+    mm_vmm_admission_close(&movie->bundle);
+    memset(movie, 0, sizeof(*movie));
+}
+
+MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const MMVxpWritableMovieServices *host,
+                                        MMVxpWritableMovie *out)
+{
+    WritableAdmission admission = {0};
+    MMVmmAdmissionServices services = {NULL, "", MM_VMM_WRITABLE_CATALOG, NULL, admit_writable_packages};
+    MMVmmResult result;
+    admission.host = host;
+    services.context = &admission;
+    if (host->workspace_parent)
+        services.workspace_parent = writable_workspace_parent;
+    result = mm_vmm_admit_movie(source, required, NULL, &services, &admission.movie.bundle);
+    if (result == MM_VMM_OK)
+    {
+        MMVxpWritableMovie previous = *out;
+        *out = admission.movie;
+        mm_vxp_writable_movie_close(&previous);
+    }
+    else
+        mm_vxp_writable_movie_close(&admission.movie);
+    return result;
 }
 
 typedef struct InstalledSelection

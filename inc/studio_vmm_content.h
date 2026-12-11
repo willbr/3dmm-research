@@ -5,6 +5,7 @@
 #include "mm/content_vfs.hpp"
 #include "mm/movie_package.h"
 #include "mm/vmm_private.h"
+#include "mm/vxp_selection.h"
 #include <exception>
 #include <string_view>
 
@@ -52,6 +53,15 @@ class PrivateMovieAdmission
     PrivateMovieAdmission &operator=(const PrivateMovieAdmission &) = delete;
     MMVmmPrivateAdmission *Handle() { return &admission; }
     void Check() const;
+};
+
+struct WritableMovieAdmission
+{
+    MMVxpWritableMovie value{};
+    WritableMovieAdmission() = default;
+    ~WritableMovieAdmission() { mm_vxp_writable_movie_close(&value); }
+    WritableMovieAdmission(const WritableMovieAdmission &) = delete;
+    WritableMovieAdmission &operator=(const WritableMovieAdmission &) = delete;
 };
 
 struct PackageFileAccess

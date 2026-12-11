@@ -120,29 +120,6 @@ typedef struct MMVxpSelectionServices
     void (*publish_view)(void *);
 } MMVxpSelectionServices;
 
-typedef struct MMVxpWritableSelectionServices
-{
-    void *context;
-    MMVmmStockLibraries stock;
-    /* Borrow an open catalogue after the stock library preflight. */
-    int (*open)(void *, MMVxpInstalledCatalog **);
-    MMVxpSelectionServices selection;
-} MMVxpWritableSelectionServices;
-
-typedef struct MMVxpWritableSelectionResult
-{
-    size_t failed;
-    MMVmmResult opened;
-    MMVxpCatalogResult package;
-} MMVxpWritableSelectionResult;
-
-/* Resolve a bundle against a writable catalogue and return an owned selection
- * in authored order. Failure leaves the output and external declarations
- * untouched. Completed catalogue imports remain installed. */
-MMVmmDependencyResult mm_vxp_installed_select_bundle(const MMVmmDependencyList *,
-    const MMVxpWritableSelectionServices *, MMVmmDependencyList *external,
-    struct MMMoviePackageSelection **, MMVxpWritableSelectionResult *);
-
 typedef void MMVxpMountFileError(void *, const char *location);
 typedef struct MMVxpDefaultMountResult
 {

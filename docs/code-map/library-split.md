@@ -4389,11 +4389,12 @@ their file rows into both hosts' mount transactions, and the VMM writer
 borrows each winning owner's UTF-8 archive path before retaining its source
 range. Display names, IDs and archive paths last for the member owner's
 lifetime, including after catalogue refresh or close.
-Studio's writable VMM resolver keeps the pending member and ordered
-selection in C89. It checks stock libraries before opening the catalogue,
-publishes the display rows after each native refresh, and removes partial
-external declarations and selections when resolution fails. Committed
-imports remain in the catalogue for retry.
+`mm_vxp_installed_admit_movie` connects Studio's writable VMM resolver to
+the retained bundle and workspace. It builds the external library list
+and checks authored stock requirements before using the installed catalogue.
+Each completed catalogue refresh publishes its display rows. A successful
+admission returns the ordered selection, libraries and workspace together.
+On failure the previous admission and any committed imports remain available.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

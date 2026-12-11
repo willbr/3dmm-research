@@ -3,12 +3,12 @@
 #define STUDIO_VXP_STORE_H
 #include "mm/v3dmm.h"
 #include "mm/vxp_database.h"
-#include <functional>
 #include <memory>
 
 struct MMVxpInstalledCatalog;
 struct MMVxpInstalledMembers;
 struct MMVxpLazyCatalog;
+struct MMVxpWritableMovie;
 struct MMMoviePackageSelection;
 struct MMMovieSaveState;
 
@@ -61,10 +61,8 @@ class Store
     // unchanged, previously verified files reuse their persisted fingerprints.
     Installation Resolve(std::string hash, bool forceValidation = false);
     InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
-    // Open the catalogue lazily after checking the movie's stock libraries.
-    static MovieSelection ResolveMoviePackages(const MMVmmDependencyList &, MMVmmStockLibraries,
-        const std::function<Store *()> &openCatalog,
-        MMVmmDependencyList *libraries);
+    bool AdmitMovie(const char *source, bool required, bool workingAvailable, MMVmmStockLibraries (*readStock)(),
+                    MMVxpWritableMovie &);
     MovieSelection DefaultMoviePackages();
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);
     void SetEnabled(const std::string &hash, bool enabled);

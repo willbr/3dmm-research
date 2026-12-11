@@ -6622,9 +6622,13 @@ when it needs an embedded dependency. It preserves authored order and
 releases newly staged packages on failure. The host formats errors while
 the authored dependency names are still available.
 
-Next, connect Studio's writable VMM admission directly to the C89
-installed-catalogue selection. Preserve its display row publication and
-the durability of completed imports.
+Studio's writable VMM admission now resolves packages and prepares the
+working movie in one C89 transaction. It checks stock availability before
+imports, publishes the display rows as the catalogue refreshes, and keeps
+completed imports available when a later dependency fails.
+
+Next, move Studio's writable VMM workspace parent creation to the native
+filesystem services and preserve the import and staging order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

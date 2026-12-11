@@ -50966,3 +50966,22 @@ The seven Studio Options checks passed. Retail pack comparison matched
 all eight Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio
 and headless Marcus matched three seeks and 240 playback positions on
 Text Acid. Evidence is in `tmp/c89-vxp-private-admission`.
+
+### Native writable VMM admission in Studio
+
+The V3DMM test opened a bundle through Studio's writable catalogue with a
+missing stock expansion, an invalid later package, and a successful retry.
+It checked that the first completed import survived in the database and
+Studio's display rows, that the successful selection kept authored order,
+and that a subsequent failure preserved the prior workspace and libraries.
+Headless Studio imported and applied an embedded package on a fresh launch,
+reopened it from the same catalogue, and released each working directory on exit.
+The Linux fixture exercised a plain probe and a stock-only bundle, and
+verified that a missing library left the current admission available.
+The selected Windows groups passed 52 tests on x64 and 25 on x86. Strict
+C89 cross-checks passed for Windows x86, Linux x64, and macOS arm64.
+
+The seven Studio Options checks passed. Retail pack comparison matched
+all eight Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio and
+headless Marcus matched three seeks and 240 playback positions on
+Text Acid. Evidence is in `tmp/c89-vxp-writable-admission`.

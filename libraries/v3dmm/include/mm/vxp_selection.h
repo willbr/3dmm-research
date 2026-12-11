@@ -2,11 +2,46 @@
 #ifndef MM_VXP_SELECTION_H
 #define MM_VXP_SELECTION_H
 #include "mm/movie_package.h"
+#include "mm/vmm_work.h"
 #include "mm/vxp_installed.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+typedef struct MMVxpWritableSelectionResult
+{
+    size_t failed;
+    MMVmmResult opened;
+    MMVxpCatalogResult package;
+} MMVxpWritableSelectionResult;
+
+typedef struct MMVxpWritableMovieServices
+{
+    void *context;
+    MMVxpInstalledCatalog *catalog;
+    MMVxpSelectionServices selection;
+    /* Read current availability only after opening a retained bundle. */
+    int (*read_stock)(void *, MMVmmStockLibraries *);
+    const char *(*workspace_parent)(void *);
+    /* The callback borrows the authored dependencies until it returns. */
+    void (*failed)(void *, const MMVmmDependencyList *, MMVmmDependencyResult, const MMVxpWritableSelectionResult *);
+} MMVxpWritableMovieServices;
+
+typedef struct MMVxpWritableMovie
+{
+    MMVmmMovieAdmission bundle;
+    MMMoviePackageSelection *selection;
+    MMVmmDependencyList *libraries;
+} MMVxpWritableMovie;
+
+/* After recognizing a bundle, collect available stock and preflight its
+ * authored libraries before importing embedded packages. Publish the owned
+ * selection, library list and workspace together. Initialize output to zero.
+ * Failure keeps the previous output and any completed catalogue imports. */
+MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const MMVxpWritableMovieServices *,
+                                        MMVxpWritableMovie *);
+void mm_vxp_writable_movie_close(MMVxpWritableMovie *);
 
 /* Select enabled installations in catalogue order. A null catalogue has
  * no defaults. On failure the caller keeps its previous output. */
