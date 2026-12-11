@@ -6,7 +6,6 @@
 #include "mm/file_identity.hpp"
 #include "mm/native_content.h"
 #include "mm/native_iso_discovery.h"
-#include "mm/native_path.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>
@@ -25,15 +24,6 @@ const char *Environment(void *, const char *name) noexcept
 {
     return SDL_getenv(name);
 }
-std::string CommandLinePath(const Text &text)
-{
-    int error;
-    const std::unique_ptr<char, decltype(&std::free)> path(mm_native_path_to_utf8(text.c_str(), sizeof(Char), &error),
-                                                          std::free);
-    if (!path)
-        throw std::system_error(MM::NativeFileError(error), "Cannot encode the ISO path");
-    return path.get();
-}
 void ConfigureBundledPath(const char *name, const char *product, const char *relativePath)
 {
     char *path = nullptr;
@@ -51,25 +41,9 @@ void ConfigureBundledPath(const char *name, const char *product, const char *rel
         !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, asset.get(), true))
         throw std::runtime_error(std::string("Cannot configure ") + name);
 }
-std::string Discover()
-{
-    const auto executable = SDL_GetBasePath();
-    const std::unique_ptr<char, decltype(&SDL_free)> current(SDL_GetCurrentDirectory(), SDL_free);
-    if (!current)
-        throw std::runtime_error(std::string("Cannot resolve the current directory: ") + SDL_GetError());
-    char *path = nullptr;
-    const auto result = mm_native_discover_iso(executable, current.get(), &path);
-    const std::unique_ptr<char, decltype(&std::free)> selected(path, std::free);
-    if (result == MM_SOURCE_ISO_AMBIGUOUS)
-        throw std::runtime_error("More than one ISO was found; select one with --iso PATH");
-    if (result == MM_SOURCE_ISO_ERROR)
-        throw std::runtime_error("Cannot discover an ISO image");
-    return selected ? selected.get() : std::string{};
-}
-
 struct Bootstrap
 {
-    std::string image, cache;
+    std::unique_ptr<char, decltype(&SDL_free)> directory{nullptr, SDL_free};
     StudioISO::Cache prepared;
     unsigned short rootBuffer[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
     MMStringValue root;
@@ -77,56 +51,27 @@ struct Bootstrap
 
     explicit Bootstrap(unsigned unit) : root{rootBuffer, unit, nullptr, nullptr} {}
 
-    template <class Operation> static int Run(void *context, Operation operation, int failed = 0) noexcept
+    template <class Operation> static int Run(void *context, Operation operation) noexcept
     {
         auto &host = *static_cast<Bootstrap *>(context);
         try { return operation(host); }
-        catch (...) { host.error = std::current_exception(); return failed; }
+        catch (...) { host.error = std::current_exception(); return 0; }
     }
 
-    static int SelectImage(void *context, const MMSourceIsoInput *input)
+    static const char *Directory(void *context, MMNativeIsoDirectory kind) noexcept
+    {
+        auto &host = *static_cast<Bootstrap *>(context);
+        if (kind == MM_NATIVE_ISO_EXECUTABLE_DIRECTORY)
+            return SDL_GetBasePath();
+        host.directory.reset(kind == MM_NATIVE_ISO_WORKING_DIRECTORY ? SDL_GetCurrentDirectory()
+                             : SDL_GetPrefPath("3DMMForever", "Studio"));
+        return host.directory.get();
+    }
+
+    static int Prepare(void *context, const char *image, const char *cache)
     {
         return Run(context, [&](auto &host) {
-            switch (input->kind)
-            {
-            case MM_SOURCE_ISO_INPUT_COMMAND_LINE: host.image = CommandLinePath(requested); break;
-            case MM_SOURCE_ISO_INPUT_ENVIRONMENT: host.image = input->environment_path; break;
-            case MM_SOURCE_ISO_INPUT_DISCOVERY: host.image = Discover(); break;
-            case MM_SOURCE_ISO_INPUT_NONE: return 0;
-            }
-            return host.image.empty() ? 0 : 1;
-        }, -1);
-    }
-
-    static int ConfiguredCache(void *context, const char *configured)
-    {
-        return Run(context, [&](auto &host) {
-            if (!mm_native_path_is_absolute_utf8(configured))
-                throw std::runtime_error("THREEDMM_CACHE_DIR must be an absolute path");
-            host.cache = configured;
-            return 1;
-        });
-    }
-
-    static int PreferenceCache(void *context, const char *leaf)
-    {
-        return Run(context, [&](auto &host) {
-            std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Studio"), SDL_free);
-            if (!preferences)
-                throw std::runtime_error("Cannot find a writable application cache directory");
-            const std::unique_ptr<char, decltype(&std::free)> cache(mm_native_child_path_utf8(preferences.get(), leaf),
-                                                                  std::free);
-            if (!cache)
-                throw std::bad_alloc();
-            host.cache = cache.get();
-            return 1;
-        });
-    }
-
-    static int Prepare(void *context)
-    {
-        return Run(context, [](auto &host) {
-            host.prepared = StudioISO::Prepare(host.image.c_str(), host.cache.c_str(), StudioISO::BundledMIDI());
+            host.prepared = StudioISO::Prepare(image, cache, StudioISO::BundledMIDI());
             return 1;
         });
     }
@@ -181,15 +126,36 @@ int PrepareISO(bool automaticDiscovery, const MMStringValue *root)
     try
     {
         Bootstrap host(root->unit);
-        const MMSourceIsoBootstrap services{&host, Environment, Bootstrap::SelectImage, Bootstrap::ConfiguredCache,
-            Bootstrap::PreferenceCache, Bootstrap::Prepare, Bootstrap::ReadRoot, Bootstrap::ConfigureAsset,
+        const MMNativeIsoBootstrap services{&host, Environment, Bootstrap::Directory,
+            Bootstrap::Prepare, Bootstrap::ReadRoot, Bootstrap::ConfigureAsset,
             Bootstrap::Publish};
-        const int prepared = mm_source_bootstrap_iso(!requested.empty(), automaticDiscovery, &services);
-        if (prepared < 0)
-            std::rethrow_exception(host.error);
-        if (prepared > 0)
+        int nativeError;
+        switch (mm_native_bootstrap_iso(requested.empty() ? nullptr : requested.c_str(), sizeof(Char),
+                                        automaticDiscovery, &services, &nativeError))
+        {
+        case MM_NATIVE_ISO_BOOTSTRAP_NONE:
+            return 0;
+        case MM_NATIVE_ISO_BOOTSTRAP_READY:
             mm_string_value_copy(root, host.root.buffer);
-        return prepared;
+            return 1;
+        case MM_NATIVE_ISO_BOOTSTRAP_ENCODING:
+            throw std::system_error(MM::NativeFileError(nativeError), "Cannot encode the ISO path");
+        case MM_NATIVE_ISO_BOOTSTRAP_WORKING_DIRECTORY:
+            throw std::runtime_error(std::string("Cannot resolve the current directory: ") + SDL_GetError());
+        case MM_NATIVE_ISO_BOOTSTRAP_AMBIGUOUS:
+            throw std::runtime_error("More than one ISO was found; select one with --iso PATH");
+        case MM_NATIVE_ISO_BOOTSTRAP_DISCOVERY:
+            throw std::runtime_error("Cannot discover an ISO image");
+        case MM_NATIVE_ISO_BOOTSTRAP_CACHE_OVERRIDE:
+            throw std::runtime_error("THREEDMM_CACHE_DIR must be an absolute path");
+        case MM_NATIVE_ISO_BOOTSTRAP_PREFERENCE_DIRECTORY:
+            throw std::runtime_error("Cannot find a writable application cache directory");
+        case MM_NATIVE_ISO_BOOTSTRAP_MEMORY:
+            throw std::bad_alloc();
+        case MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR:
+            std::rethrow_exception(host.error);
+        }
+        throw std::runtime_error("Cannot prepare ISO cache");
     }
     catch (const std::exception &error)
     {

@@ -622,15 +622,13 @@ bootstrap use the same validator.
 `source_discovery.c` selects Studio's ISO input for both startup request
 detection and preparation. It applies command-line and environment precedence
 and enables the automatic scan when the content root search requests it.
-It also sequences ISO bootstrap. The C89 host contract selects the cache
-override or preference directory, prepares and validates the content root,
-chooses bundled asset defaults, and commits the public ISO status. Studio
-supplies native paths, file operations and the environment binding.
-The native path service checks whether the override is absolute and appends
-the cache leaf to the preference directory supplied by SDL.
-Studio passes UTF-8 input and cache paths through preparation and publishes
-the UTF-8 result. The native path service converts Windows command-line
-units and preserves POSIX path bytes.
+The native content library owns ISO and cache paths through startup. It
+uses the directories supplied by SDL, checks whether the cache override
+is absolute, and joins the default cache leaf to the preference directory.
+It sequences preparation, root validation, bundled asset defaults and
+status publication. Studio supplies the SDL environment binding and
+publishes the UTF-8 result. The native path service converts Windows
+command-line units and preserves POSIX path bytes.
 The ISO cache plan in `iso_cache_plan.c` owns the root and selected
 directory indexes during traversal. It visits them in disc order, checks
 the required retail files, and publishes the completed plan to Studio's

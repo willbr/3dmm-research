@@ -97,27 +97,6 @@ extern "C"
      * borrows an environment path only when selecting that source. */
     MMSourceIsoInput mm_source_select_iso_input(int command_line, int automatic, MMSourceIsoEnvironment *, void *);
 
-    typedef struct MMSourceIsoBootstrap
-    {
-        void *context;
-        MMSourceIsoEnvironment *environment;
-        /* Return one for a selected image, zero for absence, or negative on failure. */
-        int (*select_image)(void *, const MMSourceIsoInput *);
-        /* Cache, preparation and publication callbacks return nonzero on success. */
-        int (*configured_cache)(void *, const char *path);
-        int (*preference_cache)(void *, const char *leaf);
-        int (*prepare)(void *);
-        int (*read_root)(void *);
-        /* Publish the bundled asset path when it exists. A missing asset is success. */
-        int (*configure_asset)(void *, const char *variable, const char *relative_path);
-        int (*publish)(void *);
-    } MMSourceIsoBootstrap;
-
-    /* Select and prepare an ISO, validate its root, then configure asset
-     * defaults before publishing success. Return one on publication, zero
-     * when no image was selected, or negative on the first host failure. */
-    int mm_source_bootstrap_iso(int command_line, int automatic, const MMSourceIsoBootstrap *);
-
     typedef enum MMSourceIsoDirectory
     {
         MM_SOURCE_ISO_EXECUTABLE, MM_SOURCE_ISO_CURRENT

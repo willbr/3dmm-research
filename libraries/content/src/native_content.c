@@ -93,6 +93,95 @@ MMSourceIsoResult mm_native_discover_iso(const char *executable, const char *cur
     return result;
 }
 
+static MMNativeIsoBootstrapResult discover_iso_path(const MMNativeIsoBootstrap *host, char **image)
+{
+    const char *executable = host->directory(host->context, MM_NATIVE_ISO_EXECUTABLE_DIRECTORY);
+    const char *current = host->directory(host->context, MM_NATIVE_ISO_WORKING_DIRECTORY);
+    if (!current)
+        return MM_NATIVE_ISO_BOOTSTRAP_WORKING_DIRECTORY;
+    switch (mm_native_discover_iso(executable, current, image))
+    {
+    case MM_SOURCE_ISO_NONE: return MM_NATIVE_ISO_BOOTSTRAP_NONE;
+    case MM_SOURCE_ISO_FOUND: return MM_NATIVE_ISO_BOOTSTRAP_READY;
+    case MM_SOURCE_ISO_AMBIGUOUS: return MM_NATIVE_ISO_BOOTSTRAP_AMBIGUOUS;
+    case MM_SOURCE_ISO_ERROR: return MM_NATIVE_ISO_BOOTSTRAP_DISCOVERY;
+    }
+    return MM_NATIVE_ISO_BOOTSTRAP_DISCOVERY;
+}
+
+static MMNativeIsoBootstrapResult select_iso_path(const MMNativeIsoBootstrap *host, const void *command_line,
+                                                  unsigned unit, int automatic, char **image, int *native_error)
+{
+    const MMSourceIsoInput input =
+        mm_source_select_iso_input(command_line != NULL, automatic, host->environment, host->context);
+    switch (input.kind)
+    {
+    case MM_SOURCE_ISO_INPUT_NONE:
+        return MM_NATIVE_ISO_BOOTSTRAP_NONE;
+    case MM_SOURCE_ISO_INPUT_COMMAND_LINE:
+        *image = mm_native_path_to_utf8(command_line, unit, native_error);
+        if (!*image)
+            return MM_NATIVE_ISO_BOOTSTRAP_ENCODING;
+        return **image ? MM_NATIVE_ISO_BOOTSTRAP_READY : MM_NATIVE_ISO_BOOTSTRAP_NONE;
+    case MM_SOURCE_ISO_INPUT_ENVIRONMENT:
+        *image = mm_native_child_path_utf8("", input.environment_path);
+        return *image ? MM_NATIVE_ISO_BOOTSTRAP_READY : MM_NATIVE_ISO_BOOTSTRAP_MEMORY;
+    case MM_SOURCE_ISO_INPUT_DISCOVERY:
+        return discover_iso_path(host, image);
+    }
+    return MM_NATIVE_ISO_BOOTSTRAP_NONE;
+}
+
+static MMNativeIsoBootstrapResult select_iso_cache(const MMNativeIsoBootstrap *host, char **cache)
+{
+    const char *configured = host->environment(host->context, "THREEDMM_CACHE_DIR");
+    if (configured && *configured)
+    {
+        if (!mm_native_path_is_absolute_utf8(configured))
+            return MM_NATIVE_ISO_BOOTSTRAP_CACHE_OVERRIDE;
+        *cache = mm_native_child_path_utf8("", configured);
+    }
+    else
+    {
+        const char *preferences = host->directory(host->context, MM_NATIVE_ISO_PREFERENCE_DIRECTORY);
+        if (!preferences)
+            return MM_NATIVE_ISO_BOOTSTRAP_PREFERENCE_DIRECTORY;
+        *cache = mm_native_child_path_utf8(preferences, "iso-cache");
+    }
+    return *cache ? MM_NATIVE_ISO_BOOTSTRAP_READY : MM_NATIVE_ISO_BOOTSTRAP_MEMORY;
+}
+
+static int configure_iso_asset(const MMNativeIsoBootstrap *host, const char *variable, const char *relative_path)
+{
+    const char *configured = host->environment(host->context, variable);
+    return (configured && *configured) || host->configure_asset(host->context, variable, relative_path);
+}
+
+MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, unsigned unit, int automatic,
+                                                   const MMNativeIsoBootstrap *host, int *native_error)
+{
+    void *context = host->context;
+    char *image = NULL, *cache = NULL;
+    MMNativeIsoBootstrapResult result;
+    if (native_error)
+        *native_error = 0;
+    result = select_iso_path(host, command_line, unit, automatic, &image, native_error);
+    if (result == MM_NATIVE_ISO_BOOTSTRAP_READY)
+    {
+        result = select_iso_cache(host, &cache);
+        if (result == MM_NATIVE_ISO_BOOTSTRAP_READY && !host->prepare(context, image, cache))
+            result = MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR;
+    }
+    free(cache);
+    free(image);
+    if (result == MM_NATIVE_ISO_BOOTSTRAP_READY &&
+        (!host->read_root(context) ||
+         !configure_iso_asset(host, "KAUAI_SOUNDFONT", "assets/GeneralUserGS.sf2") ||
+         !configure_iso_asset(host, "KAUAI_FONT_PATH", "fonts") || !host->publish(context)))
+        result = MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR;
+    return result;
+}
+
 static void *open_content(void *context, const char *path)
 {
     MMNativeInput *input = calloc(1, sizeof(*input));

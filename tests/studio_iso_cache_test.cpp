@@ -98,6 +98,149 @@ static void CheckDiscovery(const fs::path &root)
     check(MM_SOURCE_ISO_FOUND, executable / "link.iso");
 #endif
 }
+
+struct BootstrapFixture
+{
+    std::string executable, current, preferences, cache, trace;
+    const char *image = nullptr, *soundfont = nullptr, *fonts = nullptr;
+    std::string expectedImage;
+    fs::path expectedCache;
+    char failure = 0;
+    char borrowed[1024];
+
+    bool Step(char step)
+    {
+        trace += step;
+        return step != failure;
+    }
+
+    static const char *Environment(void *context, const char *name)
+    {
+        auto &fixture = *static_cast<BootstrapFixture *>(context);
+        const char *value;
+        if (!std::strcmp(name, "THREEDMM_ISO"))
+        {
+            fixture.Step('I');
+            value = fixture.image;
+        }
+        else if (!std::strcmp(name, "THREEDMM_CACHE_DIR"))
+        {
+            fixture.Step('C');
+            value = fixture.cache.c_str();
+        }
+        else if (!std::strcmp(name, "KAUAI_SOUNDFONT"))
+        {
+            fixture.Step('S');
+            value = fixture.soundfont;
+        }
+        else
+        {
+            CHECK(!std::strcmp(name, "KAUAI_FONT_PATH"));
+            fixture.Step('F');
+            value = fixture.fonts;
+        }
+        // The next read invalidates the value previously borrowed by the coordinator.
+        CHECK(!value || std::strlen(value) < sizeof(fixture.borrowed));
+        std::strcpy(fixture.borrowed, value ? value : "");
+        return value ? fixture.borrowed : nullptr;
+    }
+
+    static const char *Directory(void *context, MMNativeIsoDirectory kind)
+    {
+        auto &fixture = *static_cast<BootstrapFixture *>(context);
+        if (kind == MM_NATIVE_ISO_EXECUTABLE_DIRECTORY)
+            return fixture.Step('E') ? fixture.executable.c_str() : nullptr;
+        if (kind == MM_NATIVE_ISO_WORKING_DIRECTORY)
+            return fixture.Step('W') ? fixture.current.c_str() : nullptr;
+        CHECK(kind == MM_NATIVE_ISO_PREFERENCE_DIRECTORY);
+        return fixture.Step('D') ? fixture.preferences.c_str() : nullptr;
+    }
+
+    static int Prepare(void *context, const char *image, const char *cache)
+    {
+        auto &fixture = *static_cast<BootstrapFixture *>(context);
+        CHECK(fixture.expectedImage == image && fixture.expectedCache == fs::u8path(cache));
+        return fixture.Step('P');
+    }
+    static int ReadRoot(void *context) { return static_cast<BootstrapFixture *>(context)->Step('R'); }
+    static int Publish(void *context) { return static_cast<BootstrapFixture *>(context)->Step('X'); }
+
+    static int ConfigureAsset(void *context, const char *variable, const char *path)
+    {
+        auto &fixture = *static_cast<BootstrapFixture *>(context);
+        if (!std::strcmp(variable, "KAUAI_SOUNDFONT"))
+        {
+            CHECK(!std::strcmp(path, "assets/GeneralUserGS.sf2"));
+            return fixture.Step('s');
+        }
+        CHECK(!std::strcmp(variable, "KAUAI_FONT_PATH") && !std::strcmp(path, "fonts"));
+        return fixture.Step('f');
+    }
+};
+
+static void CheckBootstrap(const fs::path &root)
+{
+    BootstrapFixture fixture;
+    const auto current = root / "working", preferences = root / "preferences", explicitCache = root / "cache override";
+    fixture.executable = (root / "exe").u8string();
+    fixture.current = current.u8string();
+    fixture.preferences = preferences.u8string();
+    const MMNativeIsoBootstrap services{&fixture, BootstrapFixture::Environment, BootstrapFixture::Directory,
+        BootstrapFixture::Prepare, BootstrapFixture::ReadRoot, BootstrapFixture::ConfigureAsset, BootstrapFixture::Publish};
+    const auto check = [&](MMNativeIsoBootstrapResult expected, const char *trace, const char *command = nullptr,
+                           bool automatic = false) {
+        int error = -1;
+        fixture.trace.clear();
+        CHECK(mm_native_bootstrap_iso(command, 1, automatic, &services, &error) == expected);
+        CHECK(fixture.trace == trace && !error);
+    };
+    check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "I");
+    check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "", "");
+    fixture.trace.clear();
+    int encodingError = 0;
+    CHECK(mm_native_bootstrap_iso("invalid width.iso", 0, true, &services, &encodingError) ==
+          MM_NATIVE_ISO_BOOTSTRAP_ENCODING);
+    CHECK(encodingError && fixture.trace.empty());
+    check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "IEW", nullptr, true);
+    fixture.failure = 'W';
+    check(MM_NATIVE_ISO_BOOTSTRAP_WORKING_DIRECTORY, "IEW", nullptr, true);
+    fixture.failure = 0;
+    fs::create_directories(current);
+    Write(current / "first.iso", "", 0);
+    Write(current / "second.ISO", "", 0);
+    check(MM_NATIVE_ISO_BOOTSTRAP_AMBIGUOUS, "IEW", nullptr, true);
+    fs::remove(current / "second.ISO");
+
+    fixture.expectedImage = (current / "first.iso").u8string();
+    fixture.expectedCache = preferences / "iso-cache";
+    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "IEWCDPRSsFfX", nullptr, true);
+
+    fixture.image = fixture.expectedImage.c_str();
+    fixture.failure = 'D';
+    check(MM_NATIVE_ISO_BOOTSTRAP_PREFERENCE_DIRECTORY, "ICD");
+    fixture.failure = 0;
+    fixture.cache = "relative";
+    check(MM_NATIVE_ISO_BOOTSTRAP_CACHE_OVERRIDE, "IC");
+    fixture.cache = explicitCache.u8string();
+    fixture.expectedCache = explicitCache;
+    fixture.soundfont = "custom.sf2";
+    fixture.fonts = "custom-fonts";
+    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "ICPRSFX");
+
+    const char command[] = "command line.iso";
+    const std::string complete = "CPRSsFfX";
+    fixture.expectedImage = command;
+    fixture.image = "environment.iso";
+    fixture.soundfont = "";
+    fixture.fonts = nullptr;
+    for (const char failure : std::string("PRsfX"))
+    {
+        fixture.failure = failure;
+        check(MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR, complete.substr(0, complete.find(failure) + 1).c_str(), command, true);
+    }
+    fixture.failure = 0;
+    check(MM_NATIVE_ISO_BOOTSTRAP_READY, complete.c_str(), command, true);
+}
 static std::vector<unsigned char> Fixture(bool unsafe = false, bool multiExtent = false)
 {
     std::vector<unsigned char> image(64 * 2048);
@@ -560,6 +703,7 @@ int main(int argc, char **argv)
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
         CheckDiscovery(root / "discovery");
+        CheckBootstrap(root / "bootstrap");
         const auto image = root / fs::u8path(u8"r\u00e9tail image.iso"), cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());

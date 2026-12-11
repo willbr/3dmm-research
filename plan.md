@@ -6737,8 +6737,12 @@ Studio carries the selected ISO, cache directory, and prepared product path
 as UTF-8. The native command-line conversion uses Windows ANSI or UTF-16
 units and preserves POSIX path bytes.
 
-Next, move selected-image and cache-directory ownership into the C89
-startup coordinator. SDL supplies the application and working directories.
+The native C89 coordinator owns the selected image and cache paths
+through preparation. SDL supplies the executable, working, and preference
+directories. Studio formats the resulting diagnostics.
+
+Next, move prepared cache ownership and content-root binding into the
+native startup coordinator.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

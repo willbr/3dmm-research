@@ -51412,3 +51412,26 @@ stock and embedded VMM checks. Retail comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-native-iso-utf8`.
+
+### Native ISO startup ownership
+
+The native startup fixture reused one environment buffer for successive
+reads and verified that the selected image remained intact through cache
+selection. It checked explicit and environment precedence, missing and
+ambiguous discovery, cache override validation, preference fallback, and
+the first failed preparation or publication stage. The Linux runtime
+fixture also passed the environment buffer check.
+
+Studio reused its existing SDL preference cache with the override unset.
+The check compared directory entries, asset sizes and timestamps before
+and after startup. The real ISO runs also covered CP1252 command-line input,
+Unicode environment and discovered sources, and a configured UTF-8 cache.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89
+compilation covered Windows x86, Linux x64, and macOS arm64. Studio passed
+bundled MIDI, scene authoring, and save and reopen in the isolated retail
+ISO workflow. All seven Options workflows, managed stock admission and the
+embedded VMM round trip passed. Retail comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-native-iso-bootstrap`.
