@@ -6772,8 +6772,14 @@ libstdc++, and libc++ timestamp representations. The build selects the
 POSIX profile with the configured standard library so existing caches
 remain reusable.
 
-Next, move Marcus's remaining media startup directory handling and callback
-results into C89 while keeping the existing startup and diagnostic behavior.
+Marcus uses a C89 SDL media adapter for directory lookup, installer callbacks,
+and the first startup error. The shared native file and expansion libraries
+format stock ISO and Nickelodeon reconstruction errors for both hosts. Studio
+and the standalone conversion tool carry those messages through their existing
+C++ interfaces.
+
+Next, move Marcus's managed stock-mount preference lookup and diagnostics
+into C89. That path still uses Studio's C++ pack store when opening movies.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,11 +1,12 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
-#include "mm/file_identity.hpp"
+#include "mm/stock_iso_diagnostics.h"
 #include "nick_native_paths.h"
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
 
 namespace MM
@@ -53,77 +54,10 @@ struct ArchivePaths
 
 [[noreturn]] void ThrowNickNativeError(const MMNickNativeError &error)
 {
-    const auto path = error.path;
-    const auto native = NativeFileError(error.native_error);
-    switch (error.result)
-    {
-    case MM_NICK_NATIVE_RECONSTRUCTION:
-        Fail(std::string(error.message) + (path ? fs::u8path(path).string() : std::string{}));
-    case MM_NICK_NATIVE_MEMORY:
+    const std::unique_ptr<char, decltype(&std::free)> message(mm_nick_native_error_message(&error), std::free);
+    if (!message)
         throw std::bad_alloc();
-    case MM_NICK_NATIVE_STATUS:
-        throw FileStatusError(fs::u8path(path), error.native_error);
-    case MM_NICK_NATIVE_ABSOLUTE:
-        if (native == std::errc::not_enough_memory)
-            throw std::bad_alloc();
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("cannot make absolute path", fs::u8path(path), native);
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in absolute", fs::u8path(path), native);
-#else
-        throw fs::filesystem_error("absolute", fs::u8path(path), native);
-#endif
-    case MM_NICK_NATIVE_ENCODING:
-        if (native == std::errc::not_enough_memory)
-            throw std::bad_alloc();
-        throw std::system_error(native);
-    case MM_NICK_NATIVE_PATH_LIMIT:
-        Fail("Archive path exceeds the core's 255-byte limit");
-    case MM_NICK_NATIVE_OUTPUT_EXISTS:
-        Fail("Output already exists: " + fs::u8path(path).string());
-    case MM_NICK_NATIVE_STAGE_OCCUPIED:
-        Fail(error.message);
-    case MM_NICK_NATIVE_STAGE_SCAN:
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("cannot check if file is empty", fs::u8path(path), native);
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path), native);
-#else
-        throw fs::filesystem_error("is_empty", fs::u8path(path), native);
-#endif
-    case MM_NICK_NATIVE_LIST_OPEN:
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("directory iterator cannot open directory", fs::u8path(path), native);
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path), native);
-#else
-        throw fs::filesystem_error("directory_iterator::directory_iterator", fs::u8path(path), native);
-#endif
-    case MM_NICK_NATIVE_LIST_NEXT:
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("directory iterator cannot advance", native);
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error(std::string("in directory_iterator::operator++(): at root \"") + path + '"',
-                                   native);
-#else
-        throw fs::filesystem_error("directory_iterator::operator++", native);
-#endif
-    case MM_NICK_NATIVE_FIXUP_STATUS:
-#ifdef _WIN32
-        throw fs::filesystem_error("directory_entry::status", fs::u8path(path), native);
-#else
-        throw FileStatusError(fs::u8path(path), error.native_error);
-#endif
-    case MM_NICK_NATIVE_FIXUP_SIZE:
-#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in file_size", fs::u8path(path), native);
-#else
-        throw FileMetadataError(fs::u8path(path), true, error.native_error);
-#endif
-    case MM_NICK_NATIVE_OK:
-        break;
-    }
-    Fail("Cannot convert expansion archives");
+    throw std::runtime_error(message.get());
 }
 
 bool ConvertNickExpansion(const std::string &source, const std::string &baseResources, const std::string &output,

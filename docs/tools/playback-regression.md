@@ -51575,3 +51575,20 @@ passed the retail ISO workflow for bundled MIDI, FreeType, scene authoring,
 save, and reopen. Marcus rendered a retail ISO frame and reused its existing
 cache generation. Studio and Marcus matched three seeks and 240 authored
 playback positions on Text Acid. Evidence is in `tmp/c89-native-iso-diagnostics`.
+
+### Marcus C89 media startup and stock diagnostics
+
+Marcus's SDL media startup and error callbacks compile as C89. Strict
+compilation passed for Windows x86, Linux x64, and macOS arm64, including
+the Linux libstdc++ diagnostic profile. The targeted Windows groups passed
+56 tests on x64 and 29 on x86.
+
+Marcus matched the previous startup errors for a missing or truncated base
+ISO, a missing expansion ISO, and an incomplete Nickelodeon fixup request.
+The shared stock formatter matched 98 previous messages on MSVC and Linux
+with libc++, including member, fixup, allocation, and two-path rename
+errors. Marcus opened the retail ISO and reused its cache. Studio passed
+its retail ISO workflow. The retail expansion fixtures matched all eight
+Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus matched
+three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-marcus-media-host`.

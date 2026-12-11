@@ -675,7 +675,9 @@ rejects nonregular entries and symbolic links before opening the archives.
 It consumes each matching name once, reads the exact measured bytes and
 checks for unmatched names after all archives have been written.
 `mm-expansion-native` links the stock ISO import through publication as C.
-The C++ adapter supplies the standalone tool interface and diagnostics.
+The C89 diagnostics cover the stock importer and Nickelodeon archive
+conversion. Studio and the standalone tool carry the messages through
+their existing C++ interfaces.
 `managed_path.c` validates generation names and checks the logical pending,
 installed and import paths. It follows the deepest existing component for
 containment and reports symbolic links at the parent or generation leaf.
@@ -3663,10 +3665,11 @@ validates the Nickelodeon mode, computes the cache key from the canonical
 expansion paths and native metadata, and orders base and pack preparation.
 The shared file services measure expansion inputs and installer ZIPs.
 C89 also formats the sizes and modification times in the decimal
-file-clock representation used by existing cache keys. The host selects
-the clock representation, formats native errors, supplies SDL
-preferences and opens the media marker through the shared C89 append
-service. C89 writes the optional resource path and the content path
+file-clock representation used by existing cache keys. `media.c` supplies
+the SDL preferences directory, uses the shared file-clock selector and
+retains the first callback diagnostic for startup. The coordinator opens
+the media marker through the shared append service. C89 writes the
+optional resource path and the content path
 before formatting the description
 in source order. Each output is written only after its complete byte length
 fits, including the terminator.
@@ -3684,7 +3687,8 @@ publication. The C89 stage owner verifies the parent before cleaning
 up the private tree. The C coordinator builds the final path from the
 prepared root and the stock pack title. The stage dispatches either to
 the shared C89 stock ISO importer or to the C89 community installer.
-The host formats the native diagnostics.
+The C89 host formats native errors through the shared file and expansion
+diagnostic services.
 `media_installer.c` checks the size of the community ZIP, reads an immutable
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size

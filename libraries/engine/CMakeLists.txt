@@ -121,7 +121,7 @@ if(NOT WIN32)
   set_target_properties(engine-native-files-posix-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
   add_test(NAME engine-native-files-posix COMMAND engine-native-files-posix-test)
 endif()
-add_library(mm-file-identity STATIC src/file_identity.c)
+add_library(mm-file-identity STATIC src/file_identity.c src/file_diagnostics.c)
 target_link_libraries(mm-file-identity PUBLIC mm-native-files PRIVATE mm-engine-c89)
 set_target_properties(mm-file-identity PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_library(mm-file-font-host STATIC src/file_font_host.c src/file_font_locations.c)
@@ -139,7 +139,7 @@ add_library(mm-native-iso STATIC src/native_iso.c src/native_iso_cache.c src/nat
 target_link_libraries(mm-native-iso PUBLIC mm-native-input PRIVATE mm-file-identity)
 set_target_properties(mm-native-iso PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 if(NOT WIN32)
-  # Match ISO caches produced by the former std::filesystem adapter, including
+  # Match caches produced by the former std::filesystem adapter, including
   # Clang builds configured to use libstdc++.
   include(CheckCXXSourceCompiles)
   check_cxx_source_compiles([=[
@@ -148,9 +148,9 @@ if(NOT WIN32)
     #error This build uses a different C++ standard library
     #endif
     int main() { return 0; }
-  ]=] MM_ISO_USES_LIBSTDCXX)
-  if(MM_ISO_USES_LIBSTDCXX)
-    target_compile_definitions(mm-native-iso PRIVATE MM_ISO_USES_LIBSTDCXX)
+  ]=] MM_FILE_USES_LIBSTDCXX)
+  if(MM_FILE_USES_LIBSTDCXX)
+    target_compile_definitions(mm-file-identity PRIVATE MM_FILE_USES_LIBSTDCXX)
   endif()
 endif()
 add_library(mm-native-movie-publish STATIC src/native_movie_publish.c src/native_stage.c src/native_movie_save.c)
@@ -1784,6 +1784,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_plan.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_publish.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/file_identity.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/file_diagnostics.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/wide.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/resource_cache.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/resource_manager.c"

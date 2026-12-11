@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_iso.h"
 #include "embedded_midi.h"
+#include "mm/file_diagnostics.h"
 #include "mm/native_content.h"
 #include "mm/native_iso_diagnostics.h"
 #include <SDL3/SDL.h>
@@ -74,7 +75,7 @@ static int set_asset(void *context, const char *variable, const char *path)
 
 static void report_error(char *message)
 {
-    fprintf(stderr, "ISO content error: %s\n", message ? message : mm_native_iso_memory_error());
+    fprintf(stderr, "ISO content error: %s\n", message ? message : mm_diagnostic_memory_error());
     free(message);
 }
 

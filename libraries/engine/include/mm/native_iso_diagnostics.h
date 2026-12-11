@@ -12,7 +12,6 @@ char *mm_native_iso_cache_error(const MMNativeIsoCacheRequest *, MMNativeIsoCach
                                 const MMNativeIsoCachePrepareFailure *);
 char *mm_native_iso_asset_error(const char *path, int native_error);
 char *mm_native_iso_encoding_error(int native_error);
-const char *mm_native_iso_memory_error(void);
 
 #ifdef __cplusplus
 }

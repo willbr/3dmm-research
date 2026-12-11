@@ -8,6 +8,7 @@
 #include <time.h>
 #endif
 #include "mm/native_iso_cache.h"
+#include "mm/file_diagnostics.h"
 #include "mm/native_files.h"
 #include "mm/native_path.h"
 #include "mm/native_stdio.h"
@@ -429,14 +430,9 @@ void mm_native_iso_cache_prepared_clear(MMNativeIsoCachePrepared *prepared)
 
 MMFileClock mm_native_iso_cache_clock(void)
 {
-#ifdef _WIN32
-    return MM_FILE_CLOCK_WINDOWS_FILETIME;
-#elif defined(MM_ISO_USES_LIBSTDCXX)
-    return MM_FILE_CLOCK_GNU_NANOSECONDS;
-#else
+    const MMFileClock clock = mm_file_cache_clock();
     /* The previous libc++ ISO cache stored the count as signed 64-bit. */
-    return MM_FILE_CLOCK_UNIX_NANOSECONDS_64;
-#endif
+    return clock == MM_FILE_CLOCK_UNIX_NANOSECONDS ? MM_FILE_CLOCK_UNIX_NANOSECONDS_64 : clock;
 }
 
 MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *request,

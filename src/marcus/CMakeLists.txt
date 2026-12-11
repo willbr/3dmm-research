@@ -64,7 +64,7 @@ foreach(name fthm fthms stmb sscl)
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/transport_sprites.h" CONTENT "${transport_sprite_code}" @ONLY)
 
-add_executable(marcus WIN32 main.c media.cpp media_prepare.c media_pack.c media_installer.c ribbon.c ui.c settings.c dialog_views.c dialog_widgets.c prop_fields.c storyboard_view.c transport_skin.c prop_gizmo.c transform_gizmo.c imgui_bindings.cpp movie_browser.c movie_browser_preferences.c scene_organiser.c background_browser.c text_dialog.c caption_editor.c animation_dialog.c animation_editor.c costume_dialog.c sound_dialog.c camera_picker.c storyboard_editor.c storyboard_editor_backend.cpp)
+add_executable(marcus WIN32 main.c media.c media_prepare.c media_pack.c media_installer.c ribbon.c ui.c settings.c dialog_views.c dialog_widgets.c prop_fields.c storyboard_view.c transport_skin.c prop_gizmo.c transform_gizmo.c imgui_bindings.cpp movie_browser.c movie_browser_preferences.c scene_organiser.c background_browser.c text_dialog.c caption_editor.c animation_dialog.c animation_editor.c costume_dialog.c sound_dialog.c camera_picker.c storyboard_editor.c storyboard_editor_backend.cpp)
 target_sources(marcus PRIVATE media_installer_sdl.c media_pack_files.c)
 add_dependencies(marcus marcus-preview)
 find_package(Threads REQUIRED)
@@ -73,7 +73,7 @@ target_include_directories(marcus PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 set_target_properties(marcus PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_definitions(marcus PRIVATE MARCUS_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_link_libraries(marcus PRIVATE marcus-player cimgui-sdl3 imguizmo SDL3::SDL3-static mm-engine-c89 mm-v3dmm Threads::Threads)
-target_link_libraries(marcus PRIVATE mm-expansion mm-zip mm-file-identity mm-native-iso mm-native-movie-publish)
+target_link_libraries(marcus PRIVATE mm-expansion-native mm-zip mm-file-identity mm-native-iso mm-native-movie-publish)
 kauai_copy_midi_assets(marcus)
 add_custom_command(TARGET marcus POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_if_different

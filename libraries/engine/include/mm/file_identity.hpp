@@ -7,14 +7,6 @@
 
 namespace MM
 {
-#ifdef _WIN32
-inline constexpr auto CacheFileClock = MM_FILE_CLOCK_WINDOWS_FILETIME;
-#elif defined(__GLIBCXX__)
-inline constexpr auto CacheFileClock = MM_FILE_CLOCK_GNU_NANOSECONDS;
-#else
-inline constexpr auto CacheFileClock = MM_FILE_CLOCK_UNIX_NANOSECONDS;
-#endif
-
 inline std::error_code NativeFileError(int code)
 {
 #ifdef _WIN32
