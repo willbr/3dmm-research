@@ -1,13 +1,9 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-#include "studio_packs.h"
-#include "iso_cache_host.hpp"
-#include "mm/file_identity.hpp"
+#include "mm/stock_iso_diagnostics.hpp"
+#include "mm/iso_diagnostics.hpp"
 #include "mm/nick_expansion.h"
-#include "mm/stock_iso.h"
-#include <cstdlib>
-#include <memory>
 #include <stdexcept>
-namespace StudioPacks
+namespace MM
 {
 namespace
 {
@@ -108,10 +104,9 @@ void CheckFixup(MMNickFixupApplyResult result)
     }
 }
 
-[[noreturn]] void ThrowCreateDirectory(char *path, int nativeError)
+[[noreturn]] void ThrowCreateDirectory(const char *path, int nativeError)
 {
-    const std::unique_ptr<char, decltype(&std::free)> failedPath(path, std::free);
-    if (!failedPath)
+    if (!path)
         throw std::runtime_error("Cannot create ISO work directory");
 #if defined(__GLIBCXX__) && !defined(_WIN32)
     constexpr auto operation = "cannot create directory";
@@ -120,10 +115,10 @@ void CheckFixup(MMNickFixupApplyResult result)
 #else
     constexpr auto operation = "create_directory";
 #endif
-    throw fs::filesystem_error(operation, fs::u8path(failedPath.get()), MM::NativeFileError(nativeError));
+    throw fs::filesystem_error(operation, fs::u8path(path), NativeFileError(nativeError));
 }
 
-void CheckReconstruction(MMStockIsoImportError &error)
+void CheckReconstruction(const MMStockIsoImportError &error)
 {
     switch (error.reconstruction)
     {
@@ -145,27 +140,19 @@ void CheckReconstruction(MMStockIsoImportError &error)
     case MM_NICK_IMPORT_WRITE_ERROR:
         throw std::runtime_error("Cannot write pack staging data");
     case MM_NICK_IMPORT_INPUT_ERROR:
-    {
-        const std::unique_ptr<char, decltype(&std::free)> path(error.nick.path, std::free);
-        CheckInput(error.nick.input, path.get(), error.nick.native_error);
+        CheckInput(error.nick.input, error.nick.path, error.nick.native_error);
         return;
-    }
     case MM_NICK_IMPORT_ZIP_ERROR:
         CheckZip(error.nick.zip);
         return;
     case MM_NICK_IMPORT_HASH_OPEN_ERROR:
-    {
-        const std::unique_ptr<char, decltype(&std::free)> path(error.nick.path, std::free);
-        throw std::runtime_error(std::string("Cannot hash file: ") + path.get());
-    }
+        throw std::runtime_error(std::string("Cannot hash file: ") + error.nick.path);
     case MM_NICK_IMPORT_HASH_READ_ERROR:
         throw std::runtime_error("Cannot finish hashing file");
     case MM_NICK_IMPORT_ARCHIVE_ERROR:
-        MM::ThrowNickNativeError(error.nick.archive);
+        ThrowNickNativeError(error.nick.archive);
     case MM_NICK_IMPORT_RENAME_ERROR:
     {
-        const std::unique_ptr<char, decltype(&std::free)> source(error.nick.path, std::free);
-        const std::unique_ptr<char, decltype(&std::free)> destination(error.nick.destination, std::free);
 #if defined(__GLIBCXX__) && !defined(_WIN32)
         constexpr auto operation = "cannot rename";
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
@@ -173,62 +160,65 @@ void CheckReconstruction(MMStockIsoImportError &error)
 #else
         constexpr auto operation = "rename";
 #endif
-        throw fs::filesystem_error(operation, fs::u8path(source.get()), fs::u8path(destination.get()),
-                                   MM::NativeFileError(error.nick.native_error));
+        throw fs::filesystem_error(operation, fs::u8path(error.nick.path), fs::u8path(error.nick.destination),
+                                   NativeFileError(error.nick.native_error));
     }
     }
 }
 
 } // namespace
-void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
+[[noreturn]] void ThrowStockIsoError(const MMStockIsoSource &source, const char *output, MMStockIsoResult result,
+                                    const MMStockIsoImportError &error)
 {
-    const auto fixupPath = fixups.u8string();
-    MMStockIsoImportError error{};
-    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), iso.u8string().c_str(), baseISO.u8string().c_str(),
-                                fixupPath.c_str(), output.u8string().c_str(), &error))
+    switch (result)
     {
     case MM_STOCK_ISO_OK:
-        return;
+        break;
     case MM_STOCK_ISO_LOOSE_ONLY:
         throw std::runtime_error("Install Frankie's Expansion from its extracted content folder");
     case MM_STOCK_ISO_NEEDS_SUPPORT:
         throw std::runtime_error("Nickelodeon ISO installation needs the base-game ISO and image fixups");
     case MM_STOCK_ISO_DISC_ERROR:
-        StudioISO::FailRead(error.disc_status, error.disc == MM_STOCK_ISO_BASE_DISC ? baseISO : iso,
-                            error.native_error, error.disc_member);
+        ThrowIsoReadError(error.disc_status,
+                          fs::u8path(error.disc == MM_STOCK_ISO_BASE_DISC ? source.base_image : source.image),
+                          error.native_error, error.disc_member);
     case MM_STOCK_ISO_ZIP_ERROR:
         CheckZip(error.zip);
-        return;
+        break;
     case MM_STOCK_ISO_FIXUP_READ_ERROR:
-        CheckInput(error.fixup_input, fixupPath.c_str(), error.native_error);
-        return;
+        CheckInput(error.fixup_input, source.fixups_path, error.native_error);
+        break;
     case MM_STOCK_ISO_MANIFEST_ERROR:
         CheckManifest(error.manifest, error.field);
-        return;
+        break;
     case MM_STOCK_ISO_RECONSTRUCTION_ERROR:
         CheckReconstruction(error);
-        return;
+        break;
     case MM_STOCK_ISO_STAGE_OCCUPIED:
         throw std::runtime_error("ISO output must be empty staging");
     case MM_STOCK_ISO_STAGE_ERROR:
+    {
+        const auto directory = fs::u8path(output);
         if (!error.stage_scanning)
-            throw MM::FileStatusError(output, error.native_error);
+            throw FileStatusError(directory, error.native_error);
 #if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("cannot check if file is empty", output, MM::NativeFileError(error.native_error));
+        throw fs::filesystem_error("cannot check if file is empty", directory, NativeFileError(error.native_error));
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", output,
-                                   MM::NativeFileError(error.native_error));
+        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", directory,
+                                   NativeFileError(error.native_error));
 #else
-        throw fs::filesystem_error("is_empty", output, MM::NativeFileError(error.native_error));
+        throw fs::filesystem_error("is_empty", directory, NativeFileError(error.native_error));
 #endif
+    }
     case MM_STOCK_ISO_WRITE_ERROR:
         throw std::runtime_error("Cannot write pack staging data");
     case MM_STOCK_ISO_WORKSPACE_PARENT_ERROR:
-        throw MM::CanonicalFileError(output, error.native_error);
+        throw CanonicalFileError(fs::u8path(output), error.native_error);
     case MM_STOCK_ISO_WORKSPACE_CREATE_ERROR:
         ThrowCreateDirectory(error.workspace_path, error.native_error);
     case MM_STOCK_ISO_MEMORY:
         throw std::bad_alloc();
     }
+    throw std::runtime_error("Cannot import stock ISO");
 }
-} // namespace StudioPacks
+} // namespace MM

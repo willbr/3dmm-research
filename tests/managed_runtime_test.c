@@ -1,6 +1,10 @@
 /* Licensed under the MIT License. */
 #include "mm/managed_pack.h"
 #include "mm/managed_runtime.h"
+#include "mm/native_files.h"
+#include "mm/native_path.h"
+#include "mm/native_stage.h"
+#include "stock_iso_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,6 +50,7 @@ typedef struct IsoStageFixture
 {
     const char *expected;
     char failure;
+    const char *output;
 } IsoStageFixture;
 
 static int iso_step(void *context, char step)
@@ -55,14 +60,22 @@ static int iso_step(void *context, char step)
     return fixture->failure != step;
 }
 
-static int iso_reserve(void *context)
+static const char *iso_reserve(void *context)
 {
-    return iso_step(context, 'R');
+    const IsoStageFixture *fixture = context;
+    int error;
+    if (!iso_step(context, 'R'))
+        return NULL;
+    CHECK(mm_native_directory_create_utf8(fixture->output, 1, &error) == MM_NATIVE_DIRECTORY_CREATED);
+    return fixture->output;
 }
 
-static int iso_import(void *context)
+static void iso_import_error(void *context, const MMStockIsoSource *source, const char *output,
+                             MMStockIsoResult result, const MMStockIsoImportError *error)
 {
-    return iso_step(context, 'I');
+    const IsoStageFixture *fixture = context;
+    CHECK(!iso_step(context, 'I') && source->pack == MM_STOCK_DORAEMON && !strcmp(output, fixture->output));
+    CHECK(result == MM_STOCK_ISO_DISC_ERROR && error->disc == MM_STOCK_ISO_EXPANSION_DISC && error->native_error);
 }
 
 static int iso_stage_folder(void *context)
@@ -72,15 +85,18 @@ static int iso_stage_folder(void *context)
 
 static int iso_remove(void *context, const char *name, int best_effort)
 {
+    const MMStockExpansionDefinition *pack = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+    size_t index;
     if (!name)
         return iso_step(context, best_effort ? 'x' : 'X');
-    CHECK(!strcmp(name, "first.3CN") || !strcmp(name, "second.3TH"));
-    if (name[0] == 'f')
-    {
-        const int removed = iso_step(context, best_effort ? 'a' : 'A');
-        return !best_effort && removed;
-    }
-    return iso_step(context, best_effort ? 'b' : 'B');
+    for (index = 0; index < pack->archive_count; ++index)
+        if (!strcmp(name, pack->archives[index]))
+        {
+            const int removed = iso_step(context, (char)((best_effort ? 'a' : 'A') + index));
+            return removed && !(best_effort && !index);
+        }
+    CHECK(0);
+    return 0;
 }
 
 static void iso_discard_stage(void *context)
@@ -90,19 +106,33 @@ static void iso_discard_stage(void *context)
 
 static void test_iso_staging(void)
 {
-    const char *const names[] = {"first.3CN", "second.3TH"};
-    const IsoStageFixture cases[] = {{"RISABX", 0}, {"R", 'R'}, {"RIabx", 'I'}, {"RISabx", 'S'},
-                                     {"RISAabxD", 'A'}, {"RISABXabxD", 'X'}};
+    const IsoStageFixture cases[] = {
+        {"RSABCDEFGHX", 0, NULL}, {"R", 'R', NULL}, {"RIabcdefghx", 'I', NULL}, {"RSabcdefghx", 'S', NULL},
+        {"RSAabcdefghxD", 'A', NULL}, {"RSABCDEFGHXabcdefghxD", 'X', NULL}};
     IsoStageFixture fixture;
-    MMManagedIsoStageServices host = {NULL, iso_reserve, iso_import, iso_stage_folder, iso_remove, iso_discard_stage};
+    MMManagedIsoStageServices host = {NULL, iso_reserve, iso_import_error, iso_stage_folder, iso_remove,
+                                      iso_discard_stage};
     size_t i;
     host.context = &fixture;
     for (i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
     {
+        MMStockIsoSource source = {MM_STOCK_DORAEMON, NULL, NULL, NULL};
+        MMNativeStage *stage;
+        char image[1024];
+        int status;
         fixture = cases[i];
-        CHECK(mm_managed_stage_iso(names, sizeof(names) / sizeof(*names), &host) ==
+        stage = mm_native_stage_open(".", "iso-stage-test-", "import", &status);
+        CHECK(stage && status == MM_NATIVE_STAGE_OK);
+        fixture.output = mm_native_stage_path(stage);
+        CHECK(strlen(mm_native_stage_directory(stage)) + sizeof("/fixture.iso") <= sizeof(image));
+        sprintf(image, "%s/fixture.iso", mm_native_stage_directory(stage));
+        source.image = image;
+        if (fixture.failure != 'I')
+            CHECK(write_stock_iso_fixture(image, "archive fixture"));
+        CHECK(mm_managed_stage_iso(&source, &host) ==
               (fixture.failure ? MM_MANAGED_HOST_ERROR : MM_MANAGED_OK));
         CHECK(!*fixture.expected);
+        CHECK(mm_native_stage_remove_tree(stage));
     }
 }
 

@@ -6,7 +6,6 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
-#include <memory>
 #include <stdexcept>
 
 namespace MM
@@ -18,10 +17,15 @@ namespace fs = std::filesystem;
 {
     throw std::runtime_error(message);
 }
+struct NativeError : MMNickNativeError
+{
+    ~NativeError() { std::free(path); }
+};
+
 struct ArchivePaths
 {
     const std::string sourceName, secondaryName, outputName;
-    MMNickNativeError nativeIssue{};
+    NativeError nativeIssue{};
     MMNickNativePaths native;
 
     ArchivePaths(const fs::path &source, const fs::path &secondary, const fs::path &destination)
@@ -29,8 +33,6 @@ struct ArchivePaths
           outputName(destination.u8string()),
           native{sourceName.c_str(), secondaryName.c_str(), outputName.c_str(), &nativeIssue}
     {}
-
-    ~ArchivePaths() { std::free(nativeIssue.path); }
 
     MMNickReconstructionHost Host()
     {
@@ -49,28 +51,27 @@ struct ArchivePaths
 
 } // namespace
 
-[[noreturn]] void ThrowNickNativeError(MMNickNativeError &error)
+[[noreturn]] void ThrowNickNativeError(const MMNickNativeError &error)
 {
-    const std::unique_ptr<char, decltype(&std::free)> path(error.path, std::free);
-    error.path = nullptr;
+    const auto path = error.path;
     const auto native = NativeFileError(error.native_error);
     switch (error.result)
     {
     case MM_NICK_NATIVE_RECONSTRUCTION:
-        Fail(std::string(error.message) + (path ? fs::u8path(path.get()).string() : std::string{}));
+        Fail(std::string(error.message) + (path ? fs::u8path(path).string() : std::string{}));
     case MM_NICK_NATIVE_MEMORY:
         throw std::bad_alloc();
     case MM_NICK_NATIVE_STATUS:
-        throw FileStatusError(fs::u8path(path.get()), error.native_error);
+        throw FileStatusError(fs::u8path(path), error.native_error);
     case MM_NICK_NATIVE_ABSOLUTE:
         if (native == std::errc::not_enough_memory)
             throw std::bad_alloc();
 #if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("cannot make absolute path", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("cannot make absolute path", fs::u8path(path), native);
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in absolute", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("in absolute", fs::u8path(path), native);
 #else
-        throw fs::filesystem_error("absolute", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("absolute", fs::u8path(path), native);
 #endif
     case MM_NICK_NATIVE_ENCODING:
         if (native == std::errc::not_enough_memory)
@@ -79,45 +80,45 @@ struct ArchivePaths
     case MM_NICK_NATIVE_PATH_LIMIT:
         Fail("Archive path exceeds the core's 255-byte limit");
     case MM_NICK_NATIVE_OUTPUT_EXISTS:
-        Fail("Output already exists: " + fs::u8path(path.get()).string());
+        Fail("Output already exists: " + fs::u8path(path).string());
     case MM_NICK_NATIVE_STAGE_OCCUPIED:
         Fail(error.message);
     case MM_NICK_NATIVE_STAGE_SCAN:
 #if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("cannot check if file is empty", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("cannot check if file is empty", fs::u8path(path), native);
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path), native);
 #else
-        throw fs::filesystem_error("is_empty", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("is_empty", fs::u8path(path), native);
 #endif
     case MM_NICK_NATIVE_LIST_OPEN:
 #if defined(__GLIBCXX__) && !defined(_WIN32)
-        throw fs::filesystem_error("directory iterator cannot open directory", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("directory iterator cannot open directory", fs::u8path(path), native);
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path), native);
 #else
-        throw fs::filesystem_error("directory_iterator::directory_iterator", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("directory_iterator::directory_iterator", fs::u8path(path), native);
 #endif
     case MM_NICK_NATIVE_LIST_NEXT:
 #if defined(__GLIBCXX__) && !defined(_WIN32)
         throw fs::filesystem_error("directory iterator cannot advance", native);
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error(std::string("in directory_iterator::operator++(): at root \"") + path.get() + '"',
+        throw fs::filesystem_error(std::string("in directory_iterator::operator++(): at root \"") + path + '"',
                                    native);
 #else
         throw fs::filesystem_error("directory_iterator::operator++", native);
 #endif
     case MM_NICK_NATIVE_FIXUP_STATUS:
 #ifdef _WIN32
-        throw fs::filesystem_error("directory_entry::status", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("directory_entry::status", fs::u8path(path), native);
 #else
-        throw FileStatusError(fs::u8path(path.get()), error.native_error);
+        throw FileStatusError(fs::u8path(path), error.native_error);
 #endif
     case MM_NICK_NATIVE_FIXUP_SIZE:
 #if defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw fs::filesystem_error("in file_size", fs::u8path(path.get()), native);
+        throw fs::filesystem_error("in file_size", fs::u8path(path), native);
 #else
-        throw FileMetadataError(fs::u8path(path.get()), true, error.native_error);
+        throw FileMetadataError(fs::u8path(path), true, error.native_error);
 #endif
     case MM_NICK_NATIVE_OK:
         break;
@@ -133,7 +134,7 @@ bool ConvertNickExpansion(const std::string &source, const std::string &baseReso
     try
     {
         MMNickReconstructionStats converted;
-        MMNickNativeError issue;
+        NativeError issue{};
         const bool ok = mm_nick_native_convert_utf8(fs::path(source).u8string().c_str(),
                                                    fs::path(baseResources).u8string().c_str(),
                                                    fs::path(output).u8string().c_str(), &converted, &issue);
@@ -181,7 +182,7 @@ bool ExportNickImages(const std::string &source, const std::string &output, std:
     error.clear();
     try
     {
-        MMNickNativeError issue;
+        NativeError issue{};
         if (mm_nick_native_export_images_utf8(fs::path(source).u8string().c_str(), fs::path(output).u8string().c_str(),
                                               nullptr, nullptr, &issue) < 0)
             ThrowNickNativeError(issue);
@@ -200,7 +201,7 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
     error.clear();
     try
     {
-        MMNickNativeError issue;
+        NativeError issue{};
         if (!mm_nick_native_replace_images_utf8(fs::path(source).u8string().c_str(),
                                                fs::path(images).u8string().c_str(),
                                                fs::path(output).u8string().c_str(), &issue))
@@ -220,7 +221,7 @@ bool StreamNickNonImageState(const std::string &source, int (*write)(void *, con
     error.clear();
     try
     {
-        MMNickNativeError issue;
+        NativeError issue{};
         if (!mm_nick_native_stream_state_utf8(fs::path(source).u8string().c_str(), write, context, &issue))
             ThrowNickNativeError(issue);
         return true;

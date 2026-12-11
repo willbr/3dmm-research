@@ -64,9 +64,9 @@ MarcusInstallerResult marcus_install_community_pack(const MMStockExpansionDefini
                                                    MarcusInstallerRun, void *context, int *size_error);
 
 /* Use SDL to launch the installer reader in the background and wait. */
-MarcusInstallerResult marcus_install_community_pack_sdl(const MMStockExpansionDefinition *, const char *archive,
-                                                       const char *member, const char *stage, const char *output,
-                                                       int *size_error);
+MarcusInstallerResult marcus_install_community_pack_sdl(void *, const MMStockExpansionDefinition *, const char *archive,
+                                                        const char *member, const char *stage, const char *output,
+                                                        int *size_error);
 
 #ifdef __cplusplus
 }

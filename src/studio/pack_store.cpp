@@ -5,6 +5,7 @@
 #include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
 #include "mm/stock_content.h"
+#include "mm/stock_iso_diagnostics.hpp"
 #include <algorithm>
 #include <exception>
 #include <fstream>
@@ -304,29 +305,32 @@ struct FolderStaging
 struct IsoStaging
 {
     Store &store;
-    const fs::path &root, &iso, &baseISO, &fixups;
+    const fs::path &root;
     Staged stage;
     fs::path temporary;
+    std::string output;
     ManagedFiles files{temporary, {}};
 
-    static int Reserve(void *context)
+    static const char *Reserve(void *context)
     {
         auto &binding = *static_cast<IsoStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &) {
+        const int reserved = binding.files.Attempt([&](const fs::path &) {
             binding.temporary = Checked(binding.root, ".imports", NewGeneration());
+            binding.output = binding.temporary.u8string();
             fs::create_directories(binding.temporary.parent_path());
             if (!fs::create_directory(binding.temporary))
                 throw std::runtime_error("ISO staging directory already exists");
             return 1;
         });
+        return reserved ? binding.output.c_str() : nullptr;
     }
 
-    static int Import(void *context)
+    static void ImportError(void *context, const MMStockIsoSource *source, const char *output,
+                            MMStockIsoResult result, const MMStockIsoImportError *error)
     {
         auto &binding = *static_cast<IsoStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &directory) {
-            ImportISO(binding.stage.id, binding.iso, binding.baseISO, binding.fixups, directory);
-            return 1;
+        binding.files.Attempt([&](const fs::path &) -> int {
+            MM::ThrowStockIsoError(*source, output, result, *error);
         });
     }
 
@@ -517,12 +521,28 @@ Staged Store::StageFolder(Id id, const fs::path &source)
 }
 Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups)
 {
-    const auto &definition = Def(id);
-    IsoStaging binding{*this, root, iso, baseISO, fixups, {id, {}, {}}, {}};
-    const MMManagedIsoStageServices services{&binding, IsoStaging::Reserve, IsoStaging::Import, IsoStaging::StageFolder,
+    Def(id);
+    const auto image = iso.u8string(), base = baseISO.u8string(), corrections = fixups.u8string();
+    const MMStockIsoSource source{static_cast<MMStockExpansion>(id), image.c_str(), base.c_str(), corrections.c_str()};
+    IsoStaging binding{*this, root, {id, {}, {}}, {}, {}};
+    const MMManagedIsoStageServices services{&binding, IsoStaging::Reserve, IsoStaging::ImportError, IsoStaging::StageFolder,
                                              IsoStaging::RemoveImport, IsoStaging::DiscardStage};
-    binding.files.Check(mm_managed_stage_iso(definition.archives, definition.archive_count, &services));
+    binding.files.Check(mm_managed_stage_iso(&source, &services));
     return std::move(binding.stage);
+}
+void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
+{
+    struct ImportError : MMStockIsoImportError
+    {
+        ~ImportError() { mm_stock_iso_error_dispose(this); }
+    } error{};
+    const auto image = iso.u8string(), base = baseISO.u8string(), corrections = fixups.u8string();
+    const auto directory = output.u8string();
+    const MMStockIsoSource source{static_cast<MMStockExpansion>(id), image.c_str(), base.c_str(), corrections.c_str()};
+    const auto result = mm_stock_import_iso(source.pack, source.image, source.base_image, source.fixups_path,
+                                            directory.c_str(), &error);
+    if (result != MM_STOCK_ISO_OK)
+        MM::ThrowStockIsoError(source, directory.c_str(), result, error);
 }
 void Store::Publish(Staged &stage)
 {

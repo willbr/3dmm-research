@@ -6458,10 +6458,10 @@ and returns distinct results for metadata, size, open, extraction, output,
 and launch errors. The C++ host formats these results.
 
 The C89 media coordinator now builds pack destinations and supplies
-typed import requests to the native stage. The stage dispatches ISO
-imports through the shared Studio importer and community ZIPs through
-the C89 installer after reserving a private directory. Both paths share
-cache admission, publication and cleanup.
+typed import requests to the native stage. The stage dispatches stock
+ISOs to the shared C89 importer and community ZIPs through the C89
+installer after reserving a private directory. Both paths share cache
+admission, publication and cleanup.
 
 The stock ISO importer shared by Studio and Marcus now checks the empty
 output stage through native C89 files. It writes Doraemon archives from
@@ -6482,7 +6482,7 @@ returns the paths and native error on failure.
 
 C89 now measures and reads the Nickelodeon fixup ZIP, owns each predictor
 and mutable residual, and hashes the reopened saved images before publishing
-the archives. The host supplies converter operations and formats diagnostics.
+the archives. The host formats diagnostics.
 
 The native ISO reader now fills C89-owned disc member buffers directly for
 both stock importers. Doraemon reads the complete archive set before writing.
@@ -6506,9 +6506,15 @@ matching names in archive order. The stock ISO importer links as C89
 from disc reads through archive publication. Studio and the standalone
 tools format the native errors.
 
-Next, call the native stock ISO importer directly from the managed pack
-workflow. Move the dispatch and error transfer into C89 so Marcus can
-enter the same importer without calling Studio's C++ import command.
+Studio managed staging and Marcus media staging now invoke the native
+stock ISO importer in C89. C lends the source paths, the failing operation
+and the owned error details to a shared diagnostic adapter, then releases
+the diagnostic paths. Studio retires imported archives in stock catalogue
+order and Marcus reuses a complete cache before reserving a private stage.
+
+Next, move Studio's managed ISO staging directory operations into C89.
+Keep the checked generation path, removal of known files and empty
+directories, and first-error behavior during pending-stage rollback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

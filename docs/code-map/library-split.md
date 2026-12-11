@@ -644,11 +644,14 @@ It consumes each matching name once, reads the exact measured bytes and
 checks for unmatched names after all archives have been written.
 `mm-expansion-native` links the stock ISO import through publication as C.
 The C++ adapter supplies the standalone tool interface and diagnostics.
-`managed_stage.c` reserves the ISO import directory through the host, runs
-the stock import, and stages the imported archives through folder admission.
-It retires the known temporary files in catalogue order and preserves the
-first error during best-effort cleanup. If the import cleanup fails after
-folder staging succeeds, it also discards the pending generation.
+`managed_stage.c` reserves the ISO import directory through the host, calls
+the native stock importer, and stages the imported archives through folder
+admission. Marcus calls the same importer from `media_pack_files.c`.
+Both stages borrow the same typed error for formatting, and the C importer
+releases its owned paths. The Studio stage retires the known temporary
+files in catalogue order and preserves the first error during best-effort
+cleanup. If import cleanup fails after folder staging succeeds, it also
+discards the pending generation.
 `stock_content.c` supplies the shared expansion definitions. Studio uses their
 keys, source defaults and archive names for managed packs. Studio product
 admission and Marcus mount and media preparation use the same titles and
@@ -3643,8 +3646,8 @@ stage and checks whether the target still exists after a failed
 publication. The C89 stage owner verifies the parent before cleaning
 up the private tree. The C coordinator builds the final path from the
 prepared root and the stock pack title. The stage dispatches either to
-the shared ISO importer or to the C89 community installer. The host
-binds the Studio ISO interface and formats diagnostics.
+the shared C89 stock ISO importer or to the C89 community installer.
+The host formats the native diagnostics.
 `media_installer.c` checks the size of the community ZIP, reads an immutable
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size

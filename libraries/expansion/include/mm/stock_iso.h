@@ -37,15 +37,30 @@ typedef struct MMStockIsoImportError
     MMNickImportResult reconstruction;
     MMNickImportError nick;
     int native_error, stage_scanning;
-    /* On a workspace creation error, free this optional failed path. */
+    /* Owned diagnostic paths are released by mm_stock_iso_error_dispose. */
     char *workspace_path;
 } MMStockIsoImportError;
 
 /* Import into an empty stage from UTF-8 paths. The base image and fixups
  * paths are required for Nickelodeon. The caller owns stage cleanup on
- * failure. Read error details only for their corresponding result category. */
+ * failure. The call initializes the error. Read details only for their
+ * corresponding result category and dispose of the error before reuse. */
 MMStockIsoResult mm_stock_import_iso(MMStockExpansion, const char *image, const char *base_image,
     const char *fixups_path, const char *output, MMStockIsoImportError *);
+void mm_stock_iso_error_dispose(MMStockIsoImportError *);
+
+typedef struct MMStockIsoSource
+{
+    MMStockExpansion pack;
+    const char *image, *base_image, *fixups_path;
+} MMStockIsoSource;
+
+/* Lend the request and failure details to the reporter before releasing
+ * the owned paths. The output directory still belongs to the caller. */
+typedef void (*MMStockIsoErrorReporter)(void *, const MMStockIsoSource *, const char *output,
+                                        MMStockIsoResult, const MMStockIsoImportError *);
+MMStockIsoResult mm_stock_import_iso_report(const MMStockIsoSource *, const char *output,
+                                            MMStockIsoErrorReporter, void *context);
 
 #ifdef __cplusplus
 }

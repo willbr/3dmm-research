@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
+#include "mm/iso_diagnostics.hpp"
 #include "iso_cache_host.hpp"
 #include <cerrno>
 #include <cstdlib>
@@ -18,47 +19,6 @@ namespace fs = std::filesystem;
     throw std::runtime_error(message);
 }
 
-[[noreturn]] void FailDecode(MMIsoResult result)
-{
-    switch (result)
-    {
-    case MM_ISO_SHORT_IMAGE:
-        Fail("Cannot read ISO image");
-    case MM_ISO_READ_FAILED:
-        Fail("Cannot read ISO contents");
-    case MM_ISO_SIGNATURE:
-        Fail("Expected an ISO 9660 image");
-    case MM_ISO_SECTOR_SIZE:
-        Fail("Unsupported ISO sector size");
-    case MM_ISO_TRUNCATED:
-        Fail("ISO image is truncated");
-    case MM_ISO_NO_PRIMARY:
-        Fail("ISO primary volume descriptor is missing");
-    case MM_ISO_RECORD:
-        Fail("Unsupported or corrupt ISO directory record");
-    case MM_ISO_ENDIAN:
-        Fail("Inconsistent ISO directory record");
-    case MM_ISO_EXTENT:
-        Fail("ISO file extends beyond the image");
-    case MM_ISO_VERSION:
-        Fail("Unsupported ISO file version");
-    case MM_ISO_FILENAME:
-        Fail("Unsafe ISO filename");
-    case MM_ISO_MEMORY:
-        throw std::bad_alloc();
-    case MM_ISO_DIRECTORY_SIZE:
-        Fail("Invalid ISO directory");
-    case MM_ISO_DIRECTORY_ENTRIES:
-        Fail("Ambiguous or excessive ISO directory entries");
-    case MM_ISO_REQUEST_NAME:
-        Fail("Invalid requested ISO filename");
-    case MM_ISO_REQUEST_FILE:
-    case MM_ISO_OK:
-    case MM_ISO_END:
-        break;
-    }
-    Fail("Cannot decode ISO contents");
-}
 [[noreturn]] void FailPlan(MMIsoCacheResult result)
 {
     switch (result)
@@ -223,18 +183,10 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
     if (host.error)
         std::rethrow_exception(host.error);
     if (status != MM_ISO_OK)
-        FailRead(status, image, sizeError, status == MM_ISO_REQUEST_FILE ? names[failed].c_str() : nullptr);
+        MM::ThrowIsoReadError(status, image, sizeError, status == MM_ISO_REQUEST_FILE ? names[failed].c_str() : nullptr);
     return result;
 }
 
-[[noreturn]] void FailRead(MMIsoResult result, const fs::path &image, int sizeError, const char *failedMember)
-{
-    if (sizeError)
-        throw MM::FileMetadataError(image, true, sizeError);
-    if (result == MM_ISO_REQUEST_FILE)
-        Fail(std::string("Missing or invalid ISO file: ") + failedMember);
-    FailDecode(result);
-}
 Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,
               ProductNames names)
 {
@@ -274,7 +226,7 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
             std::rethrow_exception(parentError);
         break;
     case MM_NATIVE_ISO_CACHE_PREPARE_DECODE:
-        FailDecode(failure.scan.directory);
+        MM::ThrowIsoDecodeError(failure.scan.directory);
     case MM_NATIVE_ISO_CACHE_PREPARE_SIZE:
     case MM_NATIVE_ISO_CACHE_PREPARE_TIME:
         throw MM::FileMetadataError(fs::u8path(failure.source), result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE,

@@ -209,16 +209,22 @@ static int remove_iso_import(const char *const *names, size_t count, const MMMan
     return services->remove_import(services->context, NULL, best_effort);
 }
 
-MMManagedResult mm_managed_stage_iso(const char *const *names, size_t count, const MMManagedIsoStageServices *services)
+MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const MMManagedIsoStageServices *services)
 {
+    const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(source->pack);
     void *context = services->context;
+    const char *output;
     int staged;
-    if (!services->reserve(context))
+    if (!definition)
+        return MM_MANAGED_INVALID_SOURCE;
+    output = services->reserve(context);
+    if (!output)
         return MM_MANAGED_HOST_ERROR;
-    staged = services->import_archives(context) && services->stage_folder(context);
-    if (staged && remove_iso_import(names, count, services, 0))
+    staged = mm_stock_import_iso_report(source, output, services->import_error, context) == MM_STOCK_ISO_OK &&
+             services->stage_folder(context);
+    if (staged && remove_iso_import(definition->archives, definition->archive_count, services, 0))
         return MM_MANAGED_OK;
-    remove_iso_import(names, count, services, 1);
+    remove_iso_import(definition->archives, definition->archive_count, services, 1);
     if (staged)
         services->discard_stage(context);
     return MM_MANAGED_HOST_ERROR;

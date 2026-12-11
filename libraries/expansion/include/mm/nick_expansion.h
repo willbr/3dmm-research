@@ -8,8 +8,8 @@ struct MMNickNativeError;
 
 namespace MM
 {
-// Consume the owned path and present the legacy conversion diagnostic.
-[[noreturn]] void ThrowNickNativeError(MMNickNativeError &);
+// Borrow the error and present the legacy conversion diagnostic.
+[[noreturn]] void ThrowNickNativeError(const MMNickNativeError &);
 
 struct NickConversionStats
 {

@@ -2,6 +2,7 @@
 #ifndef MM_MANAGED_PACK_H
 #define MM_MANAGED_PACK_H
 #include "mm/sha256.h"
+#include "mm/stock_iso.h"
 #include "mm/wide.h"
 
 #ifdef __cplusplus
@@ -100,9 +101,10 @@ extern "C"
     typedef struct MMManagedIsoStageServices
     {
         void *context;
-        /* Reserve a private import directory. Failure grants no ownership. */
-        int (*reserve)(void *);
-        int (*import_archives)(void *);
+        /* Reserve a private import directory and lend its UTF-8 path until
+         * cleanup. Return NULL if reservation fails. */
+        const char *(*reserve)(void *);
+        MMStockIsoErrorReporter import_error;
         int (*stage_folder)(void *);
         /* A NULL name requests non-recursive removal of the import directory.
          * An absent path counts as success. Best effort preserves the first error. */
@@ -111,7 +113,8 @@ extern "C"
         void (*discard_stage)(void *);
     } MMManagedIsoStageServices;
 
-    MMManagedResult mm_managed_stage_iso(const char *const *names, size_t count, const MMManagedIsoStageServices *);
+    /* Source names and cleanup order come from the stock pack catalogue. */
+    MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *, const MMManagedIsoStageServices *);
 
 #ifdef __cplusplus
 }

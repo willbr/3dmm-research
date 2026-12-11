@@ -50522,3 +50522,32 @@ retail sound requests. Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-nick-native-replace`, including the checksums of
 the published retail archives.
+
+### Dispatch managed stock ISO imports in C89 (11 December 2026)
+
+Studio's managed pack workflow matched `f1c105df` on a complete synthetic
+import and on diagnostics for a missing expansion disc, missing base disc,
+missing fixup ZIP, invalid ZIP and mismatched baseline digest. The checks
+confirmed that both builds retired the temporary and pending stages.
+Studio's retail import matched all 11,082 reference Nickelodeon chunks in
+decoded data and metadata. All eight imported Doraemon archives matched the
+retail disc bytes.
+
+The C-only Marcus pack staging probe imported the original Nickelodeon
+and base discs with the historical fixup ZIP. All ten published archive
+SHA-256 hashes matched the retained verified Windows import. A second
+staging request reused the complete target with the source ISO absent.
+The retail checks ran from uncompressed scratch directories.
+
+Both C-only test programs also ran on Linux x64 under QEMU. The managed
+stage checked catalogue-order cleanup and rollback. The Marcus stage
+reported a missing disc, removed the private stage after failure, and
+published all eight members from a synthetic Doraemon ISO.
+Strict C89 compilation covered Windows x86, Linux x64 and arm64 macOS.
+The C++ diagnostic adapters compiled on arm64 macOS. All 22 selected CTests
+passed on each Windows architecture.
+
+Studio and Marcus matched 32 retained retail frame positions and their
+previous VMM seek pixels. Studio matched all four retail sound requests.
+Marcus was rebuilt and relaunched. Evidence is in
+`tmp/c89-managed-stock-dispatch`.

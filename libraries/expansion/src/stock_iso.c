@@ -169,7 +169,9 @@ MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, const char *image, c
 {
     MMNickSourceBytes sources[MM_NICK_INPUT_COUNT] = {{NULL, 0}};
     MMStockIsoResult result;
-    const int stage = mm_native_directory_is_empty_utf8(output, &error->native_error, &error->stage_scanning);
+    int stage;
+    memset(error, 0, sizeof(*error));
+    stage = mm_native_directory_is_empty_utf8(output, &error->native_error, &error->stage_scanning);
     if (stage <= 0)
         return stage < 0 ? MM_STOCK_ISO_STAGE_ERROR : MM_STOCK_ISO_STAGE_OCCUPIED;
     if (pack == MM_STOCK_FRANKIE)
@@ -182,5 +184,26 @@ MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, const char *image, c
     if (result == MM_STOCK_ISO_OK)
         result = import_nick_fixups(fixups_path, output, sources, error);
     release_members(sources, MM_NICK_INPUT_COUNT);
+    return result;
+}
+
+void mm_stock_iso_error_dispose(MMStockIsoImportError *error)
+{
+    free(error->workspace_path);
+    free(error->nick.path);
+    free(error->nick.destination);
+    free(error->nick.archive.path);
+    memset(error, 0, sizeof(*error));
+}
+
+MMStockIsoResult mm_stock_import_iso_report(const MMStockIsoSource *source, const char *output,
+                                            MMStockIsoErrorReporter report, void *context)
+{
+    MMStockIsoImportError error;
+    const MMStockIsoResult result = mm_stock_import_iso(source->pack, source->image, source->base_image,
+                                                       source->fixups_path, output, &error);
+    if (result != MM_STOCK_ISO_OK && report)
+        report(context, source, output, result, &error);
+    mm_stock_iso_error_dispose(&error);
     return result;
 }

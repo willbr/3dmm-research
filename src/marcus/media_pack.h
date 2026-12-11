@@ -4,6 +4,7 @@
 #include "media_installer.h"
 #include "mm/native_path.h"
 #include "mm/stock_content.h"
+#include "mm/stock_iso.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -61,9 +62,8 @@ typedef struct MarcusMediaPackFiles
     void *context;
     void (*scan_error)(void *, const char *directory, MMNativeScanOperation, const char *leaf, int native_error);
     int (*names_equal)(const char *, const char *);
-    int (*import_iso)(void *, MMStockExpansion, const char *image, const char *base, const char *fixups,
-                      const char *output);
-    MarcusInstallerResult (*install_community)(const MMStockExpansionDefinition *, const char *archive,
+    MMStockIsoErrorReporter iso_error;
+    MarcusInstallerResult (*install_community)(void *, const MMStockExpansionDefinition *, const char *archive,
                                                const char *member, const char *stage, const char *output,
                                                int *size_error);
     void (*installer_error)(void *, const MMStockExpansionDefinition *, const char *archive,

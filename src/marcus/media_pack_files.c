@@ -85,8 +85,15 @@ static int populate(void *context)
         return 0;
     }
     if (!input->member)
-        return host->import_iso(host->context, input->id, input->source, input->base, input->fixups, output);
-    result = host->install_community(stage->pack, input->source, input->member,
+    {
+        MMStockIsoSource source = {0};
+        source.pack = input->id;
+        source.image = input->source;
+        source.base_image = input->base;
+        source.fixups_path = input->fixups;
+        return mm_stock_import_iso_report(&source, output, host->iso_error, host->context) == MM_STOCK_ISO_OK;
+    }
+    result = host->install_community(host->context, stage->pack, input->source, input->member,
                                      mm_native_stage_directory(stage->stage), output, &error);
     if (result != MARCUS_INSTALLER_OK)
         host->installer_error(host->context, stage->pack, input->source, result, error);

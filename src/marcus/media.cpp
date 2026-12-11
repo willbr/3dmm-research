@@ -2,9 +2,9 @@
 #include "media_pack.h"
 #include "media_prepare.h"
 #include "iso_cache_host.hpp"
-#include "studio_packs.h"
 #include "mm/native_files.h"
 #include "mm/file_identity.hpp"
+#include "mm/stock_iso_diagnostics.hpp"
 #include <SDL3/SDL.h>
 #include <exception>
 #include <memory>
@@ -103,13 +103,11 @@ struct MediaHost
         });
     }
 
-    static int ImportIso(void *context, MMStockExpansion pack, const char *image, const char *base, const char *fixups,
-                         const char *output)
+    static void ImportIsoError(void *context, const MMStockIsoSource *source, const char *output,
+                               MMStockIsoResult result, const MMStockIsoImportError *error)
     {
-        return Attempt<MediaHost>(context, 0, [&](MediaHost &) {
-            StudioPacks::ImportISO(static_cast<StudioPacks::Id>(pack), fs::u8path(image),
-                                   fs::u8path(base ? base : ""), fs::u8path(fixups ? fixups : ""), fs::u8path(output));
-            return 1;
+        Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
+            MM::ThrowStockIsoError(*source, output, result, *error);
         });
     }
 
@@ -179,7 +177,7 @@ try
     const MarcusMediaOutput output{resources, content, description, resourcesSize, contentSize, descriptionSize};
     const MarcusMediaPackFiles packs{&host, MediaHost::ScanError, [](const char *a, const char *b) {
                                          return int(SDL_strcasecmp(a, b) == 0);
-                                     }, MediaHost::ImportIso, marcus_install_community_pack_sdl,
+                                     }, MediaHost::ImportIsoError, marcus_install_community_pack_sdl,
                                      MediaHost::InstallerError, SDL_Delay, MediaHost::PathError};
     const MarcusMediaServices services{&host, executable ? executable : "", workspace, MM::CacheFileClock,
                                         MM::ISOFileClock, nullptr, nullptr, MediaHost::FileError, MediaHost::BaseRequest,
