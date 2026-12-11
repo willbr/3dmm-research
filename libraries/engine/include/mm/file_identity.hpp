@@ -4,10 +4,7 @@
 
 #include "file_identity.h"
 #include "native_path.h"
-#include <cerrno>
-#include <cstdlib>
 #include <filesystem>
-#include <memory>
 
 namespace MM
 {
@@ -53,29 +50,6 @@ inline std::filesystem::filesystem_error FileStatusError(const std::filesystem::
 #endif
 }
 
-inline std::unique_ptr<char, decltype(&std::free)> ResolveFilePath(const std::filesystem::path &path, bool regular)
-{
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-    if (!regular && path.empty())
-        throw CanonicalFileError(path, EINVAL);
-#endif
-    char *resolved = nullptr;
-    int error = 0;
-    switch (mm_file_resolve_utf8(path.u8string().c_str(), regular, &resolved, &error))
-    {
-    case MM_FILE_PATH_STATUS_ERROR:
-        throw FileStatusError(path, error);
-    case MM_FILE_PATH_CANONICAL_ERROR:
-        throw CanonicalFileError(path, error);
-    case MM_FILE_PATH_MEMORY:
-        throw std::bad_alloc();
-    case MM_FILE_PATH_MISSING:
-    case MM_FILE_PATH_FOUND:
-        break;
-    }
-    return {resolved, std::free};
-}
-
 inline std::filesystem::filesystem_error FileMetadataError(const std::filesystem::path &path, bool size, int error)
 {
 #if defined(__GLIBCXX__) && !defined(_WIN32)
@@ -94,14 +68,5 @@ inline MMWide ReadFileSize(const std::filesystem::path &path)
     return bytes;
 }
 
-inline MMFileMetadata ReadFileMetadata(const std::filesystem::path &path, const char *utf8, MMFileClock clock)
-{
-    MMFileMetadata metadata{};
-    int error;
-    const auto result = mm_file_read_metadata_utf8(utf8, clock, &metadata, &error);
-    if (result != MM_FILE_METADATA_READY)
-        throw FileMetadataError(path, result == MM_FILE_METADATA_SIZE_ERROR, error);
-    return metadata;
-}
 }
 #endif

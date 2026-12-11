@@ -12,8 +12,7 @@ extern "C" {
 typedef enum MarcusMediaSource
 {
     MARCUS_MEDIA_BASE, MARCUS_MEDIA_DORAEMON, MARCUS_MEDIA_COMMUNITY, MARCUS_MEDIA_NICK_ISO,
-    MARCUS_MEDIA_NICK_FIXUPS, MARCUS_MEDIA_FRANKIE, MARCUS_MEDIA_SOURCE_COUNT,
-    MARCUS_MEDIA_NO_SOURCE = -1
+    MARCUS_MEDIA_NICK_FIXUPS, MARCUS_MEDIA_FRANKIE, MARCUS_MEDIA_SOURCE_COUNT
 } MarcusMediaSource;
 
 typedef enum MarcusMediaLocation
@@ -21,10 +20,10 @@ typedef enum MarcusMediaLocation
     MARCUS_MEDIA_EXPLICIT, MARCUS_MEDIA_BESIDE_EXECUTABLE, MARCUS_MEDIA_WORKSPACE
 } MarcusMediaLocation;
 
-typedef struct MarcusMediaIdentity
+typedef enum MarcusMediaFileError
 {
-    const char *path, *size, *modified;
-} MarcusMediaIdentity;
+    MARCUS_MEDIA_FILE_STATUS, MARCUS_MEDIA_FILE_CANONICAL, MARCUS_MEDIA_FILE_SIZE, MARCUS_MEDIA_FILE_TIME
+} MarcusMediaFileError;
 
 typedef struct MarcusMediaOutput
 {
@@ -35,28 +34,30 @@ typedef struct MarcusMediaOutput
 typedef struct MarcusMediaServices
 {
     void *context;
-    /* Keep a resolved path by source. Return one for a match, zero for a
-     * missing inferred candidate, or negative for a native error. */
-    int (*resolve)(void *, MarcusMediaSource, MarcusMediaLocation, const char *path);
-    /* Lend the canonical UTF-8 path and decimal metadata through the next
-     * call. Integer callbacks after resolve return nonzero on success. */
-    int (*identity)(void *, MarcusMediaSource, MarcusMediaIdentity *);
-    /* Supply the source and cache parent through preparation. The ISO
-     * service transfers the root to the coordinator and lends diagnostics
-     * to base_error before the coordinator frees them. */
+    const char *beside, *workspace;
+    MMFileClock cache_clock, iso_clock;
+    /* Optional file services. The defaults use the native UTF-8 identities.
+     * A matching path belongs to the coordinator and is released with free(). */
+    MMFilePathResult (*resolve_file)(void *, MarcusMediaSource, MarcusMediaLocation, const char *candidate,
+                                      char **resolved, int *error);
+    MMFileMetadataResult (*read_metadata)(void *, MarcusMediaSource, const char *path, MMFileClock,
+                                           MMFileMetadata *, int *error);
+    void (*file_error)(void *, MarcusMediaFileError, const char *path, int error);
+    /* Supply the cache parent or its resolver. The ISO service transfers the
+     * root to the coordinator, which lends diagnostics to base_error. */
     int (*base_request)(void *, const char *cache_directory, const char *cache_key, MMNativeIsoCacheRequest *);
     MMNativeIsoCachePrepareResult (*prepare_base)(const MMNativeIsoCacheRequest *, char **root, int *reused,
                                                   MMNativeIsoCachePrepareFailure *);
-    void (*base_error)(void *, MMNativeIsoCachePrepareResult, const MMNativeIsoCachePrepareFailure *);
-    /* Pack callbacks borrow the prepared root where they install content. */
-    int (*prepare_iso_pack)(void *, const char *root, MMStockExpansion, MarcusMediaSource image,
-                            MarcusMediaSource base, MarcusMediaSource fixups);
-    int (*prepare_community_pack)(void *, const char *root, MMStockExpansion, MarcusMediaSource, const char *installer);
+    void (*base_error)(void *, const char *image, MMNativeIsoCachePrepareResult, const MMNativeIsoCachePrepareFailure *);
+    /* Pack callbacks borrow the prepared root and canonical input paths.
+     * A pack without a base or fixups receives NULL for those paths. */
+    int (*prepare_iso_pack)(void *, const char *root, MMStockExpansion, const char *image,
+                            const char *base, const char *fixups);
+    int (*prepare_community_pack)(void *, const char *root, MMStockExpansion, const char *archive,
+                                  const char *installer);
     /* Optional marker service. The default opens and holds the native file
      * until the media paths have been published. */
     int (*mark_media)(void *, const char *path);
-    /* Lend the canonical input path until preparation returns. */
-    int (*source_path)(void *, MarcusMediaSource, const char **path);
 } MarcusMediaServices;
 
 typedef enum MarcusMediaResult

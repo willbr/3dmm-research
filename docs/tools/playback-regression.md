@@ -50244,3 +50244,29 @@ requests. Marcus was relaunched after rebuilding. The temporary Studio
 validation build omitted the linker map after a disk-space failure.
 
 Evidence is in `tmp/c89-marcus-retail-native`.
+
+### Resolve and own Marcus media sources in C89 (11 December 2026)
+
+The Windows probe matched `09c5a2e7` on 26 startup cases. A drive-only
+workspace path retained its drive-relative lookup. Explicit paths,
+directory and dangling-link fallback, link-loop diagnostics, and
+expansion keys derived from four timestamps matched. Both builds
+returned the same resource, content and source-description outputs.
+
+The Linux x64 C-only probe under QEMU skipped a dangling link beside
+the executable, admitted the workspace ISO through a symbolic link,
+and hashed an expansion alias using its resolved path and
+controlled nanosecond timestamp. It reproduced the expected cache key
+and passed the canonical expansion path to the pack callback. The
+headless media test covered native candidate and metadata error
+reporting. Strict C89 compilation covered Windows x86, Linux x64 and
+arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. Both hosts
+matched 32 retained retail frame positions and reproduced their
+storyboard VMM seek pixels. Studio matched all four retail sound
+requests. Marcus was relaunched after rebuilding. The Studio validation
+link ran without a linker map and succeeded after removing stale debug
+symbols for previously rebuilt test binaries.
+
+Evidence is in `tmp/c89-marcus-media-sources`.

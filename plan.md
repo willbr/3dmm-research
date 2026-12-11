@@ -6445,9 +6445,16 @@ owns the returned cache root through pack installation, and publishes the
 resource and content paths after opening the marker in append mode. The
 C++ host supplies the preferences path and formats native ISO diagnostics.
 
-Next, move ownership of resolved media sources and their metadata into
-the Marcus coordinator while preserving explicit and inferred lookup order
-and the original native path diagnostics.
+The Marcus coordinator now constructs inferred candidates, resolves and
+owns canonical media paths, and reads expansion sizes and timestamps
+directly through the shared file identity API. It retains the lookup
+order and supplies the same paths to hashing, ISO preparation, pack
+installation and the startup description. The C++ host formats the
+native lookup and metadata errors.
+
+Next, move community installer ZIP sizing and its failure result into
+the C89 installer input path. Keep the established size, open, extraction
+and output diagnostics distinct.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

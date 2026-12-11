@@ -4401,6 +4401,11 @@ Marcus's C media coordinator calls native preparation and owns the
 returned root through expansion installation. It builds the retail
 product and resource paths, opens the UTF-8 media marker for append,
 and then copies the paths to the caller.
+The coordinator owns the canonical media paths and hashes expansion
+sizes and timestamps from the native file identity API. The same
+paths feed ISO preparation, pack imports and the media description.
+The host formats native lookup failures with the candidate path and
+metadata failures with the resolved path.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue
