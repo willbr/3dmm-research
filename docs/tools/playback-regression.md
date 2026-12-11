@@ -49636,3 +49636,29 @@ retail scene-cut positions. Studio matched all four retail sound requests.
 The request planner compiled for Windows x86, Linux x64 and arm64 macOS
 with strict C89 syntax checks. Marcus was relaunched. Evidence is in
 `tmp/c89-stock-iso-plan`.
+
+### Sequence stock expansion ISO imports in C89 (11 December 2026)
+
+The stock import tests checked Doraemon's write order and first write failure,
+and Nickelodeon's two disc reads before the fixup file. An invalid ZIP stopped
+before workspace creation. All 20 reconstruction suite cases passed on both
+Windows architectures. The suite exercised successful reconstruction with
+both residual modes, ZIP and manifest diagnostics, and removal of failed
+import stages. Three representative cases also passed on the pre-change
+importer. All eight Doraemon archives imported from the original ISO matched
+the disc bytes.
+
+The original Nickelodeon ISO reached conversion in both importers. Both
+reported `Cannot write output chunk` with the compressed scratch directory.
+The direct converter on the retained retail disc files reproduced the error
+with compressed output. With uncompressed output the rebuilt converter
+wrote all ten archives and 11,082 chunks. The complete retail ISO import
+still needs a successful run with enough uncompressed scratch space.
+
+Thirteen selected x64 CTests and ten x86 CTests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports matched dependency names, order and archive hashes.
+Both hosts matched the prior storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+The importer passed strict C89 compile checks on Windows x86, Linux x64 and
+arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-stock-iso-import`.

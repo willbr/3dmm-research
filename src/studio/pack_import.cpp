@@ -3,14 +3,11 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
-#include "mm/nick_fixup_json.h"
-#include "mm/nick_import.h"
 #include "mm/stock_iso.h"
-#include <array>
 #include <cstring>
 #include <exception>
 #include <fstream>
-#include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 namespace StudioPacks
@@ -36,10 +33,6 @@ void Write(const fs::path &path, const void *bytes, std::size_t size)
     if (!stream.write(static_cast<const char *>(bytes), size))
         throw std::runtime_error("Cannot write pack staging data");
 }
-void Write(const fs::path &path, const Bytes &bytes)
-{
-    Write(path, bytes.data(), bytes.size());
-}
 struct Workspace
 {
     fs::path path, parent;
@@ -60,39 +53,26 @@ struct Workspace
             fs::remove_all(path, error);
     }
 };
-struct FixupZip
+struct FixupMember
 {
     Bytes bytes;
-    std::unique_ptr<MMNickFixupZip, decltype(&mm_nick_fixup_zip_close)> archive{nullptr, mm_nick_fixup_zip_close};
+    std::exception_ptr failure;
 
-    explicit FixupZip(const fs::path &path) : bytes(Read(path, MM_NICK_FIXUP_MAX_ARCHIVE_BYTES))
+    static int Allocate(void *context, std::size_t count, void **out)
     {
-        MMNickFixupZip *reader = nullptr;
-        Check(mm_nick_fixup_zip_open(bytes.data(), bytes.size(), &reader));
-        archive.reset(reader);
-    }
-
-    struct Buffer
-    {
-        Bytes bytes;
-        std::exception_ptr failure;
-
-        static int Allocate(void *context, std::size_t count, void **out)
+        auto &buffer = *static_cast<FixupMember *>(context);
+        try
         {
-            auto &buffer = *static_cast<Buffer *>(context);
-            try
-            {
-                buffer.bytes.resize(count);
-                *out = buffer.bytes.data();
-                return 1;
-            }
-            catch (...)
-            {
-                buffer.failure = std::current_exception();
-                return 0;
-            }
+            buffer.bytes.resize(count);
+            *out = buffer.bytes.data();
+            return 1;
         }
-    };
+        catch (...)
+        {
+            buffer.failure = std::current_exception();
+            return 0;
+        }
+    }
 
     static void Check(MMNickFixupZipResult status)
     {
@@ -120,10 +100,10 @@ struct FixupZip
         }
     }
 
-    Bytes Get(const char *name, MMU32 limit)
+    static Bytes Read(MMNickFixupZip *zip, const char *name, MMU32 limit)
     {
-        Buffer buffer;
-        const auto result = mm_nick_fixup_zip_read(archive.get(), name, limit, Buffer::Allocate, &buffer);
+        FixupMember buffer;
+        const auto result = mm_nick_fixup_zip_read(zip, name, limit, Allocate, &buffer);
         if (buffer.failure)
             std::rethrow_exception(buffer.failure);
         Check(result);
@@ -183,20 +163,21 @@ void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
 
 struct NickImportFiles
 {
-    const fs::path &root, &output;
-    FixupZip &zip;
+    const fs::path &output;
+    std::exception_ptr &failure;
+    std::optional<Workspace> workspace;
+    MMNickFixupZip *zip = nullptr;
     Bytes predictor, residual;
-    std::exception_ptr failure;
 
     fs::path Path(MMNickImportArea area) const
     {
         static constexpr const char *directories[] = {"source", "baseline", "corrections", "final", "images", "saved"};
-        return root / directories[area];
+        return workspace->path / directories[area];
     }
 
     fs::path BasePath() const
     {
-        return root / "base.chk";
+        return workspace->path / "base.chk";
     }
 
     static int MakeDirectory(void *context, MMNickImportArea area)
@@ -265,7 +246,7 @@ struct NickImportFiles
     static int ReadResidual(void *context, const char *member, MMU32 size, MMNickFixupBuffer *out)
     {
         return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
-            files.residual = files.zip.Get(member, size);
+            files.residual = FixupMember::Read(files.zip, member, size);
             *out = {files.residual.data(), files.residual.size()};
             return true;
         });
@@ -309,61 +290,67 @@ struct NickImportFiles
         });
     }
 
-    void CheckFixup(MMNickFixupApplyResult result) const
+    MMNickImportServices Services()
     {
-        switch (result)
-        {
-        case MM_NICK_APPLY_OK:
-            return;
-        case MM_NICK_APPLY_IO:
-            std::rethrow_exception(failure);
-        case MM_NICK_APPLY_PREDICTOR_ERROR:
-            throw std::runtime_error("Image predictor does not match the fixups");
-        case MM_NICK_APPLY_RESIDUAL_ERROR:
-            throw std::runtime_error("Damaged image residual");
-        case MM_NICK_APPLY_IMAGE_ERROR:
-            throw std::runtime_error("Historical image verification failed");
-        case MM_NICK_APPLY_SAVED_ERROR:
-            throw std::runtime_error("Saved image verification failed");
-        }
-    }
-
-    void Import(const MMNickFixupPlan *plan, const MMNickSourceBytes *sources)
-    {
-        const MMNickImportServices host{this, MakeDirectory, StageSource, Convert, StreamState, ExportImages,
-                                       {this, ReadImage, ReadResidual, WriteImage}, ReplaceImages, SavedDigest,
-                                       PublishArchive};
-        MMNickFixupApplyResult fixup = MM_NICK_APPLY_OK;
-        switch (mm_nick_import(plan, sources, &host, &fixup))
-        {
-        case MM_NICK_IMPORT_OK:
-            return;
-        case MM_NICK_IMPORT_IO:
-            std::rethrow_exception(failure);
-        case MM_NICK_IMPORT_BASELINE_STATE:
-            throw std::runtime_error("Chunk conversion changed non-image data or metadata");
-        case MM_NICK_IMPORT_BASELINE_IMAGES:
-            throw std::runtime_error("Image identities differ from the fixup package");
-        case MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES:
-            throw std::runtime_error("Saving changed pack data or identities");
-        case MM_NICK_IMPORT_FIXUP_ERROR:
-            CheckFixup(fixup);
-            return;
-        }
+        return {this, MakeDirectory, StageSource, Convert, StreamState, ExportImages,
+                {this, ReadImage, ReadResidual, WriteImage}, ReplaceImages, SavedDigest, PublishArchive};
     }
 };
 
-struct IsoSources
+void CheckFixup(MMNickFixupApplyResult result, const std::exception_ptr &failure)
 {
-    const fs::path &image, &baseImage;
-    std::map<std::string, Bytes> expansion, base;
-    std::exception_ptr error;
-
-    static int Read(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views) noexcept
+    switch (result)
     {
-        auto &host = *static_cast<IsoSources *>(context);
-        try
-        {
+    case MM_NICK_APPLY_OK:
+        return;
+    case MM_NICK_APPLY_IO:
+        std::rethrow_exception(failure);
+    case MM_NICK_APPLY_PREDICTOR_ERROR:
+        throw std::runtime_error("Image predictor does not match the fixups");
+    case MM_NICK_APPLY_RESIDUAL_ERROR:
+        throw std::runtime_error("Damaged image residual");
+    case MM_NICK_APPLY_IMAGE_ERROR:
+        throw std::runtime_error("Historical image verification failed");
+    case MM_NICK_APPLY_SAVED_ERROR:
+        throw std::runtime_error("Saved image verification failed");
+    }
+}
+
+void CheckReconstruction(const MMStockIsoImportError &error, const std::exception_ptr &failure)
+{
+    switch (error.reconstruction)
+    {
+    case MM_NICK_IMPORT_OK:
+        return;
+    case MM_NICK_IMPORT_IO:
+        std::rethrow_exception(failure);
+    case MM_NICK_IMPORT_BASELINE_STATE:
+        throw std::runtime_error("Chunk conversion changed non-image data or metadata");
+    case MM_NICK_IMPORT_BASELINE_IMAGES:
+        throw std::runtime_error("Image identities differ from the fixup package");
+    case MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES:
+        throw std::runtime_error("Saving changed pack data or identities");
+    case MM_NICK_IMPORT_FIXUP_ERROR:
+        CheckFixup(error.fixup, failure);
+        return;
+    }
+}
+
+struct IsoImport
+{
+    const fs::path &image, &baseImage, &fixups;
+    std::map<std::string, Bytes> expansion, base;
+    Bytes fixupBytes;
+    std::exception_ptr failure;
+    NickImportFiles nick;
+
+    IsoImport(const fs::path &iso, const fs::path &baseISO, const fs::path &fixupPath, const fs::path &output)
+        : image(iso), baseImage(baseISO), fixups(fixupPath), nick{output, failure, {}, nullptr, {}, {}}
+    {}
+
+    static int ReadDisc(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views)
+    {
+        return WithHost<IsoImport>(context, [&](IsoImport &host) {
             const auto &image = disc == MM_STOCK_ISO_BASE_DISC ? host.baseImage : host.image;
             auto &files = disc == MM_STOCK_ISO_BASE_DISC ? host.base : host.expansion;
             files = StudioISO::ReadFiles(image, batch->directory,
@@ -374,9 +361,45 @@ struct IsoSources
                     const auto &file = files.at(batch->names[index]);
                     views[index] = {file.data(), file.size()};
                 }
-            return 1;
-        }
-        catch (...) { host.error = std::current_exception(); return 0; }
+            return true;
+        });
+    }
+
+    static int WriteArchive(void *context, const char *name)
+    {
+        return WithHost<IsoImport>(context, [&](const IsoImport &host) {
+            const auto &bytes = host.expansion.at(name);
+            Write(host.nick.output / name, bytes.data(), bytes.size());
+            return true;
+        });
+    }
+
+    static int ReadFixups(void *context, std::size_t limit, MMNickSourceBytes *out)
+    {
+        return WithHost<IsoImport>(context, [&](IsoImport &host) {
+            host.fixupBytes = Read(host.fixups, limit);
+            *out = {host.fixupBytes.data(), host.fixupBytes.size()};
+            return true;
+        });
+    }
+
+    static int OpenWorkspace(void *context, MMNickFixupZip *zip, MMNickImportServices *out)
+    {
+        return WithHost<IsoImport>(context, [&](IsoImport &host) {
+            host.nick.workspace.emplace(host.nick.output);
+            host.nick.zip = zip;
+            *out = host.nick.Services();
+            return true;
+        });
+    }
+
+    static void CloseWorkspace(void *context)
+    {
+        auto &files = static_cast<IsoImport *>(context)->nick;
+        files.zip = nullptr;
+        files.predictor = Bytes{};
+        files.residual = Bytes{};
+        files.workspace.reset();
     }
 };
 
@@ -385,36 +408,29 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
 {
     if (!fs::is_directory(output) || !fs::is_empty(output))
         throw std::runtime_error("ISO output must be empty staging");
-    IsoSources sources{iso, baseISO, {}, {}, {}};
-    std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> inputs;
-    switch (mm_stock_read_iso_sources(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(),
-                                     IsoSources::Read, &sources, inputs.data()))
+    IsoImport files(iso, baseISO, fixups, output);
+    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::WriteArchive, IsoImport::ReadFixups,
+                                        IsoImport::OpenWorkspace, IsoImport::CloseWorkspace};
+    MMStockIsoImportError error{};
+    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(), &host, &error))
     {
     case MM_STOCK_ISO_OK:
-        break;
+        return;
     case MM_STOCK_ISO_LOOSE_ONLY:
         throw std::runtime_error("Install Frankie's Expansion from its extracted content folder");
     case MM_STOCK_ISO_NEEDS_SUPPORT:
         throw std::runtime_error("Nickelodeon ISO installation needs the base-game ISO and image fixups");
-    case MM_STOCK_ISO_READ_FAILED:
-        std::rethrow_exception(sources.error);
-    }
-    if (id == Id::Doraemon)
-    {
-        for (const auto &file : sources.expansion)
-            Write(output / file.first, file.second);
+    case MM_STOCK_ISO_IO:
+        std::rethrow_exception(files.failure);
+    case MM_STOCK_ISO_ZIP_ERROR:
+        FixupMember::Check(error.zip);
+        return;
+    case MM_STOCK_ISO_MANIFEST_ERROR:
+        CheckManifest(error.manifest, error.field);
+        return;
+    case MM_STOCK_ISO_RECONSTRUCTION_ERROR:
+        CheckReconstruction(error, files.failure);
         return;
     }
-    FixupZip zip(fixups);
-    auto rawManifest = zip.Get("manifest.json", MM_NICK_FIXUP_MAX_MANIFEST_BYTES);
-    MMNickFixupPlan *decoded = nullptr;
-    MMNickFixupFieldError error{};
-    const auto result = mm_nick_fixup_read_json(rawManifest.data(), rawManifest.size(), inputs.data(), zip.archive.get(),
-                                               &decoded, &error);
-    CheckManifest(result, error);
-    const std::unique_ptr<MMNickFixupPlan, decltype(&mm_nick_fixup_plan_destroy)> plan(decoded, mm_nick_fixup_plan_destroy);
-    Workspace workspace(output);
-    NickImportFiles files{workspace.path, output, zip, {}, {}, {}};
-    files.Import(plan.get(), inputs.data());
 }
 } // namespace StudioPacks

@@ -618,11 +618,13 @@ cache writer. Studio supplies the image reader and reports the first error.
 directory indexes and applies member admission and byte reads in request
 order. Studio supplies the request names and result buffers and publishes
 the map after every member succeeds.
-`stock_iso.c` supplies the stock expansion requests. Doraemon's eight-archive
-catalogue also feeds the managed-pack validator. Nickelodeon reads its eleven
-expansion members in source-catalogue order, then reads the base archive.
-Studio owns both buffers. The C89 collector publishes the borrowed source
-views after both reads succeed.
+`stock_iso.c` drives the stock expansion import. Doraemon reads and writes
+the eight archives in its managed-pack catalogue. Nickelodeon reads its
+eleven expansion members and then the base archive. The C89 importer owns
+the fixup ZIP reader and manifest plan. It opens a workspace only after
+the plan is admitted, runs `mm_nick_import`, and closes the workspace on
+success or failure. Studio owns the source and fixup buffers and supplies
+the native path, file and diagnostic bindings.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

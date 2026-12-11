@@ -167,8 +167,10 @@ const char *discNames[] = {"ACTOR.NTH", "BKGDS.3CN", "BKGDS.NTH", "MTRL.NTH", "M
                            "PROP.NTH",  "SNDS.3CN",  "SOUND.NTH", "TDFS.3CN", "TMPLS.3CN"};
 const char *expNames[] = {"NICKACTOR.3TH", "NICKBKGDS.3CN", "NICKBKGDS.3TH", "NICKMTRL.3TH", "NICKMTRLS.3CN",
                           "NICKPROP.3TH",  "NICKSNDS.3CN",  "NICKSOUND.3TH", "NICKTDFS.3CN", "NICKTMPLS.3CN"};
-void CheckStockIsoRequests()
+void CheckStockIsoImport()
 {
+    static const char *const doraemon[] = {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN",
+        "DORAPROP.3TH", "DORASNDS.3CN", "DORASNDS.3TH", "DORATMPL.3CN"};
     struct Trace
     {
         bool doraemon = false;
@@ -177,8 +179,6 @@ void CheckStockIsoRequests()
     } trace;
     const auto read = [](void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views) -> int {
         auto &trace = *static_cast<Trace *>(context);
-        static const char *const doraemon[] = {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN",
-            "DORAPROP.3TH", "DORASNDS.3CN", "DORASNDS.3TH", "DORATMPL.3CN"};
         const auto call = ++trace.calls;
         if (trace.doraemon)
         {
@@ -204,35 +204,46 @@ void CheckStockIsoRequests()
             Check(!std::strcmp(batch->names[0], "3DMOVIE.CHK"));
             *views = {trace.bytes + MM_NICK_BASE_INPUT, 1};
         }
-        return call != trace.fail;
+        return call == trace.fail ? -1 : 1;
     };
-    MMNickSourceBytes sources[MM_NICK_INPUT_COUNT];
-    const char marker = 0;
-    for (auto &source : sources)
-        source = {&marker, 1};
-    Check(mm_stock_read_iso_sources(MM_STOCK_FRANKIE, 1, 1, read, &trace, sources) == MM_STOCK_ISO_LOOSE_ONLY);
-    Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 0, 1, read, &trace, sources) == MM_STOCK_ISO_NEEDS_SUPPORT);
-    Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 1, 0, read, &trace, sources) == MM_STOCK_ISO_NEEDS_SUPPORT);
-    Check(!trace.calls);
-    trace.doraemon = true;
-    Check(mm_stock_read_iso_sources(MM_STOCK_DORAEMON, 0, 0, read, &trace, sources) == MM_STOCK_ISO_OK);
-    Check(trace.calls == 1);
+    const auto write = [](void *context, const char *name) -> int {
+        auto &trace = *static_cast<Trace *>(context);
+        const auto index = trace.calls++ - 1;
+        Check(trace.doraemon && index < sizeof(doraemon) / sizeof(doraemon[0]));
+        Check(!std::strcmp(doraemon[index], name));
+        return trace.calls == trace.fail ? -1 : 1;
+    };
+    const auto fixups = [](void *context, std::size_t limit, MMNickSourceBytes *out) -> int {
+        auto &trace = *static_cast<Trace *>(context);
+        Check(!trace.doraemon && trace.calls++ == 2 && limit == MM_NICK_FIXUP_MAX_ARCHIVE_BYTES);
+        *out = {"invalid zip", 11};
+        return trace.calls == trace.fail ? -1 : 1;
+    };
+    const auto open = [](void *, MMNickFixupZip *, MMNickImportServices *) -> int { Check(false); return 0; };
+    const auto close = [](void *) { Check(false); };
+    const MMStockIsoImportServices host{&trace, read, write, fixups, open, close};
+    MMStockIsoImportError error{};
+    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, 1, 1, &host, &error) == MM_STOCK_ISO_LOOSE_ONLY);
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 0, 1, &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, 0, &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
+    Check(trace.calls == 0);
 
-    trace.doraemon = false;
-    for (unsigned failed : {1U, 2U})
+    for (unsigned failed : {1U, 2U, 3U})
     {
-        trace.calls = 0;
-        trace.fail = failed;
-        Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 1, 1, read, &trace, sources) == MM_STOCK_ISO_READ_FAILED);
+        trace = {false, 0, failed, {}};
+        Check(mm_stock_import_iso(MM_STOCK_NICK, 1, 1, &host, &error) == MM_STOCK_ISO_IO);
         Check(trace.calls == failed);
-        for (const auto &source : sources)
-            Check(source.data == &marker && source.size == 1);
     }
-    trace.calls = trace.fail = 0;
-    Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 1, 1, read, &trace, sources) == MM_STOCK_ISO_OK);
-    Check(trace.calls == 2);
-    for (std::size_t i = 0; i < MM_NICK_INPUT_COUNT; ++i)
-        Check(sources[i].data == trace.bytes + i && sources[i].size == 1);
+    trace = {};
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, 1, &host, &error) == MM_STOCK_ISO_ZIP_ERROR);
+    Check(trace.calls == 3 && error.zip == MM_NICK_ZIP_INVALID);
+
+    trace = {true, 0, 4, {}};
+    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, 0, 0, &host, &error) == MM_STOCK_ISO_IO);
+    Check(trace.calls == 4);
+    trace = {true, 0, 0, {}};
+    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, 0, 0, &host, &error) == MM_STOCK_ISO_OK);
+    Check(trace.calls == 1 + sizeof(doraemon) / sizeof(doraemon[0]));
 }
 void CheckSourceDigests()
 {
@@ -476,7 +487,7 @@ int main(int argc, char **argv)
     fs::create_directories(root);
     Check(fs::is_empty(root));
     ImageRules();
-    CheckStockIsoRequests();
+    CheckStockIsoImport();
     CheckSourceDigests();
     Fixtures(root);
     return 0;

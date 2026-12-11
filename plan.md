@@ -6291,16 +6291,18 @@ selected folder, resolves and reads each member in request order, and
 reports the first failure and its request index. Studio supplies file
 reads and byte buffers keyed by the caller's original spelling.
 
-C89 now plans the stock expansion ISO requests. Nickelodeon uses its source
-catalogue to read the eleven expansion members before the base archive. It
-publishes the source views after both reads succeed. Doraemon uses one
-eight-archive catalogue for ISO import and managed-pack validation. Studio
-supplies native reads and reports the existing importer diagnostics.
+C89 drives the stock expansion ISO import. Nickelodeon reads the eleven
+expansion members before the base archive. It opens the fixup ZIP, admits
+the manifest and opens the workspace in that order. C89 invokes
+reconstruction and closes the workspace before releasing the plan and ZIP.
+Doraemon writes its eight archives in filename order and uses the same
+catalogue for managed-pack validation. Studio supplies native filesystem
+operations and reports importer diagnostics.
 
-Next, move the stock expansion ISO import sequence after the reads into C89.
-Preserve Doraemon's archive write order and Nickelodeon's fixup admission,
-workspace acquisition and reconstruction order. Studio supplies native
-operations and diagnostics.
+Next, move the outer managed ISO staging sequence into C89. Open the private
+import directory, import the stock archives, stage them through the same
+managed-pack path as a folder, and retire the temporary files. Preserve
+the first failure and the current cleanup on both paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
