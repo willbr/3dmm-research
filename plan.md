@@ -6250,9 +6250,16 @@ inspecting packs and saving initial preferences. The last recognized row
 with a complete positive decimal ID wins for each pack. Studio supplies
 the native product catalogue and publishes the resulting preferences.
 
-Next, move POSIX `products.tsv` decoding into C89. Preserve input limits,
-row order, comments, line endings, and counted product fields. Keep the
-native file access and its missing-file and I/O results at the boundary.
+POSIX `products.tsv` now decodes in C89. The reader enforces the file and
+field limits, recognizes blank lines and comments, and visits the byte
+fields in file order. Studio stages those rows and publishes the catalogue
+after parsing succeeds. Native file access retains its missing-file and I/O
+results.
+
+Next, move Windows product catalogue row admission into C89. Preserve the
+registry enumeration order, string type and size checks, and bounded handling
+of unterminated native strings. Keep registry calls and native diagnostics at
+the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_content.h"
+#include "mm/stock_content.h"
 #include <utility>
 namespace StudioContent
 {
@@ -19,39 +20,29 @@ Root ValidateRoot(Text path, bool windows)
 Products ParseProducts(const std::string &bytes)
 {
     Products result;
-    if (bytes.length() > 1024 * 1024 || bytes.find('\0') != std::string::npos)
-        return {Status::Invalid, {}, 0};
-    try
-    {
-        for (std::size_t first = 0; first < bytes.length();)
-        {
-            auto end = bytes.find('\n', first);
-            if (end == std::string::npos)
-                end = bytes.length();
-            auto line = bytes.substr(first, end - first);
-            first = end + 1;
-            if (!line.empty() && line.back() == '\r')
-                line.pop_back();
-            if (line.empty() || line[0] == '#')
-                continue;
-            const auto tab = line.find('\t');
-            if (tab == std::string::npos || tab == 0 || tab > 255 || tab + 1 == line.length() ||
-                line.length() - tab - 1 > 255 || line.find('\t', tab + 1) != std::string::npos ||
-                line.find('\r') != std::string::npos)
-                return {Status::Invalid, {}, 0};
-            const auto field = [](const std::string &text) {
+    const auto status = mm_stock_parse_products_tsv(bytes.data(), bytes.size(),
+        [](void *context, const MMStockProduct *row) noexcept -> int {
+            const auto field = [](const void *span, std::size_t length) {
+                const auto *data = static_cast<const unsigned char *>(span);
                 Text value;
-                for (unsigned char ch : text)
-                    value += Char(ch);
+                value.reserve(length);
+                for (std::size_t i = 0; i < length; ++i)
+                    value += Char(data[i]);
                 return value;
             };
-            result.entries.push_back({field(line.substr(0, tab)), field(line.substr(tab + 1))});
-        }
+            try
+            {
+                auto &products = *static_cast<Products *>(context);
+                products.entries.push_back({field(row->id, row->id_length), field(row->title, row->title_length)});
+                return 1;
+            }
+            catch (...)
+            {
+                return 0;
+            }
+        }, &result);
+    if (status == MM_STOCK_TSV_OK)
         return result;
-    }
-    catch (...)
-    {
-        return {Status::Error, {}, 0};
-    }
+    return {status == MM_STOCK_TSV_INVALID ? Status::Invalid : Status::Error, {}, 0};
 }
 } // namespace StudioContent

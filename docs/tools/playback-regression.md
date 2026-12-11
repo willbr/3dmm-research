@@ -49470,3 +49470,23 @@ Both hosts reproduced the prior storyboard VMM seek image and matched
 retail sound requests. Both modules compiled in strict C89 mode for
 Windows x86 and Linux x64. Marcus was relaunched. Evidence is in
 `tmp/c89-stock-source-ids`.
+
+### Decode POSIX product catalogues in C89 (11 December 2026)
+
+The Studio content test ran on Linux under headless QEMU and covered
+manifest reads, missing and malformed files, the file size limit, and
+directory and FIFO rejection. A comparison against the previous C++
+parser matched status, row order and both fields on 73,052 inputs,
+including all byte values, CRLF and LF, duplicate IDs, malformed
+trailing rows and size boundaries. The same inputs matched in a Windows
+UTF-16 build. The C VFS tests also covered NUL rejection before any visit
+and failure after staged rows. The parser and POSIX adapter cross-compiled
+for arm64 macOS.
+
+Eleven selected x64 tests and eight x86 tests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports retained their dependency names, order and archive hashes.
+Both hosts reproduced the prior storyboard VMM seek image and matched
+32 retained retail scene-cut frame positions. Studio matched all four
+retail sound requests. Marcus was relaunched. Evidence is in
+`tmp/c89-products-tsv`.

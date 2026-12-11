@@ -2,6 +2,7 @@
 #include "mm/stock_content.h"
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define CHECK(value)                                                                                                   \
@@ -457,6 +458,40 @@ static int published_product(void *context, const MMStockProduct *row)
         !memcmp(row->title, expected->title, row->unit * row->title_length);
 }
 
+static int stock_products_tsv(void)
+{
+    static const char valid[] = "# comment\twith\rbytes\r\n\r\n001\tFirst\r\n+2\tCaf\xe9/CAFE\n001\tLast\r";
+    static const char invalid[] = "001\tFirst\n+2\tSecond\r\r\n";
+    static const char nul_in_comment[] = "001\tFirst\n# ignore\0this\n";
+    static const MMStockProduct expected[] = {
+        {"001", "First", 3, 5, 1}, {"+2", "Caf\xe9/CAFE", 2, 9, 1}, {"001", "Last", 3, 4, 1}};
+    ProductPublication test = {expected, sizeof(expected) / sizeof(expected[0]), 0};
+    char *padded;
+    MMStockTsvResult exact, oversized;
+    CHECK(mm_stock_parse_products_tsv(NULL, 0, published_product, &test) == MM_STOCK_TSV_OK && !test.seen);
+    CHECK(mm_stock_parse_products_tsv(valid, sizeof(valid) - 1, published_product, &test) == MM_STOCK_TSV_OK);
+    CHECK(test.seen == test.count);
+    test.seen = 0;
+    CHECK(mm_stock_parse_products_tsv(nul_in_comment, sizeof(nul_in_comment) - 1, published_product, &test) ==
+          MM_STOCK_TSV_INVALID && !test.seen);
+    CHECK(mm_stock_parse_products_tsv(invalid, sizeof(invalid) - 1, published_product, &test) ==
+          MM_STOCK_TSV_INVALID && test.seen == 1);
+    test.seen = 0;
+    test.count = 1;
+    CHECK(mm_stock_parse_products_tsv(valid, sizeof(valid) - 1, published_product, &test) ==
+          MM_STOCK_TSV_VISITOR && test.seen == 1);
+
+    padded = malloc(MM_STOCK_PRODUCTS_TSV_LIMIT + 1);
+    CHECK(padded);
+    memset(padded, '#', MM_STOCK_PRODUCTS_TSV_LIMIT + 1);
+    test.seen = 0;
+    exact = mm_stock_parse_products_tsv(padded, MM_STOCK_PRODUCTS_TSV_LIMIT, published_product, &test);
+    oversized = mm_stock_parse_products_tsv(padded, MM_STOCK_PRODUCTS_TSV_LIMIT + 1, published_product, &test);
+    free(padded);
+    CHECK(exact == MM_STOCK_TSV_OK && oversized == MM_STOCK_TSV_INVALID && !test.seen);
+    return 0;
+}
+
 static int stock_product_source_ids(void)
 {
     static const char *const invalid[] = {"", " ", "+", "-17", "0", "+000", "17 ", "+ 17", "0x17", "12tail"};
@@ -628,6 +663,7 @@ int main(void)
     CHECK(stock_mounts() == 0);
     CHECK(stock_external_archives() == 0);
     CHECK(stock_source_access() == 0);
+    CHECK(stock_products_tsv() == 0);
     CHECK(stock_product_source_ids() == 0);
     CHECK(stock_products() == 0);
     CHECK(retail_mounts() == 0);

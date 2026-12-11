@@ -591,6 +591,10 @@ and save. It borrows the existing product catalogue in enumeration order
 and retains the last valid ID per stock expansion. `stock_content.c`
 recognizes the stock alias and parses the complete positive ID from
 the counted native row. Subsequent startups use the saved preferences.
+`stock_content.c` also decodes the POSIX `products.tsv` catalogue. It
+enforces the byte limits and lends source and title fields to Studio
+in file order. The POSIX adapter owns file reads, and Studio publishes
+the staged native strings after the decoder succeeds.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

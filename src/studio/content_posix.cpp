@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_content.h"
+#include "mm/stock_content.h"
 #include <cerrno>
 #include <cstdlib>
 #include <fcntl.h>
@@ -55,7 +56,7 @@ StudioContent::Products StudioContent::ReadProducts(const Char *root)
         }
         if (fstat(file.fd, &info) != 0)
             return {Status::Error, {}, static_cast<std::uint32_t>(errno)};
-        if (!S_ISREG(info.st_mode) || info.st_size > 1024 * 1024)
+        if (!S_ISREG(info.st_mode) || info.st_size > MM_STOCK_PRODUCTS_TSV_LIMIT)
             return {Status::Invalid, {}, 0};
         std::string bytes;
         char buffer[4096];
@@ -69,7 +70,7 @@ StudioContent::Products StudioContent::ReadProducts(const Char *root)
             if (!count)
                 break;
             bytes.append(buffer, static_cast<std::size_t>(count));
-            if (bytes.length() > 1024 * 1024)
+            if (bytes.length() > MM_STOCK_PRODUCTS_TSV_LIMIT)
                 return {Status::Invalid, {}, 0};
         }
         return ParseProducts(bytes);

@@ -131,6 +131,16 @@ typedef enum MMStockProductsResult
 } MMStockProductsResult;
 typedef int MMStockProductVisit(void *, const MMStockProduct *);
 
+enum { MM_STOCK_PRODUCTS_TSV_LIMIT = 1024 * 1024 };
+typedef enum MMStockTsvResult
+{
+    MM_STOCK_TSV_OK, MM_STOCK_TSV_INVALID, MM_STOCK_TSV_VISITOR
+} MMStockTsvResult;
+
+/* Visit counted byte fields in file order, borrowing from the input. An
+ * invalid row or rejected visit requires discarding any staged rows. */
+MMStockTsvResult mm_stock_parse_products_tsv(const char *, size_t, MMStockProductVisit *, void *);
+
 /* Validate the merged list, then visit borrowed rows in publication order.
  * Legacy rows keep their original native units. Generated rows are ASCII.
  * The expansions array is in MMStockExpansion order. On visitor failure,

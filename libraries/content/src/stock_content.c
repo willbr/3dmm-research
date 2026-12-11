@@ -236,6 +236,40 @@ MMStockExpansion mm_stock_product_source_id(const MMStockProduct *product, int *
     return expansion;
 }
 
+MMStockTsvResult mm_stock_parse_products_tsv(const char *bytes, size_t length, MMStockProductVisit *visit, void *context)
+{
+    if (length > MM_STOCK_PRODUCTS_TSV_LIMIT || (length && memchr(bytes, '\0', length)))
+        return MM_STOCK_TSV_INVALID;
+    while (length)
+    {
+        const char *newline = memchr(bytes, '\n', length);
+        size_t line_length = newline ? (size_t)(newline - bytes) : length;
+        const size_t consumed = line_length + (newline != NULL);
+        if (line_length && bytes[line_length - 1] == '\r')
+            --line_length;
+        if (line_length && *bytes != '#')
+        {
+            const char *tab = memchr(bytes, '\t', line_length);
+            MMStockProduct product;
+            if (!tab)
+                return MM_STOCK_TSV_INVALID;
+            product.id_length = (size_t)(tab - bytes);
+            product.title_length = line_length - product.id_length - 1;
+            if (!product.id_length || product.id_length > 255 || !product.title_length || product.title_length > 255 ||
+                memchr(tab + 1, '\t', product.title_length) || memchr(bytes, '\r', line_length))
+                return MM_STOCK_TSV_INVALID;
+            product.id = bytes;
+            product.title = tab + 1;
+            product.unit = 1;
+            if (!visit(context, &product))
+                return MM_STOCK_TSV_VISITOR;
+        }
+        bytes += consumed;
+        length -= consumed;
+    }
+    return MM_STOCK_TSV_OK;
+}
+
 static int title_starts_with(const MMStockProduct *product, const char *prefix)
 {
     const size_t length = strlen(prefix);
