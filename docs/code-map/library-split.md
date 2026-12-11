@@ -3598,10 +3598,12 @@ The same lease owns the bundled font catalogue. Preview helpers bind
 an explicit origin or font directory by retaining the selected input.
 
 `media_prepare.c` selects Marcus's explicit, executable-directory and
-workspace media paths. It validates the Nickelodeon mode, computes the cache
-key from the expansion paths and native metadata, and orders base and pack
-preparation. Its native binding resolves paths and SDL preferences and opens
-the media marker through the shared C89 append service. C89 writes the
+workspace media paths. It canonicalizes candidates through the native C89
+file service and admits only regular files during implicit lookup. It
+validates the Nickelodeon mode, computes the cache key from the canonical
+expansion paths and native metadata, and orders base and pack preparation.
+The host formats native errors, supplies SDL preferences and opens the
+media marker through the shared C89 append service. C89 writes the
 optional resource path and the content path before formatting the description
 in source order. Each output is written only after its complete byte length
 fits, including the terminator.

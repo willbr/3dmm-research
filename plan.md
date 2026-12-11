@@ -6382,9 +6382,16 @@ complete pack. Existing objects block another attempt. A missing
 target, including a dangling link, allows a retry. The host formats
 native lookup errors with the original operation and path.
 
-Next, move media source resolution onto the shared native file services.
-Preserve explicit path diagnostics, the regular-file check for implicit
-sources and the canonical paths used in cache identities.
+Marcus now resolves media candidates through the shared C89 native
+file services. Explicit paths canonicalize directly. Implicit lookup
+admits regular targets, skips missing paths and other file types, and
+stops on a native error. The canonical UTF-8 paths feed the expansion
+cache keys and media description. The host still formats path
+diagnostics and supplies the size and modification time.
+
+Next, move the source size and modification-time lookup into C89.
+Preserve the on-disk cache keys and diagnostics, including the
+platform file-clock representation used in existing keys.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

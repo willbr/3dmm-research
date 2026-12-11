@@ -20,6 +20,19 @@ typedef enum MarcusMediaLocation
     MARCUS_MEDIA_EXPLICIT, MARCUS_MEDIA_BESIDE_EXECUTABLE, MARCUS_MEDIA_WORKSPACE
 } MarcusMediaLocation;
 
+typedef enum MarcusMediaPathResult
+{
+    MARCUS_MEDIA_PATH_FOUND, MARCUS_MEDIA_PATH_MISSING, MARCUS_MEDIA_PATH_STATUS_ERROR,
+    MARCUS_MEDIA_PATH_CANONICAL_ERROR, MARCUS_MEDIA_PATH_MEMORY
+} MarcusMediaPathResult;
+
+/* Resolve a UTF-8 candidate. Inferred candidates must name regular files.
+ * On success the caller owns the UTF-8 result and releases it with free().
+ * Leave the path untouched on a miss or failure. Report zero as the error
+ * on a match or miss, and the native code on a status or canonical error. */
+MarcusMediaPathResult marcus_resolve_media_candidate(const char *path, MarcusMediaLocation location,
+                                                     char **resolved, int *error);
+
 typedef struct MarcusMediaIdentity
 {
     const char *path, *size, *modified;

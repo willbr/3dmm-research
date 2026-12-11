@@ -130,6 +130,10 @@ file handles or POSIX `realpath`. The existence query follows links,
 including links at the target leaf, and distinguishes an absent
 target from a native lookup error. Marcus uses the canonical path
 when reserving a stage and the existence query after a failed rename.
+The regular-file query follows links and treats an absent target or
+another file type as a miss. Windows queries attributes and follows
+reparse points through metadata handles. POSIX uses `stat`. Marcus
+checks inferred media sources with this query before canonicalizing them.
 
 ## POSIX backend
 

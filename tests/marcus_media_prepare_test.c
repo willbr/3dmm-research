@@ -655,7 +655,7 @@ static void test_native_pack_paths(void)
     int status, error = -1;
     MMNativeStage *root = mm_native_stage_open(".", "native-path-test-", NULL, &status);
     const char *directory;
-    char *canonical, *resolved;
+    char *canonical, *resolved, *canonical_file, *candidate = NULL;
 #ifndef _WIN32
     char link[2048];
 #endif
@@ -676,22 +676,67 @@ static void test_native_pack_paths(void)
     CHECK(mm_native_path_exists_utf8(missing, &error) == 0 && !error);
     CHECK(mm_native_path_exists_utf8(beneath, &error) == 0 && !error);
     CHECK(!mm_native_canonical_path_utf8(missing, &error) && error > 0);
+    canonical_file = mm_native_canonical_path_utf8(file, &error);
+    CHECK(canonical_file && !error);
+    CHECK(marcus_resolve_media_candidate(file, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_FOUND && !error && !strcmp(candidate, canonical_file));
+    free(candidate);
+    candidate = NULL;
+    CHECK(marcus_resolve_media_candidate(missing, MARCUS_MEDIA_BESIDE_EXECUTABLE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(marcus_resolve_media_candidate(beneath, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(marcus_resolve_media_candidate(directory, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(marcus_resolve_media_candidate(missing, MARCUS_MEDIA_EXPLICIT, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_CANONICAL_ERROR && error > 0 && !candidate);
+    CHECK(marcus_resolve_media_candidate(directory, MARCUS_MEDIA_EXPLICIT, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_FOUND && !error && !strcmp(candidate, canonical));
+    free(candidate);
+    candidate = NULL;
+    CHECK(marcus_resolve_media_candidate("", MARCUS_MEDIA_EXPLICIT, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_FOUND && !error && candidate);
 #ifdef _WIN32
+    CHECK(!*candidate);
+    free(candidate);
+    candidate = NULL;
     CHECK(mm_native_path_exists_utf8("\xff", &error) == -1 && error > 0);
     CHECK(!mm_native_canonical_path_utf8("\xff", &error) && error > 0);
+    CHECK(marcus_resolve_media_candidate("\xff", MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_STATUS_ERROR && error > 0 && !candidate);
 #else
+    resolved = mm_native_canonical_path_utf8(".", &error);
+    CHECK(resolved && !error && !strcmp(candidate, resolved));
+    free(resolved);
+    free(candidate);
+    candidate = NULL;
     pack_path(link, sizeof(link), directory, "alias");
     CHECK(symlink(directory, link) == 0);
     resolved = mm_native_canonical_path_utf8(link, &error);
     CHECK(resolved && !error && !strcmp(canonical, resolved));
     free(resolved);
     CHECK(mm_native_path_exists_utf8(link, &error) == 1 && !error);
+    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(unlink(link) == 0 && symlink(file, link) == 0);
+    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_FOUND && !error && !strcmp(candidate, canonical_file));
+    free(candidate);
+    candidate = NULL;
     CHECK(unlink(link) == 0 && symlink(missing, link) == 0);
     CHECK(mm_native_path_exists_utf8(link, &error) == 0 && !error);
+    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
     CHECK(unlink(link) == 0 && symlink("alias", link) == 0);
     CHECK(mm_native_path_exists_utf8(link, &error) == -1 && error > 0);
     CHECK(!mm_native_canonical_path_utf8(link, &error) && error > 0);
+    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_STATUS_ERROR && error > 0 && !candidate);
+    CHECK(unlink(link) == 0 && mkfifo(link, 0600) == 0);
+    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
+          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
 #endif
+    free(canonical_file);
     free(canonical);
     CHECK(mm_native_stage_remove_tree(root));
 }

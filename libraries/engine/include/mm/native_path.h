@@ -20,6 +20,10 @@ char *mm_native_canonical_path_utf8(const char *path, int *error);
  * existing object, zero for a missing target and minus one on a lookup
  * failure. Report the native error on failure and zero otherwise. */
 int mm_native_path_exists_utf8(const char *path, int *error);
+/* Follow links and test for a regular file. Return one for a regular file,
+ * zero for a missing target or a different file type, and minus one on
+ * lookup failure. Report the native error on failure and zero otherwise. */
+int mm_native_path_is_regular_utf8(const char *path, int *error);
 /* Query the size of a regular file by UTF-8 path, following links. Publish
  * both words on success. This needs only metadata access and leaves the
  * output untouched on failure. */

@@ -49987,3 +49987,24 @@ reproduced the storyboard VMM seek pixels. Studio also matched all
 four retail sound requests. Studio and the x64 V3DMM test were linked
 with LLVM LLD. Marcus was relaunched after its x64 rebuild.
 Evidence is in `tmp/c89-marcus-cache-path`.
+
+### Resolve Marcus media sources in C89 (11 December 2026)
+
+The rebuilt Windows startup probe matched `bcf3bd60` in 16 cases.
+It kept executable-directory precedence, workspace fallback for
+directories and dangling links, and the status error for a link loop.
+Explicit Unicode paths, empty paths, missing paths and directories
+produced the same outputs or diagnostics. The explicit canonical
+expansion path returned the same cache paths as aliases in the
+workspace and executable directory. The probe checked the cache key
+against the canonical filename, size and timestamp.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. The
+Linux x64 headless test under QEMU also covered regular and dangling
+links, a link loop and rejection of a FIFO as an implicit source.
+The changed C sources passed strict C89 checks for Windows x86,
+Linux x64 and arm64 macOS. Both hosts matched 32 retained retail
+frame positions and reproduced their storyboard VMM seek pixels.
+Studio also matched all four retail sound requests.
+
+Evidence is in `tmp/c89-marcus-source-path`.

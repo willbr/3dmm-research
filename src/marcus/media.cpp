@@ -6,6 +6,7 @@
 #include "mm/native_files.h"
 #include <SDL3/SDL.h>
 #include <array>
+#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -77,7 +78,7 @@ void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &ar
     }
 }
 
-std::error_code PackError(int code)
+std::error_code NativeError(int code)
 {
 #ifdef _WIN32
     return {code, std::system_category()};
@@ -102,7 +103,7 @@ template<class Prepare> struct PackHost
             auto path = fs::u8path(directory);
             if (leaf)
                 path /= fs::u8path(leaf);
-            throw fs::filesystem_error(operations[operation], path, PackError(code));
+            throw fs::filesystem_error(operations[operation], path, NativeError(code));
         });
     }
 
@@ -122,7 +123,7 @@ template<class Prepare> struct PackHost
         static const char *const operations[] = {"canonical", "create_directory", "status"};
 #endif
         Attempt<PackHost>(context, 0, [&](PackHost &) -> int {
-            throw fs::filesystem_error(operations[operation], fs::u8path(path), PackError(code));
+            throw fs::filesystem_error(operations[operation], fs::u8path(path), NativeError(code));
         });
     }
 
@@ -151,7 +152,7 @@ template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack,
     case MARCUS_MEDIA_PACK_INCOMPLETE:
         throw std::runtime_error("The selected " + std::string(pack.label) + " media is missing expansion archives");
     case MARCUS_MEDIA_PACK_PUBLISH_ERROR:
-        throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + PackError(publishError).message());
+        throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + NativeError(publishError).message());
     }
 }
 
@@ -174,16 +175,38 @@ struct MediaHost
     static int Resolve(void *context, MarcusMediaSource source, MarcusMediaLocation location, const char *name)
     {
         return Attempt<MediaHost>(context, -1, [&](MediaHost &host) {
-            if (location == MARCUS_MEDIA_EXPLICIT)
-                host.paths[source] = fs::canonical(fs::u8path(name));
-            else
+            const auto &base = location == MARCUS_MEDIA_BESIDE_EXECUTABLE ? host.beside : host.workspace;
+            const auto candidate = location == MARCUS_MEDIA_EXPLICIT ? fs::u8path(name) : base / name;
+            const auto input = candidate.u8string();
+            char *path = nullptr;
+            int error = 0;
+            const auto result = marcus_resolve_media_candidate(input.c_str(), location, &path, &error);
+            switch (result)
             {
-                const auto &base = location == MARCUS_MEDIA_BESIDE_EXECUTABLE ? host.beside : host.workspace;
-                const auto candidate = base / name;
-                if (!fs::is_regular_file(candidate))
-                    return 0;
-                host.paths[source] = fs::canonical(candidate);
+            case MARCUS_MEDIA_PATH_MISSING:
+                return 0;
+            case MARCUS_MEDIA_PATH_STATUS_ERROR:
+#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
+                throw fs::filesystem_error("posix_stat: failed to determine attributes for the specified path",
+                                           candidate, NativeError(error));
+#else
+                throw fs::filesystem_error("status", candidate, NativeError(error));
+#endif
+            case MARCUS_MEDIA_PATH_CANONICAL_ERROR:
+#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
+                throw fs::filesystem_error("canonical", candidate,
+                                           candidate.is_absolute() ? fs::path{} : fs::current_path(), NativeError(error));
+#else
+                throw fs::filesystem_error("canonical", candidate, NativeError(error));
+#endif
+            case MARCUS_MEDIA_PATH_MEMORY:
+                throw std::bad_alloc();
+            case MARCUS_MEDIA_PATH_FOUND:
+                break;
             }
+            const std::unique_ptr<char, decltype(&std::free)> canonical(path, std::free);
+            host.paths[source] = fs::u8path(path);
+            host.encodedPaths[source] = path;
             return 1;
         });
     }
@@ -192,11 +215,9 @@ struct MediaHost
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &path = host.Path(source);
-            auto &encoded = host.encodedPaths[source];
-            encoded = path.u8string();
             host.identitySize = std::to_string(fs::file_size(path));
             host.identityModified = std::to_string(fs::last_write_time(path).time_since_epoch().count());
-            *identity = {encoded.c_str(), host.identitySize.c_str(), host.identityModified.c_str()};
+            *identity = {host.encodedPaths[source].c_str(), host.identitySize.c_str(), host.identityModified.c_str()};
             return 1;
         });
     }
@@ -262,12 +283,8 @@ struct MediaHost
 
     static int SourcePath(void *context, MarcusMediaSource source, const char **path)
     {
-        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
-            auto &encoded = host.encodedPaths[source];
-            encoded = host.Path(source).u8string();
-            *path = encoded.c_str();
-            return 1;
-        });
+        *path = static_cast<MediaHost *>(context)->encodedPaths[source].c_str();
+        return 1;
     }
 };
 }

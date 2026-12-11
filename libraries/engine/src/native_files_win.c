@@ -334,27 +334,63 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     return resolved;
 }
 
-int mm_native_path_exists_utf8(const char *path, int *error)
+static DWORD status_attributes(const WCHAR *path, DWORD *attributes)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    WIN32_FIND_DATAW found;
+    HANDLE search;
+    DWORD code;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, &data))
+    {
+        *attributes = data.dwFileAttributes;
+        return ERROR_SUCCESS;
+    }
+    code = GetLastError();
+    if (code != ERROR_SHARING_VIOLATION)
+        return code;
+    /* A directory query can read attributes even if the file is locked. */
+    search = FindFirstFileW(path, &found);
+    if (search == INVALID_HANDLE_VALUE)
+        return GetLastError();
+    FindClose(search);
+    *attributes = found.dwFileAttributes;
+    return ERROR_SUCCESS;
+}
+
+static int path_status_utf8(const char *path, int regular, int *error)
 {
     int status, result = -1;
     WCHAR *wide = wide_path(path, &status);
     DWORD code;
     if (wide)
     {
-        const DWORD attributes = GetFileAttributesW(wide);
-        if (attributes == INVALID_FILE_ATTRIBUTES)
-            code = GetLastError();
-        else if (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        DWORD attributes = 0;
+        if (regular)
+            code = status_attributes(wide, &attributes);
+        else
+        {
+            attributes = GetFileAttributesW(wide);
+            code = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+        }
+        if (code == ERROR_SUCCESS && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
         {
             HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, &code);
             if (file != INVALID_HANDLE_VALUE)
+            {
+                if (regular)
+                {
+                    FILE_BASIC_INFO info;
+                    if (GetFileInformationByHandleEx(file, FileBasicInfo, &info, sizeof(info)))
+                        attributes = info.FileAttributes;
+                    else
+                        code = GetLastError();
+                }
                 CloseHandle(file);
+            }
         }
-        else
-            code = ERROR_SUCCESS;
         free(wide);
         if (code == ERROR_SUCCESS)
-            result = 1;
+            result = !regular || !(attributes & FILE_ATTRIBUTE_DIRECTORY);
         else if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND || code == ERROR_BAD_NETPATH ||
                  code == ERROR_INVALID_NAME || code == ERROR_DIRECTORY || code == ERROR_NETNAME_DELETED)
         {
@@ -367,6 +403,22 @@ int mm_native_path_exists_utf8(const char *path, int *error)
     if (error)
         *error = (int)code;
     return result;
+}
+
+int mm_native_path_exists_utf8(const char *path, int *error)
+{
+    return path_status_utf8(path, 0, error);
+}
+
+int mm_native_path_is_regular_utf8(const char *path, int *error)
+{
+    if (path && !*path)
+    {
+        if (error)
+            *error = 0;
+        return 0;
+    }
+    return path_status_utf8(path, 1, error);
 }
 
 int mm_native_path_size_utf8(const char *path, MMWide *size)

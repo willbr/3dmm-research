@@ -1,8 +1,44 @@
 #include "media_prepare.h"
+#include "mm/native_path.h"
 #include "mm/sha256.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum { MARCUS_MEDIA_CACHE_KEY_LENGTH = 24 };
+
+MarcusMediaPathResult marcus_resolve_media_candidate(const char *path, MarcusMediaLocation location,
+                                                     char **resolved, int *error)
+{
+    char *canonical;
+    if (location != MARCUS_MEDIA_EXPLICIT)
+    {
+        const int regular = mm_native_path_is_regular_utf8(path, error);
+        if (regular < 0)
+            return MARCUS_MEDIA_PATH_STATUS_ERROR;
+        if (!regular)
+            return MARCUS_MEDIA_PATH_MISSING;
+    }
+#ifdef _WIN32
+    /* Preserve the Windows filesystem adapter's empty canonical path. */
+    if (!*path)
+    {
+        canonical = malloc(1);
+        if (!canonical)
+            return MARCUS_MEDIA_PATH_MEMORY;
+        if (error)
+            *error = 0;
+        *canonical = '\0';
+    }
+    else
+        canonical = mm_native_canonical_path_utf8(path, error);
+#else
+    canonical = mm_native_canonical_path_utf8(*path ? path : ".", error);
+#endif
+    if (!canonical)
+        return MARCUS_MEDIA_PATH_CANONICAL_ERROR;
+    *resolved = canonical;
+    return MARCUS_MEDIA_PATH_FOUND;
+}
 
 static int resolve_media(const MarcusMediaServices *host, MarcusMediaSource source, const char *requested)
 {

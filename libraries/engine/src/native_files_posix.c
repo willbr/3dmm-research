@@ -167,7 +167,7 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     return resolved;
 }
 
-int mm_native_path_exists_utf8(const char *path, int *error)
+static int path_status_utf8(const char *path, int regular, int *error)
 {
     struct stat info;
     int status, code;
@@ -181,7 +181,19 @@ int mm_native_path_exists_utf8(const char *path, int *error)
     }
     if (error)
         *error = code;
-    return status == 0 ? 1 : -1;
+    if (status != 0)
+        return -1;
+    return !regular || S_ISREG(info.st_mode);
+}
+
+int mm_native_path_exists_utf8(const char *path, int *error)
+{
+    return path_status_utf8(path, 0, error);
+}
+
+int mm_native_path_is_regular_utf8(const char *path, int *error)
+{
+    return path_status_utf8(path, 1, error);
 }
 
 int mm_native_path_size_utf8(const char *path, MMWide *size)
