@@ -6746,8 +6746,12 @@ the counted content root and copies it to Studio after bundled asset
 bindings and status publication succeed. Studio supplies supplemental
 assets and binds paths in both the process and SDL environments.
 
-Next, move the published ISO status into native storage and update
-Studio's status readers to borrow the published paths.
+The C89 coordinator transfers the prepared paths into Studio's published
+ISO status after validation and asset binding. Studio's diagnostics and
+expansion options read borrowed paths from that state.
+
+Next, remove the ISO cache test adapters from the application link and
+retain the shared host diagnostic formatter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

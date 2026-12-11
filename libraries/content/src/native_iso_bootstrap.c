@@ -107,8 +107,8 @@ static MMNativeIsoBootstrapResult configure_iso_asset(const MMNativeIsoBootstrap
     return result;
 }
 
-static MMNativeIsoBootstrapResult publish_iso(const MMNativeIsoBootstrap *host,
-                                              const MMNativeIsoCachePrepared *prepared, const MMStringValue *output)
+static MMNativeIsoBootstrapResult publish_iso(const MMNativeIsoBootstrap *host, MMNativeIsoCachePrepared *prepared,
+                                              MMNativeIsoCachePrepared *published, const MMStringValue *output)
 {
     unsigned short root_buffer[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
     MMStringValue root = {NULL, 0, NULL, NULL};
@@ -128,15 +128,27 @@ static MMNativeIsoBootstrapResult publish_iso(const MMNativeIsoBootstrap *host,
         result = configure_iso_asset(host, prepared->product, "KAUAI_FONT_PATH", "fonts");
     if (result == MM_NATIVE_ISO_BOOTSTRAP_READY)
     {
-        if (!host->publish(host->context, prepared))
-            return MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR;
+        const MMNativeIsoCachePrepared previous = *published;
+        *published = *prepared;
+        *prepared = previous;
         mm_string_value_copy(output, root.buffer);
     }
     return result;
 }
 
+MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoCachePrepared *published)
+{
+    MMNativeIsoStatus view;
+    view.image = published->source ? published->source : "";
+    view.root = published->product ? published->product : "";
+    view.used = published->product != NULL;
+    view.reused = published->reused != 0;
+    return view;
+}
+
 MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, unsigned unit, int automatic,
-                                                   const MMNativeIsoBootstrap *host, const MMStringValue *output,
+                                                   const MMNativeIsoBootstrap *host, MMNativeIsoCachePrepared *published,
+                                                   const MMStringValue *output,
                                                    int *native_error)
 {
     MMNativeIsoCachePrepared prepared = {0};
@@ -154,8 +166,7 @@ MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, uns
     free(cache);
     free(image);
     if (result == MM_NATIVE_ISO_BOOTSTRAP_READY)
-        result = publish_iso(host, &prepared, output);
-    free(prepared.source);
-    free(prepared.product);
+        result = publish_iso(host, &prepared, published, output);
+    mm_native_iso_cache_prepared_clear(&prepared);
     return result;
 }

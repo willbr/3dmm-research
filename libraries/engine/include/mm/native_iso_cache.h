@@ -97,6 +97,9 @@ typedef struct MMNativeIsoCachePrepared
     int reused;
 } MMNativeIsoCachePrepared;
 
+/* Release both owned paths and reset an initialized cache result. */
+void mm_native_iso_cache_prepared_clear(MMNativeIsoCachePrepared *);
+
 typedef enum MMNativeIsoCachePrepareResult
 {
     MM_NATIVE_ISO_CACHE_PREPARED,
@@ -124,8 +127,8 @@ typedef struct MMNativeIsoCachePrepareFailure
  * publish through the native cache. Borrow request strings and supplements.
  * Resolve and normalize the UTF-8 parent after resolving the image path
  * and before opening the image. On success, prepared owns the product
- * path and the canonical ISO source used to build it. Free both with
- * free(). On failure prepared remains untouched.
+ * path and the canonical ISO source used to build it. Release them with
+ * mm_native_iso_cache_prepared_clear or free(). On failure prepared remains untouched.
  * Diagnostics are initialized on every call. Free failure.source and
  * failure.output.path with free(). The missing filename is static. */
 MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *,

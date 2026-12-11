@@ -135,10 +135,13 @@ static MarcusMediaResult prepare_base(const MarcusMediaServices *host, char *con
     result = host->prepare_base ? host->prepare_base(host->context, &request, &prepared, &failure)
                                 : mm_native_iso_cache_prepare(&request, &prepared, &failure);
     if (result == MM_NATIVE_ISO_CACHE_PREPARED)
+    {
         *root = prepared.product;
+        prepared.product = NULL;
+    }
     else
         host->base_error(host->context, &request, result, &failure);
-    free(prepared.source);
+    mm_native_iso_cache_prepared_clear(&prepared);
     free(parent);
     free(failure.source);
     free(failure.output.path);

@@ -51457,3 +51457,26 @@ round trip passed. Retail comparison matched eight Doraemon archives and
 11,082 Nickelodeon chunks. Studio and Marcus matched three seeks and 240
 playback positions on Text Acid.
 Evidence is in `tmp/c89-native-iso-prepared`.
+
+### Native published ISO status
+
+The Windows fixture verified that publication transferred the prepared path
+allocations to the status, including the reuse flag. An invalid root, asset
+binding failure, or absent image preserved the previous status and caller
+root. The Linux fixture checked the same path addresses after a rejected
+root and verified that clearing the state returned empty paths and flags.
+
+Studio's runtime reported the source and cache paths during cold and warm
+ISO startup. Opening from an extracted content root reported empty ISO
+paths and flags. Expansion Options populated the Base 3DMM ISO field
+from the published source. Missing and short ISO diagnostics matched the
+previous build.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89
+compilation covered Windows x86, Linux x64, and macOS arm64. The isolated
+retail workflow passed bundled MIDI, scene authoring, and save and reopen.
+All seven Options workflows, managed stock admission, and the embedded VMM
+round trip passed. Retail comparison matched eight Doraemon archives and
+11,082 Nickelodeon chunks. Studio and Marcus matched three seeks and 240
+playback positions on Text Acid.
+Evidence is in `tmp/c89-native-iso-status`.

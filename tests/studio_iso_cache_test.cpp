@@ -108,6 +108,10 @@ struct BootstrapFixture
     std::string expectedImage, product;
     fs::path expectedCache;
     const MMStringValue *output = nullptr;
+    const MMNativeIsoCachePrepared *published = nullptr;
+    MMNativeIsoStatus previous{};
+    const char *preparedImage = nullptr, *preparedProduct = nullptr;
+    int reused = 0;
     char failure = 0;
     char borrowed[1024];
 
@@ -165,10 +169,18 @@ struct BootstrapFixture
                !std::memcmp(static_cast<const char *>(output->buffer) + 1, expected.data(), expected.size());
     }
 
+    void CheckPrevious() const
+    {
+        const auto status = mm_native_iso_status(published);
+        CHECK(status.image == previous.image && status.root == previous.root &&
+              status.used == previous.used && status.reused == previous.reused);
+    }
+
     static MMNativeIsoCachePrepareResult Prepare(void *context, const MMNativeIsoCacheRequest *request,
                                                  MMNativeIsoCachePrepared *prepared, MMNativeIsoCachePrepareFailure *failure)
     {
         auto &fixture = *static_cast<BootstrapFixture *>(context);
+        fixture.CheckPrevious();
         CHECK(fixture.expectedImage == request->image && fixture.expectedCache == fs::u8path(request->parent));
         *failure = {};
         if (!fixture.Step('P'))
@@ -176,6 +188,9 @@ struct BootstrapFixture
         prepared->product = mm_native_child_path_utf8("", fixture.product.c_str());
         prepared->source = mm_native_child_path_utf8("", request->image);
         CHECK(prepared->product && prepared->source);
+        fixture.preparedImage = prepared->source;
+        fixture.preparedProduct = prepared->product;
+        prepared->reused = fixture.reused;
         return MM_NATIVE_ISO_CACHE_PREPARED;
     }
 
@@ -189,17 +204,11 @@ struct BootstrapFixture
     }
     static void AssetError(void *, const char *, int) { CHECK(false); }
 
-    static int Publish(void *context, const MMNativeIsoCachePrepared *prepared)
-    {
-        auto &fixture = *static_cast<BootstrapFixture *>(context);
-        CHECK(fixture.OutputEquals("previous"));
-        CHECK(fixture.product == prepared->product && fixture.expectedImage == prepared->source);
-        return fixture.Step('X');
-    }
-
     static int SetAsset(void *context, const char *variable, const char *path)
     {
         auto &fixture = *static_cast<BootstrapFixture *>(context);
+        fixture.CheckPrevious();
+        CHECK(fixture.OutputEquals("previous"));
         const auto generation = fs::u8path(fixture.product).parent_path();
         if (!std::strcmp(variable, "KAUAI_SOUNDFONT"))
         {
@@ -225,26 +234,40 @@ static void CheckBootstrap(const fs::path &root)
     char storage[MM_STOCK_CONTENT_ROOT_LIMIT + 2]{};
     const MMStringValue output{storage, 1, nullptr, nullptr};
     fixture.output = &output;
+    MMNativeIsoCachePrepared published{};
+    fixture.published = &published;
+    const auto empty = mm_native_iso_status(&published);
+    CHECK(!empty.used && !empty.reused && !*empty.image && !*empty.root);
     fixture.executable = (root / "exe").u8string();
     fixture.current = current.u8string();
     fixture.preferences = preferences.u8string();
     const MMNativeIsoBootstrap services{&fixture, BootstrapFixture::Environment, BootstrapFixture::Directory,
         MM_FILE_CLOCK_GNU_NANOSECONDS, nullptr, BootstrapFixture::Prepare, BootstrapFixture::PrepareError,
-        BootstrapFixture::SetAsset, BootstrapFixture::AssetError, BootstrapFixture::Publish};
+        BootstrapFixture::SetAsset, BootstrapFixture::AssetError};
     const auto check = [&](MMNativeIsoBootstrapResult expected, const char *trace, const char *command = nullptr,
                            bool automatic = false) {
         int error = -1;
         fixture.trace.clear();
+        fixture.previous = mm_native_iso_status(&published);
         mm_string_value_set(&output, "previous", 8);
-        CHECK(mm_native_bootstrap_iso(command, 1, automatic, &services, &output, &error) == expected);
+        CHECK(mm_native_bootstrap_iso(command, 1, automatic, &services, &published, &output, &error) == expected);
         CHECK(fixture.trace == trace && !error);
         CHECK(fixture.OutputEquals(expected == MM_NATIVE_ISO_BOOTSTRAP_READY ? fixture.product : "previous"));
+        if (expected == MM_NATIVE_ISO_BOOTSTRAP_READY)
+        {
+            const auto status = mm_native_iso_status(&published);
+            CHECK(status.used && status.reused == fixture.reused);
+            CHECK(status.image == fixture.preparedImage && status.root == fixture.preparedProduct);
+            CHECK(status.image == fixture.expectedImage && status.root == fixture.product);
+        }
+        else
+            fixture.CheckPrevious();
     };
     check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "I");
     check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "", "");
     fixture.trace.clear();
     int encodingError = 0;
-    CHECK(mm_native_bootstrap_iso("invalid width.iso", 0, true, &services, &output, &encodingError) ==
+    CHECK(mm_native_bootstrap_iso("invalid width.iso", 0, true, &services, &published, &output, &encodingError) ==
           MM_NATIVE_ISO_BOOTSTRAP_ENCODING);
     CHECK(encodingError && fixture.trace.empty());
     check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "IEW", nullptr, true);
@@ -259,7 +282,7 @@ static void CheckBootstrap(const fs::path &root)
 
     fixture.expectedImage = (current / "first.iso").u8string();
     fixture.expectedCache = preferences / "iso-cache";
-    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "IEWCDPSsFfX", nullptr, true);
+    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "IEWCDPSsFf", nullptr, true);
 
     fixture.image = fixture.expectedImage.c_str();
     fixture.failure = 'D';
@@ -271,10 +294,10 @@ static void CheckBootstrap(const fs::path &root)
     fixture.expectedCache = explicitCache;
     fixture.soundfont = "custom.sf2";
     fixture.fonts = "custom-fonts";
-    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "ICPSFX");
+    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "ICPSF");
 
     const char command[] = "command line.iso";
-    const std::string complete = "CPSsFfX";
+    const std::string complete = "CPSsFf";
     fixture.expectedImage = command;
     fixture.image = "environment.iso";
     fixture.soundfont = "";
@@ -285,15 +308,21 @@ static void CheckBootstrap(const fs::path &root)
     fixture.product = product + std::string(MM_STOCK_CONTENT_ROOT_LIMIT, 'x');
     check(MM_NATIVE_ISO_BOOTSTRAP_ROOT_INVALID, "CP", command, true);
     fixture.product = product;
-    for (const char failure : std::string("sfX"))
+    for (const char failure : std::string("sf"))
     {
         fixture.failure = failure;
         check(MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR, complete.substr(0, complete.find(failure) + 1).c_str(), command, true);
     }
     fixture.failure = 0;
+    fixture.reused = 1;
     check(MM_NATIVE_ISO_BOOTSTRAP_READY, complete.c_str(), command, true);
     fs::remove(generation / "assets/GeneralUserGS.sf2");
-    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "CPSFfX", command, true);
+    check(MM_NATIVE_ISO_BOOTSTRAP_READY, "CPSFf", command, true);
+    fixture.image = nullptr;
+    check(MM_NATIVE_ISO_BOOTSTRAP_NONE, "I");
+    mm_native_iso_cache_prepared_clear(&published);
+    const auto cleared = mm_native_iso_status(&published);
+    CHECK(!cleared.used && !cleared.reused && !*cleared.image && !*cleared.root);
 }
 static std::vector<unsigned char> Fixture(bool unsafe = false, bool multiExtent = false)
 {

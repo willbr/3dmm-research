@@ -36,7 +36,6 @@ typedef struct MMNativeIsoBootstrap
     /* Bind an existing asset path. The callbacks borrow paths and results. */
     int (*set_asset)(void *, const char *variable, const char *path);
     void (*asset_error)(void *, const char *path, int error);
-    int (*publish)(void *, const MMNativeIsoCachePrepared *);
 } MMNativeIsoBootstrap;
 
 typedef enum MMNativeIsoBootstrapResult
@@ -49,14 +48,25 @@ typedef enum MMNativeIsoBootstrapResult
     MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR
 } MMNativeIsoBootstrapResult;
 
+typedef struct MMNativeIsoStatus
+{
+    const char *image, *root;
+    int used, reused;
+} MMNativeIsoStatus;
+
+/* Borrow published paths until the next successful replacement or clear.
+ * An empty state reports empty strings and zero flags. */
+MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoCachePrepared *published);
+
 /* Borrow the terminated command-line path in its native width if supplied.
- * Own selected paths and the prepared cache. Validate the native root and
- * copy it to output only after assets and status are published. Other
- * results leave output untouched. The optional native error receives the
- * command-line conversion error or zero. */
+ * Own selected paths and the prepared cache. After validation and asset
+ * binding, replace the initialized published cache and copy the native
+ * root to output. Other results leave both untouched. The optional native
+ * error receives the command-line conversion error or zero. */
 struct MMStringValue;
 MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, unsigned unit, int automatic,
-                                                   const MMNativeIsoBootstrap *, const struct MMStringValue *output,
+                                                   const MMNativeIsoBootstrap *, MMNativeIsoCachePrepared *published,
+                                                   const struct MMStringValue *output,
                                                    int *native_error);
 
 #ifdef __cplusplus

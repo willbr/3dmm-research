@@ -626,8 +626,9 @@ The native content library owns ISO and cache paths through startup. It
 uses the directories supplied by SDL, checks whether the cache override
 is absolute, and joins the default cache leaf to the preference directory.
 The ISO coordinator owns the prepared cache through root validation and
-bundled asset discovery. It lends the UTF-8 result to Studio for status
-publication and then copies the validated counted root to the caller.
+bundled asset discovery. It transfers the prepared paths to the native
+ISO status and copies the validated counted root to the caller. Studio's
+MCP state reader and expansion options borrow the published paths.
 Studio supplies supplemental files and environment bindings. The native
 path service converts Windows command-line units and preserves POSIX path
 bytes.

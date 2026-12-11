@@ -418,6 +418,15 @@ MMFilePathResult mm_native_iso_cache_asset_path(const char *product, const char 
     return present < 0 ? MM_FILE_PATH_STATUS_ERROR : MM_FILE_PATH_FOUND;
 }
 
+void mm_native_iso_cache_prepared_clear(MMNativeIsoCachePrepared *prepared)
+{
+    free(prepared->source);
+    free(prepared->product);
+    prepared->source = NULL;
+    prepared->product = NULL;
+    prepared->reused = 0;
+}
+
 MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *request,
                                                           MMNativeIsoCachePrepared *prepared,
                                                           MMNativeIsoCachePrepareFailure *failure)

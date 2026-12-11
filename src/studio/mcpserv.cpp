@@ -81,8 +81,8 @@
 #include "studio.h"
 #include "engine_sound_writer.h"
 #include "mcpserv.h"
-#include "studio_iso.h"
 #ifdef KAUAI_SDL3
+#include "studio_iso.h"
 #include "studio_pack_options.h"
 #include "mm/native_named_file.h"
 #include "studio_v3dmm.h"
@@ -1402,7 +1402,7 @@ static JVal Tool_GetState(const JVal &args)
     const auto midi = KauaiMidi::StudioMidiStats();
     const auto video = KauaiVideo::SDLVideoStats();
     o.Set("sdl_video_opened", JVal::MkInt(static_cast<long long>(video.opened)));
-    const auto &iso = StudioContent::CurrentISO();
+    const auto iso = StudioContent::CurrentISO();
     o.Set("iso_content", JVal::MkBool(iso.used));
     o.Set("iso_cache_reused", JVal::MkBool(iso.reused));
     o.Set("iso_source", JVal::MkStr(iso.image));
