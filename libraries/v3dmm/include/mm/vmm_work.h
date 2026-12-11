@@ -63,7 +63,9 @@ typedef struct MMVmmAdmissionServices
     void *context;
     const char *prefix;
     MMVmmCatalogMode catalog_mode;
-    const char *(*workspace_parent)(void *); /* Optional. A callback's null result fails staging. */
+    /* Optional. Borrow the returned path through staging. A null path on
+     * success selects the native temporary directory. */
+    MMVmmResult (*workspace_parent)(void *, const char **);
     /* A writable catalogue resolves before staging and receives no workspace.
      * A private catalogue receives the workspace after the movie is ready. */
     MMVmmResult (*packages)(void *, const MMVmmDependencyList *, MMVmmWork *);

@@ -23,7 +23,7 @@ typedef struct MMVxpWritableMovieServices
     MMVxpSelectionServices selection;
     /* Read current availability only after opening a retained bundle. */
     int (*read_stock)(void *, MMVmmStockLibraries *);
-    const char *(*workspace_parent)(void *);
+    MMVxpCatalogPathError *workspace_error;
     /* The callback borrows the authored dependencies until it returns. */
     void (*failed)(void *, const MMVmmDependencyList *, MMVmmDependencyResult, const MMVxpWritableSelectionResult *);
 } MMVxpWritableMovieServices;
@@ -36,8 +36,10 @@ typedef struct MMVxpWritableMovie
 } MMVxpWritableMovie;
 
 /* After recognizing a bundle, collect available stock and preflight its
- * authored libraries before importing embedded packages. Publish the owned
- * selection, library list and workspace together. Initialize output to zero.
+ * authored libraries before importing embedded packages. Stage under the
+ * catalogue's work directory, or use native temporary storage without a
+ * catalogue. Publish the selection, library list and workspace together.
+ * Initialize output to zero.
  * Failure keeps the previous output and any completed catalogue imports. */
 MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const MMVxpWritableMovieServices *,
                                         MMVxpWritableMovie *);

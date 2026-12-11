@@ -252,10 +252,11 @@ void MovieAdmissionTest(const fs::path &root, const std::string &bundleBytes, co
     Write(host.origin, bundleBytes);
     Write(editedPath, movieBytes);
     MMVmmAdmissionServices services{&host, "test-", MM_VMM_PRIVATE_CONTENT,
-        [](void *context) -> const char * {
+        [](void *context, const char **path) -> MMVmmResult {
             auto &state = *static_cast<Host *>(context);
             state.order[state.calls++] = 'W';
-            return state.parent.c_str();
+            *path = state.parent.c_str();
+            return MM_VMM_OK;
         },
         [](void *context, const MMVmmDependencyList *dependencies, MMVmmWork *work) noexcept -> MMVmmResult {
             auto &state = *static_cast<Host *>(context);
@@ -714,7 +715,8 @@ void CatalogTests(const fs::path &root)
     // Preflight checks external libraries before imports. Completed imports
     // survive a later validation failure and appear in the published rows.
     {
-        StudioV3dmm::Store imports(root / "bundle-store");
+        StudioV3dmm::Store imports(root / fs::u8path(u8"bundle-store-\u03a9"));
+        const auto work = imports.Root() / "work";
         const auto *snapshot = imports.CatalogSnapshot();
         auto authored = V::CreateDependencies();
         V::AppendDependency(*authored, "Two", V::WholeFile(root / "two.vxp"));
@@ -740,12 +742,12 @@ void CatalogTests(const fs::path &root)
         Reject([&] { admit(broken); }, "This VMM needs an external expansion that is not installed or enabled: "
                                       "Nickelodeon. Use Options > Expansions.");
         Check(stockReads == 1 && imports.Entries().empty() && !output.selection && !output.libraries &&
-              !fs::exists(imports.Root() / "work"));
+              !fs::exists(work));
         stock = mm_vmm_stock_product_libraries(sources, "17", 2) | mm_vmm_stock_product_libraries(sources, "23", 2);
         Reject([&] { admit(broken); }, "Embedded VXP name does not match its VMM dependency");
         Check(stockReads == 2 && imports.CatalogSnapshot() == snapshot && imports.Entries().size() == 1 &&
               imports.Entries()[0].hash == two.hash && !output.selection && !output.libraries &&
-              !fs::exists(imports.Root() / "work"));
+              !fs::exists(work));
         Check(StudioV3dmm::Store(imports.Root()).Entries().at(0).hash == two.hash);
 
         mm_vmm_dependency_list_truncate(authored.get(), 2);
@@ -753,17 +755,27 @@ void CatalogTests(const fs::path &root)
         V::AppendDependency(*authored, "tWO", V::WholeFile(root / "two.vxp"));
         const auto valid = root / "retry.vmm";
         V::WriteBundle(movie, *authored, valid);
+        Write(work, "occupied workspace parent");
+        bool blocked = false;
+        try { admit(valid); }
+        catch (const fs::filesystem_error &error) { blocked = error.path1() == work && bool(error.code()); }
+        Check(blocked && stockReads == 3 && Read(work) == "occupied workspace parent" &&
+              !output.selection && !output.libraries && !output.bundle.archive.path && imports.Entries().size() == 2 &&
+              imports.Entries()[1].hash == one.hash && StudioV3dmm::Store(imports.Root()).Entries().at(1).hash == one.hash);
+        fs::remove(work);
+
         Check(admit(valid));
         const auto *selection = output.selection;
         const auto *libraries = output.libraries;
         const auto *staged = output.bundle.archive.path;
-        Check(stockReads == 3 && imports.CatalogSnapshot() == snapshot && imports.Entries().size() == 2 &&
+        Check(stockReads == 4 && imports.CatalogSnapshot() == snapshot && imports.Entries().size() == 2 &&
               imports.Entries()[1].hash == one.hash && mm_movie_package_selection_count(selection) == 2 &&
               mm_movie_package_selection_at(selection, 0)->id == two.hash &&
               mm_movie_package_selection_at(selection, 1)->id == one.hash &&
               mm_vmm_dependency_list_count(libraries) == 3 &&
               std::string(mm_vmm_dependency_list_at(libraries, 1)->name) == "Doraemon" &&
               std::string(mm_vmm_dependency_list_at(libraries, 2)->name) == "Nickelodeon" &&
+              fs::equivalent(fs::u8path(staged).parent_path().parent_path(), work) &&
               Read(fs::u8path(staged)) == Read(movie.file));
         Reject([&] { admit(broken); }, "Embedded VXP name does not match its VMM dependency");
         Check(output.selection == selection && output.libraries == libraries && output.bundle.archive.path == staged &&

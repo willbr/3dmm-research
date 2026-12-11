@@ -193,12 +193,16 @@ void mm_vmm_admission_close(MMVmmMovieAdmission *admission)
 static MMVmmResult stage_admitted_movie(MMVmmMovieAdmission *admission, const MMVmmFileBundle *bundle,
                                         const char *edited_movie, const MMVmmAdmissionServices *services)
 {
-    const char *parent = services->workspace_parent ? services->workspace_parent(services->context) : NULL;
+    const char *parent = NULL;
     MMVmmWork *work;
     MMVmmSourceRange range;
     MMVmmResult result;
-    if (services->workspace_parent && !parent)
-        return MM_VMM_WORK_DIRECTORY;
+    if (services->workspace_parent)
+    {
+        result = services->workspace_parent(services->context, &parent);
+        if (result != MM_VMM_OK)
+            return result;
+    }
     work = mm_vmm_work_create(parent, services->prefix, &result);
     if (!work)
         return services->catalog_mode == MM_VMM_WRITABLE_CATALOG && result != MM_VMM_NO_MEMORY

@@ -443,9 +443,8 @@ bool Store::AdmitMovie(const char *source, bool required, bool workingAvailable,
         SelectionAccess &access;
         bool workingAvailable;
         MMVmmStockLibraries (*readStock)();
-        std::string directory;
         std::exception_ptr error;
-    } host{access, workingAvailable, readStock, {}, {}};
+    } host{access, workingAvailable, readStock, {}};
     const MMVxpWritableMovieServices services{&host, catalog.get(), access.Services(),
         [](void *context, MMVmmStockLibraries *stock) noexcept -> int {
             auto &self = *static_cast<Host *>(context);
@@ -457,16 +456,9 @@ bool Store::AdmitMovie(const char *source, bool required, bool workingAvailable,
             }
             catch (...) { self.error = std::current_exception(); return 0; }
         },
-        [](void *context) noexcept -> const char * {
+        [](void *context, MMVxpCatalogPathOperation operation, const char *path, int error) noexcept {
             auto &self = *static_cast<Host *>(context);
-            try
-            {
-                const auto work = self.access.diagnostics.root / "work";
-                fs::create_directories(work);
-                self.directory = work.u8string();
-                return self.directory.c_str();
-            }
-            catch (...) { self.error = std::current_exception(); return nullptr; }
+            CaptureCatalogPathError(&self.error, operation, path, error);
         },
         [](void *context, const MMVmmDependencyList *dependencies, MMVmmDependencyResult status,
            const MMVxpWritableSelectionResult *result) noexcept {

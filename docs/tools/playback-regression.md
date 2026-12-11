@@ -50985,3 +50985,20 @@ The seven Studio Options checks passed. Retail pack comparison matched
 all eight Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio and
 headless Marcus matched three seeks and 240 playback positions on
 Text Acid. Evidence is in `tmp/c89-vxp-writable-admission`.
+
+### Native workspace creation for Studio VMMs
+
+The Windows V3DMM test put a regular file at `work` under a catalogue with
+a Unicode path. Admission reported the blocked path and retained the import
+in both the catalogue and Studio's display rows. Removing the file allowed
+retry to stage the movie under the expected parent. The Linux native fixture
+exercised the same path error and retry for a stock-only bundle, then checked
+that closing the archive emptied the workspace parent. Headless Studio
+opened a bundled package on a fresh launch and reopened it from the catalogue.
+
+The selected Windows groups passed 52 tests on x64 and 25 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64. The seven
+Studio Options checks passed. Retail pack comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. SDL Studio and headless Marcus
+matched three seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-vxp-native-workspace`.

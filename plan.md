@@ -6627,8 +6627,12 @@ working movie in one C89 transaction. It checks stock availability before
 imports, publishes the display rows as the catalogue refreshes, and keeps
 completed imports available when a later dependency fails.
 
-Next, move Studio's writable VMM workspace parent creation to the native
-filesystem services and preserve the import and staging order.
+Studio's writable VMM workspace is now created by the native filesystem
+services under the installed catalogue. A blocked workspace leaves the
+completed imports and the previous movie admission available for retry.
+
+Next, move Studio's loose movie package preparation into C89 so default
+selection and available stock declarations share native ownership.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1056,6 +1056,7 @@ typedef struct WritableAdmission
 {
     const MMVxpWritableMovieServices *host;
     MMVxpWritableMovie movie;
+    char *workspace_parent;
 } WritableAdmission;
 
 static MMVmmResult admit_writable_packages(void *context, const MMVmmDependencyList *dependencies, MMVmmWork *work)
@@ -1080,10 +1081,22 @@ static MMVmmResult admit_writable_packages(void *context, const MMVmmDependencyL
     return status == MM_VMM_DEPENDENCIES_MEMORY ? MM_VMM_NO_MEMORY : MM_VMM_READ_FAILED;
 }
 
-static const char *writable_workspace_parent(void *context)
+static MMVmmResult writable_workspace_parent(void *context, const char **parent)
 {
-    const WritableAdmission *admission = context;
-    return admission->host->workspace_parent(admission->host->context);
+    WritableAdmission *admission = context;
+    const MMVxpWritableMovieServices *host = admission->host;
+    int error;
+    admission->workspace_parent = mm_native_child_path_utf8(mm_vxp_installed_catalog_root(host->catalog), "work");
+    if (!admission->workspace_parent)
+        return MM_VMM_NO_MEMORY;
+    if (mm_native_directory_ensure_utf8(admission->workspace_parent, &error) != 1)
+    {
+        if (host->workspace_error)
+            host->workspace_error(host->context, MM_VXP_CATALOG_PATH_CREATE, admission->workspace_parent, error);
+        return MM_VMM_WORK_DIRECTORY;
+    }
+    *parent = admission->workspace_parent;
+    return MM_VMM_OK;
 }
 
 void mm_vxp_writable_movie_close(MMVxpWritableMovie *movie)
@@ -1102,9 +1115,10 @@ MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const
     MMVmmResult result;
     admission.host = host;
     services.context = &admission;
-    if (host->workspace_parent)
+    if (host->catalog)
         services.workspace_parent = writable_workspace_parent;
     result = mm_vmm_admit_movie(source, required, NULL, &services, &admission.movie.bundle);
+    free(admission.workspace_parent);
     if (result == MM_VMM_OK)
     {
         MMVxpWritableMovie previous = *out;

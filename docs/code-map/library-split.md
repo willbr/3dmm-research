@@ -4395,6 +4395,10 @@ and checks authored stock requirements before using the installed catalogue.
 Each completed catalogue refresh publishes its display rows. A successful
 admission returns the ordered selection, libraries and workspace together.
 On failure the previous admission and any committed imports remain available.
+The native admission creates `work` under the canonical catalogue root after
+dependency resolution. Studio formats the reported path and OS error if
+directory creation fails. The workspace owner removes the individual movie
+staging directory when its archive closes.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock
