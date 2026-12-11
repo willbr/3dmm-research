@@ -2,7 +2,6 @@
 #include "studio_packs.h"
 #include "managed_pack_errors.h"
 #include "mm/file_identity.hpp"
-#include "mm/managed_preferences.h"
 #include "mm/stock_content.h"
 #include "mm/stock_iso_diagnostics.hpp"
 #include <cstdlib>
@@ -180,8 +179,9 @@ MMManagedStageServices StageServices(ManagedPackErrors &files)
 {
     return {&files, Generate, ManagedPackErrors::OperationError, nullptr};
 }
+} // namespace
 
-void CheckPreferences(MMManagedPreferenceResult result, const char *detail = nullptr)
+void CheckPreferences(MMManagedPreferenceResult result, const char *detail)
 {
     switch (result)
     {
@@ -216,6 +216,8 @@ void CheckPreferences(MMManagedPreferenceResult result, const char *detail = nul
     }
 }
 
+namespace
+{
 struct PreferenceOutput
 {
     std::string text;

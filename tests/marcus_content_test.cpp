@@ -321,6 +321,15 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         }
         Check(Read(privateSettings) == managedSettings);
 
+        const std::string missingField =
+            "[User]\nExpansionPacks=\"{\\\"nickelodeon\\\":{}}\"\n[user.types]\nExpansionPacks=string\n";
+        Write(privateSettings, missingField);
+        bool missingGeneration = false;
+        try { MarcusContent content((root / "movie.3mm").u8string(), base.u8string()); }
+        catch (const std::exception &error)
+        { missingGeneration = std::string(error.what()) == "[json.exception.out_of_range.403] key 'generation' not found"; }
+        Check(missingGeneration && Read(privateSettings) == missingField);
+
         Write(privateSettings, malformed);
         bool rejected = false;
         try { MarcusContent content((root / "movie.3mm").u8string(), base.u8string()); }

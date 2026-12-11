@@ -50865,3 +50865,21 @@ Doraemon ISO, and synthetic Frankie archives. SDL Studio and headless
 Marcus matched three seeks and 240 authored playback positions on Text
 Acid using the retail base-game ISO. Evidence is in
 `tmp/c89-stock-native-mounts`.
+
+### Marcus managed stock preferences in C89
+
+The headless Marcus test verified the separate diagnostics for an unreadable
+typed INI value and a missing field in decoded preferences. It also confirmed
+that an invalid managed generation suppresses loose fallback and that retail
+media uses its adjacent expansion despite malformed settings. The Linux
+fixture verified a valid managed mount and rejected a symlinked generation
+while loose archives were available. The selected Windows groups passed
+51 tests on x64 and 22 on x86. Strict C89 compilation passed for Windows
+x86, Linux x64, and macOS arm64.
+
+Before-and-after retail comparisons matched all eight Doraemon archives and
+11,082 reconstructed Nickelodeon chunks. The seven Studio Options checks
+passed with the local Nickelodeon reference, the retail Doraemon ISO, and
+synthetic Frankie archives. SDL Studio and headless Marcus matched three
+seeks and 240 authored playback positions on Text Acid using the retail
+base-game ISO. Evidence is in `tmp/c89-native-stock-preferences`.

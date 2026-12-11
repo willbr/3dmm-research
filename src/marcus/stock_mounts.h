@@ -1,32 +1,27 @@
 #ifndef MARCUS_STOCK_MOUNTS_H
 #define MARCUS_STOCK_MOUNTS_H
 
+#include "mm/managed_preferences.h"
 #include "mm/native_content.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-typedef struct MarcusStockPreference
-{
-    int enabled, remove;
-} MarcusStockPreference;
-
 typedef struct MarcusStockServices
 {
     void *context;
     MMNativeContentError report;
-    int (*open_store)(void *);
-    /* Decode the optional counted Studio preferences. Return borrowed rows
-     * that follow the managed store's pack order. */
-    int (*preferences)(void *, const char *, size_t, const MarcusStockPreference **, size_t *);
-    MMStockStatus (*managed)(void *, size_t pack, const char **path);
+    /* Borrow the absolute, normalized UTF-8 store root for this mount. */
+    const char *(*store_root)(void *);
 } MarcusStockServices;
 
 typedef struct MarcusStockMountError
 {
     const char *source;
     int vfs_status;
+    MMManagedPreferenceResult preference_result;
+    const char *preference_detail;
 } MarcusStockMountError;
 
 enum { MARCUS_STOCK_OK, MARCUS_STOCK_FAILED, MARCUS_STOCK_SETTINGS };

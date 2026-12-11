@@ -4020,8 +4020,11 @@ and stops after the first child that mounts files. Marcus uses the same
 adapter for its explicit base directory. `stock_mounts.c` probes the media
 marker and loose expansion paths directly through the C89 file service.
 Both hosts use `mm_vfs_mount_directory_utf8` to publish directory archives
-as one VFS transaction. Marcus's host provides the pack store and formats
-the native diagnostic path and error.
+as one VFS transaction. Marcus's `stock_mounts.c` decodes the counted
+expansion settings with `mm_managed_preferences_read` and validates each
+selected generation with `mm_managed_inspect` before mounting. The C mount
+owns the inspected path until the VFS copies it. The host selects the
+store root and formats settings and filesystem errors.
 The movie content resolver enumerates only VFS archive members and
 normalizes the source once before mounting. Marcus marks a lazy retail
 source ready after every mount succeeds and clears the timing and waveform

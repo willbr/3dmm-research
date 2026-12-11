@@ -6589,9 +6589,15 @@ direct retail and expansion directory mounts. Studio uses the same
 transactional mount for installed pack directories. The host supplies
 store access and formats filesystem diagnostics.
 
-Next, use the shared C89 managed-pack services directly for Marcus's
-stock preferences and generation inspection. Preserve the existing
-fallback rules and settings diagnostics.
+Marcus now decodes the counted expansion settings and inspects managed
+generations directly through the shared C89 pack services. A configured
+generation keeps precedence even when its manifest or files fail
+inspection. The host selects the store root and formats typed settings
+and filesystem errors.
+
+Next, move pack-root selection into a shared C89 service for Marcus,
+Studio stock packs, and Studio's VXP catalogue. Preserve the
+settings-derived defaults and each caller's absolute-path checks.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,8 +1,8 @@
 #include "content.h"
+#include "managed_pack_errors.h"
 #include "movie_input.h"
 #include "movie_open.h"
 #include "stock_mounts.h"
-#include "studio_packs.h"
 #include "studio_settings_reader.h"
 #include "studio_vmm_content.h"
 #include "mm/movie_content_resolver.h"
@@ -10,7 +10,6 @@
 #include "mm/vxp_installed.h"
 #include <cstdlib>
 #include <exception>
-#include <optional>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -20,61 +19,33 @@ namespace
 struct StockStoreHost
 {
     fs::path &root;
-    std::optional<StudioPacks::Store> store;
-    StudioPacks::Preferences preferences;
-    std::array<MarcusStockPreference, std::tuple_size_v<StudioPacks::Preferences>> rows;
-    StudioPacks::Info installation;
+    std::string managedRoot;
     std::exception_ptr failure;
 
-    template<class Result, class Operation> static Result Run(void *context, Result failed, Operation operation) noexcept
-    {
-        auto &host = *static_cast<StockStoreHost *>(context);
-        try { return operation(host); }
-        catch (...) { host.failure = std::current_exception(); return failed; }
-    }
     static void Report(void *context, MMNativeScanOperation operation, const char *path, int error) noexcept
     {
         auto &host = *static_cast<StockStoreHost *>(context);
         try { C::ThrowDirectoryError(operation, path, error); }
         catch (...) { host.failure = std::current_exception(); }
     }
-    static int OpenStore(void *context)
+    static const char *StoreRoot(void *context) noexcept
     {
-        return Run(context, 0, [](auto &host) {
+        auto &host = *static_cast<StockStoreHost *>(context);
+        try
+        {
             const auto settings = fs::u8path(studio_settings_ini_path());
             const auto overridePath = std::getenv("THREEDMM_PACK_DIR");
             host.root = overridePath && *overridePath ? fs::u8path(overridePath) : settings.parent_path() / "content/packs";
             if (!host.root.is_absolute())
                 throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
-            host.store.emplace(host.root);
-            return 1;
-        });
-    }
-    static int Preferences(void *context, const char *text, size_t bytes, const MarcusStockPreference **rows, size_t *count)
-    {
-        return Run(context, 0, [&](auto &host) {
-            host.preferences = StudioPacks::Parse(std::string(text, bytes));
-            for (std::size_t i = 0; i < host.rows.size(); ++i)
-            {
-                const auto &preference = host.preferences[i];
-                host.rows[i] = {preference.enabled, preference.remove};
-            }
-            *rows = host.rows.data();
-            *count = host.rows.size();
-            return 1;
-        });
-    }
-    static MMStockStatus Managed(void *context, size_t pack, const char **path)
-    {
-        return Run(context, MM_STOCK_ERROR, [&](auto &host) {
-            host.installation = host.store->Inspect(static_cast<StudioPacks::Id>(pack), host.preferences[pack]);
-            if (!host.installation.installed)
-                return MM_STOCK_MISSING;
-            if (!host.installation.valid)
-                return MM_STOCK_INVALID;
-            *path = host.installation.path.c_str();
-            return MM_STOCK_READY;
-        });
+            host.managedRoot = fs::absolute(host.root).lexically_normal().u8string();
+            return host.managedRoot.c_str();
+        }
+        catch (...)
+        {
+            host.failure = std::current_exception();
+            return nullptr;
+        }
     }
 };
 }
@@ -106,14 +77,16 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
 {
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const auto directory = base.u8string(), adjacent = base.parent_path().u8string();
-    StockStoreHost stock{impl->root, {}, {}, {}, {}, {}};
-    const MarcusStockServices stockServices{&stock, StockStoreHost::Report,
-        StockStoreHost::OpenStore, StockStoreHost::Preferences, StockStoreHost::Managed};
+    StockStoreHost stock{impl->root, {}, {}};
+    const MarcusStockServices stockServices{&stock, StockStoreHost::Report, StockStoreHost::StoreRoot};
     MarcusStockMountError mountError{};
     const auto stockResult = marcus_mount_stock(files.Handle(), directory.c_str(), adjacent.c_str(), &stockServices, &mountError);
     if (stock.failure) std::rethrow_exception(stock.failure);
     if (stockResult == MARCUS_STOCK_SETTINGS)
+    {
+        StudioPacks::CheckPreferences(mountError.preference_result, mountError.preference_detail);
         throw std::runtime_error("Cannot read Studio's expansion preferences");
+    }
     if (stockResult != MARCUS_STOCK_OK)
     {
         if (mountError.vfs_status == MM_VFS_MEMORY) throw std::bad_alloc();
