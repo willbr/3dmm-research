@@ -6274,9 +6274,15 @@ the environment, and an empty environment value permits automatic discovery
 when source discovery reaches that stage. Studio converts the selected path
 to native form and supplies directory and media services.
 
-Next, move Studio's ISO cache-directory selection and bootstrap sequencing
-into C89. Preserve explicit cache overrides, the platform preference path,
-and when the prepared content root, asset paths and ISO status are published.
+Studio now runs ISO bootstrap through C89. It chooses the cache override
+or platform preference directory, prepares the cache, validates its content
+root, and configures bundled soundfont and font paths when the corresponding
+environment values are unset or empty. It publishes ISO status after those steps
+succeed. Studio supplies path conversion, filesystem access and diagnostics.
+
+Next, move the ISO image-to-cache planning traversal into C89. Reuse the
+existing ISO directory reader and cache plan. Preserve directory order,
+retail content selection, and the first failing source diagnostic.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

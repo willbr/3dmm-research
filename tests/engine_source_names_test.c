@@ -1029,9 +1029,10 @@ typedef struct IsoEnvironment
     int reads;
 } IsoEnvironment;
 
-static const char *iso_environment(void *context)
+static const char *iso_environment(void *context, const char *name)
 {
     IsoEnvironment *test = context;
+    CHECK(!strcmp(name, "THREEDMM_ISO"));
     ++test->reads;
     return test->path;
 }
@@ -1059,6 +1060,131 @@ static void iso_input(void)
     CHECK(input.kind == MM_SOURCE_ISO_INPUT_DISCOVERY && !input.environment_path && environment.reads == 5);
     input = mm_source_select_iso_input(0, 0, iso_environment, &environment);
     CHECK(input.kind == MM_SOURCE_ISO_INPUT_NONE && !input.environment_path && environment.reads == 6);
+}
+
+typedef struct IsoBootstrapFixture
+{
+    const char *image, *cache, *soundfont, *fonts;
+    MMSourceIsoInputKind expect_input;
+    int selected;
+    char failure, calls[24];
+    size_t count;
+} IsoBootstrapFixture;
+
+static int iso_step(void *context, char step)
+{
+    IsoBootstrapFixture *test = context;
+    CHECK(test->count + 1 < sizeof(test->calls));
+    test->calls[test->count++] = step;
+    test->calls[test->count] = 0;
+    return step != test->failure;
+}
+
+static const char *bootstrap_environment(void *context, const char *name)
+{
+    IsoBootstrapFixture *test = context;
+    if (!strcmp(name, "THREEDMM_ISO"))
+    {
+        iso_step(test, 'I');
+        return test->image;
+    }
+    if (!strcmp(name, "THREEDMM_CACHE_DIR"))
+    {
+        iso_step(test, 'C');
+        return test->cache;
+    }
+    if (!strcmp(name, "KAUAI_SOUNDFONT"))
+    {
+        iso_step(test, 'S');
+        return test->soundfont;
+    }
+    CHECK(!strcmp(name, "KAUAI_FONT_PATH"));
+    iso_step(test, 'F');
+    return test->fonts;
+}
+
+static int bootstrap_image(void *context, const MMSourceIsoInput *input)
+{
+    IsoBootstrapFixture *test = context;
+    CHECK(input->kind == test->expect_input);
+    CHECK(input->environment_path == (input->kind == MM_SOURCE_ISO_INPUT_ENVIRONMENT ? test->image : NULL));
+    iso_step(test, 'A');
+    return test->selected;
+}
+
+static int bootstrap_cache(void *context, const char *path)
+{
+    IsoBootstrapFixture *test = context;
+    CHECK(path == test->cache);
+    return iso_step(test, 'c');
+}
+
+static int bootstrap_preferences(void *context, const char *leaf)
+{
+    CHECK(!strcmp(leaf, "iso-cache"));
+    return iso_step(context, 'd');
+}
+
+static int bootstrap_prepare(void *context) { return iso_step(context, 'P'); }
+static int bootstrap_root(void *context) { return iso_step(context, 'R'); }
+static int bootstrap_publish(void *context) { return iso_step(context, 'X'); }
+
+static int bootstrap_asset(void *context, const char *variable, const char *relative_path)
+{
+    if (!strcmp(variable, "KAUAI_SOUNDFONT"))
+    {
+        CHECK(!strcmp(relative_path, "assets/GeneralUserGS.sf2"));
+        return iso_step(context, 's');
+    }
+    CHECK(!strcmp(variable, "KAUAI_FONT_PATH") && !strcmp(relative_path, "fonts"));
+    return iso_step(context, 'f');
+}
+
+static void iso_bootstrap(void)
+{
+    static const char complete[] = "ACcPRSsFfX";
+    static const char failures[] = "cPRsfX";
+    IsoBootstrapFixture test = {0};
+    MMSourceIsoBootstrap host = {NULL, bootstrap_environment, bootstrap_image, bootstrap_cache, bootstrap_preferences,
+                                 bootstrap_prepare, bootstrap_root, bootstrap_asset, bootstrap_publish};
+    size_t i;
+    host.context = &test;
+    CHECK(mm_source_bootstrap_iso(0, 0, &host) == 0 && !strcmp(test.calls, "I"));
+    test.count = 0;
+    test.expect_input = MM_SOURCE_ISO_INPUT_DISCOVERY;
+    CHECK(mm_source_bootstrap_iso(0, 1, &host) == 0 && !strcmp(test.calls, "IA"));
+    test.count = 0;
+    test.expect_input = MM_SOURCE_ISO_INPUT_ENVIRONMENT;
+    test.image = "invalid.iso";
+    test.selected = -1;
+    CHECK(mm_source_bootstrap_iso(0, 1, &host) == -1 && !strcmp(test.calls, "IA"));
+
+    test.count = 0;
+    test.selected = 1;
+    test.cache = "";
+    test.soundfont = "custom.sf2";
+    test.fonts = "custom-fonts";
+    CHECK(mm_source_bootstrap_iso(0, 0, &host) == 1 && !strcmp(test.calls, "IACdPRSFX"));
+    test.count = 0;
+    test.failure = 'd';
+    test.cache = NULL;
+    CHECK(mm_source_bootstrap_iso(0, 0, &host) == -1 && !strcmp(test.calls, "IACd"));
+
+    test.expect_input = MM_SOURCE_ISO_INPUT_COMMAND_LINE;
+    test.cache = "/cache override";
+    test.soundfont = "";
+    test.fonts = NULL;
+    for (i = 0; i < sizeof(failures) - 1; ++i)
+    {
+        const size_t count = (size_t)(strchr(complete, failures[i]) - complete) + 1;
+        test.count = 0;
+        test.failure = failures[i];
+        CHECK(mm_source_bootstrap_iso(1, 1, &host) == -1);
+        CHECK(test.count == count && !memcmp(test.calls, complete, count));
+    }
+    test.count = 0;
+    test.failure = 0;
+    CHECK(mm_source_bootstrap_iso(1, 1, &host) == 1 && !strcmp(test.calls, complete));
 }
 
 typedef struct IsoCandidate
@@ -1159,6 +1285,7 @@ int main(void)
     content_root_search(1);
     content_root_search(2);
     iso_input();
+    iso_bootstrap();
     automatic_iso();
     puts("source names/discovery passed");
     return 0;

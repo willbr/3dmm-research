@@ -16,15 +16,9 @@ namespace
 namespace fs = std::filesystem;
 Text requested;
 ISOStatus status;
-const char *Environment(const char *name)
+const char *Environment(void *, const char *name) noexcept
 {
-    const auto value = SDL_getenv(name);
-    return value && *value ? value : nullptr;
-}
-MMSourceIsoInput SelectISOInput(bool automatic)
-{
-    return mm_source_select_iso_input(!requested.empty(), automatic,
-        [](void *) -> const char * { return SDL_getenv("THREEDMM_ISO"); }, nullptr);
+    return SDL_getenv(name);
 }
 fs::path Native(const Text &text)
 {
@@ -55,9 +49,9 @@ Root NativeRoot(const fs::path &path)
         throw std::runtime_error("ISO cache path exceeds Studio's 255-character path limit; set THREEDMM_CACHE_DIR");
     return root;
 }
-void DefaultPath(const char *name, const fs::path &path)
+void ConfigureBundledPath(const char *name, const fs::path &path)
 {
-    if (Environment(name) || !fs::exists(path))
+    if (!fs::exists(path))
         return;
     const auto utf8 = path.u8string();
     // Font discovery reads the process environment; SDL MIDI reads SDL's copy.
@@ -121,6 +115,94 @@ fs::path Discover()
         throw std::runtime_error("Cannot discover an ISO image");
     return search.selected;
 }
+
+struct Bootstrap
+{
+    fs::path image, cache;
+    StudioISO::Cache prepared;
+    Root root;
+    std::exception_ptr error;
+
+    template <class Operation> static int Run(void *context, Operation operation, int failed = 0) noexcept
+    {
+        auto &host = *static_cast<Bootstrap *>(context);
+        try { return operation(host); }
+        catch (...) { host.error = std::current_exception(); return failed; }
+    }
+
+    static int SelectImage(void *context, const MMSourceIsoInput *input)
+    {
+        return Run(context, [&](auto &host) {
+            switch (input->kind)
+            {
+            case MM_SOURCE_ISO_INPUT_COMMAND_LINE: host.image = Native(requested); break;
+            case MM_SOURCE_ISO_INPUT_ENVIRONMENT: host.image = fs::u8path(input->environment_path); break;
+            case MM_SOURCE_ISO_INPUT_DISCOVERY: host.image = Discover(); break;
+            case MM_SOURCE_ISO_INPUT_NONE: return 0;
+            }
+            return host.image.empty() ? 0 : 1;
+        }, -1);
+    }
+
+    static int ConfiguredCache(void *context, const char *configured)
+    {
+        return Run(context, [&](auto &host) {
+            host.cache = fs::u8path(configured);
+            if (!host.cache.is_absolute())
+                throw std::runtime_error("THREEDMM_CACHE_DIR must be an absolute path");
+            return 1;
+        });
+    }
+
+    static int PreferenceCache(void *context, const char *leaf)
+    {
+        return Run(context, [&](auto &host) {
+            std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Studio"), SDL_free);
+            if (!preferences)
+                throw std::runtime_error("Cannot find a writable application cache directory");
+            host.cache = fs::u8path(preferences.get()) / leaf;
+            return 1;
+        });
+    }
+
+    static int Prepare(void *context)
+    {
+        return Run(context, [](auto &host) {
+            host.prepared = StudioISO::Prepare(host.image, host.cache, StudioISO::BundledMIDI());
+            return 1;
+        });
+    }
+
+    static int ReadRoot(void *context)
+    {
+        return Run(context, [](auto &host) {
+            host.root = NativeRoot(host.prepared.root);
+            return 1;
+        });
+    }
+
+    static int ConfigureAsset(void *context, const char *variable, const char *relativePath)
+    {
+        return Run(context, [&](auto &host) {
+            ConfigureBundledPath(variable, host.prepared.root.parent_path() / relativePath);
+            return 1;
+        });
+    }
+
+    static int Publish(void *context)
+    {
+        return Run(context, [](auto &host) {
+            auto image = fs::canonical(host.image).u8string();
+            auto root = host.prepared.root.u8string();
+            status.image = std::move(image);
+            status.root = std::move(root);
+            status.reused = host.prepared.reused;
+            status.used = true;
+            std::fprintf(stderr, "ISO content: %s (%s cache)\n", status.image.c_str(), status.reused ? "reused" : "created");
+            return 1;
+        });
+    }
+};
 } // namespace
 void SetISORequest(const Text &path)
 {
@@ -128,7 +210,7 @@ void SetISORequest(const Text &path)
 }
 bool HasISORequest()
 {
-    return SelectISOInput(false).kind != MM_SOURCE_ISO_INPUT_NONE;
+    return mm_source_select_iso_input(!requested.empty(), false, Environment, nullptr).kind != MM_SOURCE_ISO_INPUT_NONE;
 }
 const ISOStatus &CurrentISO()
 {
@@ -138,50 +220,13 @@ Root PrepareISO(bool automaticDiscovery)
 {
     try
     {
-        const auto input = SelectISOInput(automaticDiscovery);
-        fs::path image;
-        switch (input.kind)
-        {
-        case MM_SOURCE_ISO_INPUT_COMMAND_LINE:
-            image = Native(requested);
-            break;
-        case MM_SOURCE_ISO_INPUT_ENVIRONMENT:
-            image = fs::u8path(input.environment_path);
-            break;
-        case MM_SOURCE_ISO_INPUT_DISCOVERY:
-            image = Discover();
-            break;
-        case MM_SOURCE_ISO_INPUT_NONE:
-            return {};
-        }
-        if (image.empty())
-            return {};
-        fs::path cacheDirectory;
-        if (const auto configured = Environment("THREEDMM_CACHE_DIR"))
-        {
-            cacheDirectory = fs::u8path(configured);
-            if (!cacheDirectory.is_absolute())
-                throw std::runtime_error("THREEDMM_CACHE_DIR must be an absolute path");
-        }
-        else
-        {
-            std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Studio"), SDL_free);
-            if (!preferences)
-                throw std::runtime_error("Cannot find a writable application cache directory");
-            cacheDirectory = fs::u8path(preferences.get()) / "iso-cache";
-        }
-        const auto result = StudioISO::Prepare(image, cacheDirectory, StudioISO::BundledMIDI());
-        auto root = NativeRoot(result.root);
-        const auto entry = result.root.parent_path();
-        DefaultPath("KAUAI_SOUNDFONT", entry / "assets/GeneralUserGS.sf2");
-        DefaultPath("KAUAI_FONT_PATH", entry / "fonts");
-        status.used = true;
-        status.reused = result.reused;
-        status.image = fs::canonical(image).u8string();
-        status.root = result.root.u8string();
-        std::fprintf(stderr, "ISO content: %s (%s cache)\n", status.image.c_str(),
-                     result.reused ? "reused" : "created");
-        return root;
+        Bootstrap host;
+        const MMSourceIsoBootstrap services{&host, Environment, Bootstrap::SelectImage, Bootstrap::ConfiguredCache,
+            Bootstrap::PreferenceCache, Bootstrap::Prepare, Bootstrap::ReadRoot, Bootstrap::ConfigureAsset,
+            Bootstrap::Publish};
+        if (mm_source_bootstrap_iso(!requested.empty(), automaticDiscovery, &services) < 0)
+            std::rethrow_exception(host.error);
+        return std::move(host.root);
     }
     catch (const std::exception &error)
     {

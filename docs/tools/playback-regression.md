@@ -49554,3 +49554,27 @@ the prior storyboard VMM seek image and matched 32 retained retail
 scene-cut frame positions. Studio matched all four retail sound requests.
 The selector compiled in strict C89 mode for Windows x86, Linux x64
 and arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-input`.
+
+### Sequence Studio's ISO bootstrap in C89 (11 December 2026)
+
+The C bootstrap test covered explicit and preference cache selection,
+absent images, asset defaults and overrides, and a failure at each
+stage before publication. The Linux selection, bootstrap and automatic
+discovery tests passed under headless QEMU. The previous and rebuilt Studio
+executables also matched in all eight ISO input-selection scenarios.
+
+Six paired Studio runs covered prepared cache overrides, preference paths
+for empty and missing overrides, cache errors, bundled MIDI playback and
+preservation of a caller-selected SoundFont. Both executables produced MIDI
+notes using the bundled bank while running from executable-only directories.
+The MIDI probe closed its own processes after capture because the baseline's
+quit command timed out after playback.
+
+Thirteen selected x64 tests and nine x86 tests passed, including fresh ISO
+cache extraction on the synthetic disc. All seven Studio stock expansion
+workflow checks and nine V3DMM workflow checks passed. Five VMM exports
+retained the same dependency names, order and archive hashes. Both hosts
+reproduced the prior storyboard VMM seek image and matched 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+The bootstrap compiled in strict C89 mode for Windows x86, Linux x64 and
+arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-bootstrap`.

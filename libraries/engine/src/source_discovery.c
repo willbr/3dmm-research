@@ -331,7 +331,7 @@ MMSourceIsoInput mm_source_select_iso_input(int command_line, int automatic, MMS
     const char *path;
     if (command_line)
         return selected;
-    path = environment(context);
+    path = environment(context, "THREEDMM_ISO");
     if (path && *path)
     {
         selected.kind = MM_SOURCE_ISO_INPUT_ENVIRONMENT;
@@ -340,6 +340,33 @@ MMSourceIsoInput mm_source_select_iso_input(int command_line, int automatic, MMS
     else
         selected.kind = automatic ? MM_SOURCE_ISO_INPUT_DISCOVERY : MM_SOURCE_ISO_INPUT_NONE;
     return selected;
+}
+
+static int configure_iso_asset(const MMSourceIsoBootstrap *host, const char *variable, const char *relative_path)
+{
+    const char *configured = host->environment(host->context, variable);
+    return (configured && *configured) || host->configure_asset(host->context, variable, relative_path);
+}
+
+int mm_source_bootstrap_iso(int command_line, int automatic, const MMSourceIsoBootstrap *host)
+{
+    void *context = host->context;
+    const MMSourceIsoInput input = mm_source_select_iso_input(command_line, automatic, host->environment, context);
+    const char *cache;
+    int selected;
+    if (input.kind == MM_SOURCE_ISO_INPUT_NONE)
+        return 0;
+    selected = host->select_image(context, &input);
+    if (selected <= 0)
+        return selected;
+    cache = host->environment(context, "THREEDMM_CACHE_DIR");
+    if (!(cache && *cache ? host->configured_cache(context, cache) : host->preference_cache(context, "iso-cache")))
+        return -1;
+    if (!host->prepare(context) || !host->read_root(context) ||
+        !configure_iso_asset(host, "KAUAI_SOUNDFONT", "assets/GeneralUserGS.sf2") ||
+        !configure_iso_asset(host, "KAUAI_FONT_PATH", "fonts"))
+        return -1;
+    return host->publish(context) ? 1 : -1;
 }
 
 static int visit_iso(void *context, const char *extension, MMSourceIsoCandidate *check, void *entry)

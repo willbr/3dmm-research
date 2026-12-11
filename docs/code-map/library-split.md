@@ -606,6 +606,10 @@ bootstrap use the same validator.
 `source_discovery.c` selects Studio's ISO input for both startup request
 detection and preparation. It applies command-line and environment precedence
 and enables the automatic scan when the content root search requests it.
+It also sequences ISO bootstrap. The C89 host contract selects the cache
+override or preference directory, prepares and validates the content root,
+chooses bundled asset defaults, and commits the public ISO status. Studio
+supplies native paths, file operations and the environment binding.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
