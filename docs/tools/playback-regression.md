@@ -50727,3 +50727,32 @@ Acid from the retail base-game ISO.
 
 Evidence is in `tmp/c89-managed-stage-identity`. Temporary retail, build
 and playback working files were removed after verification.
+
+### Own managed edit stages in C89 (11 December 2026)
+
+The C runtime test staged real compact archives for all three stock packs.
+An occupied Doraemon destination stopped publication after Nickelodeon and
+before Frankie. Retry continued from that point. A failed settings save kept
+all published stage records and the original settings rows available. The
+successful save released those records and left the installations in place.
+Cancellation tried every discard, retained a stage whose manifest was
+temporarily missing, and removed it on retry after the manifest was restored.
+
+All 51 selected x64 and 22 selected x86 Windows tests passed. Strict C89
+compilation passed for Windows x86, Linux x64 and arm64 macOS. The Studio
+adapter compiled for arm64 macOS, and the managed runtime passed under
+Linux x64 QEMU. Marcus was rebuilt and relaunched.
+
+The rebuilt Studio matched the prior executable on the pack lifecycle and
+retail imports. All eight Doraemon archives matched the disc bytes and all
+11,082 Nickelodeon reference chunks matched in decoded pixels and metadata.
+SDL Studio and headless Marcus matched three seeks and all 240 authored
+playback positions on Text Acid from the retail base-game ISO.
+
+The headless Studio Options workflow passed all seven checks for pending
+removal, cancellation, saving and reopening, content discovery, toggling and
+uninstall. It used the local Nickelodeon reference folder, the retail
+Doraemon ISO and a synthetic Frankie folder with valid compact archives.
+
+Evidence is in `tmp/c89-managed-edit-ownership`. Temporary retail, build,
+Options and playback working files were removed after verification.

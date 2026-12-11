@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_MANAGED_RUNTIME_H
 #define MM_MANAGED_RUNTIME_H
+#include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
 
 #ifdef __cplusplus
@@ -8,18 +9,11 @@ extern "C"
 {
 #endif
 
-    typedef enum MMManagedStageState
-    {
-        MM_MANAGED_STAGE_NONE,
-        MM_MANAGED_STAGE_PENDING,
-        MM_MANAGED_STAGE_PUBLISHED
-    } MMManagedStageState;
-
     typedef struct MMManagedEdits
     {
         MMManagedPreference original[MM_STOCK_EXPANSION_COUNT];
         MMManagedPreference values[MM_STOCK_EXPANSION_COUNT];
-        MMManagedStageState stages[MM_STOCK_EXPANSION_COUNT];
+        MMManagedStage *stages[MM_STOCK_EXPANSION_COUNT];
         int before_removal[MM_STOCK_EXPANSION_COUNT];
     } MMManagedEdits;
 
@@ -31,35 +25,40 @@ extern "C"
         MM_MANAGED_EDIT_FAILED
     } MMManagedEditResult;
 
-    /* Pack indices and arrays follow MMStockExpansion order. */
+    /* Pack indices and arrays follow MMStockExpansion order. The edit
+     * session owns its stages and must not be copied after initialization. */
     void mm_managed_edits_init(MMManagedEdits *, const MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT],
                                const int active_enabled[MM_STOCK_EXPANSION_COUNT]);
+    /* Release the session's records without altering the filesystem. */
+    void mm_managed_edits_dispose(MMManagedEdits *);
     int mm_managed_edits_has_stage(const MMManagedEdits *, MMStockExpansion);
+    const char *mm_managed_edits_pending_path(const MMManagedEdits *, MMStockExpansion);
     int mm_managed_edits_is_managed(const MMManagedEdits *, MMStockExpansion);
     void mm_managed_edits_enable(MMManagedEdits *, MMStockExpansion, int enabled);
 
-    /* Successful staging writes the generated, NUL-terminated identifier.
-     * The host owns the staged files and their native paths. */
-    typedef int (*MMManagedEditStage)(void *, MMStockExpansion, char generation[MM_MANAGED_GENERATION_BYTES]);
-    typedef int (*MMManagedEditDiscard)(void *, MMStockExpansion);
+    /* Transfer a pending stage for the requested pack, or return NULL. */
+    typedef MMManagedStage *(*MMManagedEditStage)(void *, MMStockExpansion);
     MMManagedEditResult mm_managed_edits_install(MMManagedEdits *, MMStockExpansion, MMManagedEditStage, void *);
-    MMManagedEditResult mm_managed_edits_toggle_remove(MMManagedEdits *, MMStockExpansion, MMManagedEditDiscard,
-                                                       void *);
-    /* End the edit session by attempting all staged discards. The host reports
-     * failures. Any undiscarded stage is kept available for a cleanup retry. */
-    void mm_managed_edits_cancel(MMManagedEdits *, MMManagedEditDiscard, void *);
 
-    typedef struct MMManagedCommitServices
+    typedef struct MMManagedEditFiles
     {
+        const char *root;
         void *context;
-        int (*publish)(void *, MMStockExpansion);
-        int (*save)(void *, const MMManagedPreference[MM_STOCK_EXPANSION_COUNT]);
-        void (*retire)(void *, MMStockExpansion);
-    } MMManagedCommitServices;
+        MMManagedDirectoryError directory_error;
+        /* Report the result after any native directory diagnostic. */
+        void (*failed)(void *, MMManagedResult, const char *detail);
+    } MMManagedEditFiles;
+
+    MMManagedEditResult mm_managed_edits_toggle_remove(MMManagedEdits *, MMStockExpansion, const MMManagedEditFiles *);
+    /* Attempt all staged discards. Any failed discard keeps its stage and
+     * draft row available for a cleanup retry. */
+    void mm_managed_edits_cancel(MMManagedEdits *, const MMManagedEditFiles *);
+
+    typedef int (*MMManagedEditSave)(void *, const MMManagedPreference[MM_STOCK_EXPANSION_COUNT]);
 
     /* Keep all stage records on failure so they remain available to retry or
      * discard. Resume publication after any stages that already succeeded. */
-    int mm_managed_edits_commit(MMManagedEdits *, const MMManagedCommitServices *);
+    int mm_managed_edits_commit(MMManagedEdits *, const MMManagedEditFiles *, MMManagedEditSave, void *context);
 
     typedef struct MMManagedStartupServices
     {

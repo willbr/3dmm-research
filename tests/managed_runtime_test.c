@@ -27,10 +27,8 @@ typedef struct Fixture
 {
     char calls[32];
     size_t steps;
-    int pending[MM_STOCK_EXPANSION_COUNT], staged[MM_STOCK_EXPANSION_COUNT];
     int expected_source[MM_STOCK_EXPANSION_COUNT];
-    MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT];
-    MMStockExpansion stage_fail, discard_fail, publish_fail, remove_pending, inspect_fail;
+    MMStockExpansion remove_pending, inspect_fail;
     int save_fail;
 } Fixture;
 
@@ -450,7 +448,9 @@ static void iso_pending_error(void *context, MMManagedDirectoryOperation operati
 }
 
 /* Synthetic stock members contain one compact CHN2 TEST chunk with four bytes. */
-static int write_stock_archive_iso(const char *path)
+enum { COMPACT_ARCHIVE_BYTES = 180 };
+
+static void compact_archive(unsigned char archive[COMPACT_ARCHIVE_BYTES])
 {
     static const unsigned char prefix[] = {
         'C', 'H', 'N', '2', ' ', 'C', 'O', 'S', 5, 0, 4, 0, 1, 0, 3, 3,
@@ -461,9 +461,15 @@ static int write_stock_archive_iso(const char *path)
         0xff, 0xff, 0xff, 0xff, 0x14, 0, 0, 0, 'T', 'S', 'E', 'T', 1, 0, 0, 0,
         0x80, 0, 0, 0, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x14, 0, 0, 0
     };
-    unsigned char archive[128 + sizeof(body)] = {0};
+    memset(archive, 0, COMPACT_ARCHIVE_BYTES);
     memcpy(archive, prefix, sizeof(prefix));
     memcpy(archive + 128, body, sizeof(body));
+}
+
+static int write_stock_archive_iso(const char *path)
+{
+    unsigned char archive[COMPACT_ARCHIVE_BYTES];
+    compact_archive(archive);
     return write_stock_iso_fixture_bytes(path, archive, sizeof(archive));
 }
 
@@ -598,98 +604,144 @@ static void test_iso_staging(void)
     }
 }
 
-static int stage(void *context, MMStockExpansion pack, char *generation)
+typedef struct EditFixture
 {
-    Fixture *fixture = (Fixture *)context;
-    static const char name[] = "g-0123456789abcdef0123456789abcdef";
-    record(fixture, (char)('0' + pack));
-    CHECK(!fixture->staged[pack]);
+    const char *root, *workspace;
+    MMStockExpansion stage_fail;
+    MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT];
+    MMManagedResult result;
+    MMManagedDirectoryOperation operation;
+    int stage_calls, save_calls, save_fail, errors, native_errors;
+} EditFixture;
+
+static int edit_generation(void *context, MMU32 words[4])
+{
+    memcpy(words, context, 4 * sizeof(*words));
+    return 1;
+}
+
+static MMManagedStage *stage_edit(void *context, MMStockExpansion pack)
+{
+    EditFixture *fixture = context;
+    const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(pack);
+    MMManagedStageServices services = {NULL, edit_generation, pack_io_error, NULL};
+    MMU32 words[4] = {0x01234567UL, 0x89abcdefUL, 0x01234567UL, 0};
+    unsigned char archive[COMPACT_ARCHIVE_BYTES];
+    char source[1024], path[1024];
+    MMManagedStage *stage;
+    const char *detail;
+    size_t i;
+    ++fixture->stage_calls;
     if (pack == fixture->stage_fail)
-        return 0;
-    memcpy(generation, name, sizeof(name));
-    fixture->pending[pack] = fixture->staged[pack] = 1;
-    return 1;
+        return NULL;
+    words[3] = (MMU32)pack;
+    services.context = words;
+    compact_archive(archive);
+    iso_fixture_path(source, sizeof(source), fixture->workspace, definition->key);
+    CHECK(mm_native_directory_ensure_utf8(source, NULL) == 1);
+    for (i = 0; i < definition->archive_count; ++i)
+    {
+        FILE *file;
+        iso_fixture_path(path, sizeof(path), source, definition->archives[i]);
+        file = mm_native_stdio_open_output_utf8(path);
+        CHECK(file && fwrite(archive, 1, sizeof(archive), file) == sizeof(archive) && fclose(file) == 0);
+    }
+    CHECK(mm_managed_stage(fixture->root, source, definition, &services, &stage, &detail) == MM_MANAGED_OK);
+    CHECK(stage && !detail);
+    return stage;
 }
 
-static int discard(void *context, MMStockExpansion pack)
+static void edit_directory_error(void *context, MMManagedDirectoryOperation operation, const char *path,
+                                 const char *other, int error)
 {
-    Fixture *fixture = (Fixture *)context;
-    record(fixture, (char)('a' + pack));
-    CHECK(fixture->staged[pack]);
-    if (pack == fixture->discard_fail)
-        return 0;
-    fixture->pending[pack] = fixture->staged[pack] = 0;
-    return 1;
+    EditFixture *fixture = context;
+    CHECK(path && !other && !error);
+    fixture->operation = operation;
+    ++fixture->native_errors;
 }
 
-static int publish(void *context, MMStockExpansion pack)
+static void edit_error(void *context, MMManagedResult result, const char *detail)
 {
-    Fixture *fixture = (Fixture *)context;
-    record(fixture, (char)('A' + pack));
-    CHECK(fixture->pending[pack] && fixture->staged[pack]);
-    if (pack == fixture->publish_fail)
-        return 0;
-    fixture->pending[pack] = 0;
-    return 1;
-}
-
-static int save(void *context)
-{
-    Fixture *fixture = (Fixture *)context;
-    record(fixture, 'S');
-    return !fixture->save_fail;
+    EditFixture *fixture = context;
+    CHECK(!detail);
+    fixture->result = result;
+    ++fixture->errors;
 }
 
 static int save_edits(void *context, const MMManagedPreference *rows)
 {
-    Fixture *fixture = (Fixture *)context;
-    if (!save(context))
+    EditFixture *fixture = context;
+    ++fixture->save_calls;
+    if (fixture->save_fail)
         return 0;
     memcpy(fixture->saved, rows, sizeof(fixture->saved));
     return 1;
 }
 
-static void retire(void *context, MMStockExpansion pack)
+static void edit_installed_path(char *path, size_t capacity, const char *root, const MMManagedEdits *edits,
+                                MMStockExpansion pack)
 {
-    Fixture *fixture = (Fixture *)context;
-    record(fixture, (char)('a' + pack));
-    CHECK(!fixture->pending[pack]);
-    fixture->staged[pack] = 0;
+    char parent[1024];
+    iso_fixture_path(parent, sizeof(parent), root, mm_stock_expansion_definition(pack)->key);
+    iso_fixture_path(path, capacity, parent, edits->values[pack].generation);
 }
 
 static void test_commit(void)
 {
     const MMManagedPreference settings[MM_STOCK_EXPANSION_COUNT] = {{"", 1, 0, 3}, {"", 1, 0, 4}, {"", 1, 0, 5}};
     const int enabled[MM_STOCK_EXPANSION_COUNT] = {1, 1, 1};
-    Fixture fixture = {0};
+    int status, index;
+    EditFixture fixture = {0};
     MMManagedEdits edits;
-    MMManagedCommitServices services = {NULL, publish, save_edits, retire};
-    services.context = &fixture;
+    MMManagedEditFiles files = {NULL, NULL, edit_directory_error, edit_error};
+    char installed[MM_STOCK_EXPANSION_COUNT][1024];
+    MMNativeStage *workspace = mm_native_stage_open(".", "edit-commit-", "store", &status);
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK);
+    fixture.workspace = mm_native_stage_directory(workspace);
+    fixture.root = files.root = mm_native_stage_path(workspace);
+    files.context = &fixture;
     fixture.stage_fail = MM_STOCK_UNKNOWN_EXPANSION;
-    fixture.publish_fail = MM_STOCK_DORAEMON;
     fixture.save_fail = 1;
     mm_managed_edits_init(&edits, settings, enabled);
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_NICK, stage, &fixture) == MM_MANAGED_EDIT_OK);
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_OK);
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_FRANKIE, stage, &fixture) == MM_MANAGED_EDIT_OK);
-    expect(&fixture, "012");
+    for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
+    {
+        const MMStockExpansion pack = (MMStockExpansion)index;
+        CHECK(mm_managed_edits_install(&edits, pack, stage_edit, &fixture) == MM_MANAGED_EDIT_OK);
+        CHECK(mm_managed_edits_has_stage(&edits, pack) && mm_managed_edits_pending_path(&edits, pack));
+        edit_installed_path(installed[index], sizeof(installed[index]), fixture.root, &edits, pack);
+    }
 
-    CHECK(!mm_managed_edits_commit(&edits, &services));
-    expect(&fixture, "AB");
-    CHECK(fixture.staged[0] && fixture.staged[1] && fixture.staged[2]);
-    CHECK(edits.stages[0] == MM_MANAGED_STAGE_PUBLISHED && edits.stages[1] == MM_MANAGED_STAGE_PENDING &&
-          edits.stages[2] == MM_MANAGED_STAGE_PENDING);
-    fixture.publish_fail = MM_STOCK_UNKNOWN_EXPANSION;
-    CHECK(!mm_managed_edits_commit(&edits, &services));
-    expect(&fixture, "BCS");
-    CHECK(fixture.staged[0] && fixture.staged[1] && fixture.staged[2]);
+    CHECK(mm_native_directory_ensure_utf8(installed[MM_STOCK_DORAEMON], NULL) == 1);
+    CHECK(!mm_managed_edits_commit(&edits, &files, save_edits, &fixture));
+    CHECK(!fixture.save_calls && fixture.errors == 1 && fixture.native_errors == 1);
+    CHECK(fixture.result == MM_MANAGED_HOST_ERROR && fixture.operation == MM_MANAGED_DIRECTORY_PUBLISH_COLLISION);
+    CHECK(!mm_managed_edits_pending_path(&edits, MM_STOCK_NICK));
+    CHECK(mm_managed_edits_pending_path(&edits, MM_STOCK_DORAEMON));
+    CHECK(mm_managed_edits_pending_path(&edits, MM_STOCK_FRANKIE));
+    CHECK(mm_native_directory_remove_utf8(installed[MM_STOCK_DORAEMON]));
+    CHECK(!mm_managed_edits_commit(&edits, &files, save_edits, &fixture));
+    CHECK(fixture.save_calls == 1 && fixture.errors == 1);
+    for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
+    {
+        const MMStockExpansion pack = (MMStockExpansion)index;
+        CHECK(mm_managed_edits_has_stage(&edits, pack) && !mm_managed_edits_pending_path(&edits, pack));
+        CHECK(!edits.original[index].generation[0]);
+        CHECK(mm_native_path_exists_utf8(installed[index], NULL) == 1);
+    }
 
     fixture.save_fail = 0;
-    CHECK(mm_managed_edits_commit(&edits, &services));
-    expect(&fixture, "Sabc");
-    CHECK(!fixture.staged[0] && !fixture.staged[1] && !fixture.staged[2]);
-    CHECK(!mm_managed_edits_has_stage(&edits, MM_STOCK_NICK) && mm_managed_edits_is_managed(&edits, MM_STOCK_NICK));
-    CHECK(!strcmp(edits.original[0].generation, fixture.saved[0].generation) && edits.original[0].generation[0]);
+    CHECK(mm_managed_edits_commit(&edits, &files, save_edits, &fixture));
+    CHECK(fixture.save_calls == 2 && fixture.errors == 1);
+    mm_managed_edits_cancel(&edits, &files);
+    for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
+    {
+        const MMStockExpansion pack = (MMStockExpansion)index;
+        CHECK(!mm_managed_edits_has_stage(&edits, pack) && mm_managed_edits_is_managed(&edits, pack));
+        CHECK(edits.original[index].generation[0] && !strcmp(edits.original[index].generation, fixture.saved[index].generation));
+        CHECK(mm_native_path_exists_utf8(installed[index], NULL) == 1);
+    }
+    mm_managed_edits_dispose(&edits);
+    CHECK(mm_native_stage_remove_tree(workspace));
 }
 
 static void test_edits(void)
@@ -697,54 +749,82 @@ static void test_edits(void)
     const MMManagedPreference settings[MM_STOCK_EXPANSION_COUNT] = {
         {"g-00000000000000000000000000000000", 0, 1, 3}, {"", 0, 0, 23}, {"", 1, 0, 5}};
     const int enabled[MM_STOCK_EXPANSION_COUNT] = {1, 0, 1};
-    Fixture fixture = {0};
+    EditFixture fixture = {0};
     MMManagedEdits edits;
-    MMManagedCommitServices services = {NULL, publish, save_edits, retire};
-    services.context = &fixture;
+    MMManagedEditFiles files = {NULL, NULL, edit_directory_error, edit_error};
+    char doraemon[1024], frankie[1024], path[1024], saved[1024];
+    int status;
+    const char *pending;
+    MMNativeStage *workspace = mm_native_stage_open(".", "edit-cancel-", "store", &status);
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK);
+    fixture.workspace = mm_native_stage_directory(workspace);
+    fixture.root = files.root = mm_native_stage_path(workspace);
+    files.context = &fixture;
     mm_managed_edits_init(&edits, settings, enabled);
-    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, &files) == MM_MANAGED_EDIT_OK);
     CHECK(edits.values[0].enabled && !edits.values[0].remove);
     mm_managed_edits_enable(&edits, MM_STOCK_NICK, 0);
-    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, &files) == MM_MANAGED_EDIT_OK);
     CHECK(edits.values[0].remove && !edits.values[0].enabled);
-    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, &files) == MM_MANAGED_EDIT_OK);
     CHECK(!edits.values[0].remove && !edits.values[0].enabled);
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_NICK, stage, &fixture) == MM_MANAGED_EDIT_ALREADY_MANAGED);
-    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, discard, &fixture) == MM_MANAGED_EDIT_READ_ONLY);
-    expect(&fixture, "");
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_NICK, stage_edit, &fixture) == MM_MANAGED_EDIT_ALREADY_MANAGED);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, &files) == MM_MANAGED_EDIT_READ_ONLY);
+    CHECK(!fixture.stage_calls);
 
     fixture.stage_fail = MM_STOCK_DORAEMON;
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_FAILED);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage_edit, &fixture) == MM_MANAGED_EDIT_FAILED);
     CHECK(!mm_managed_edits_is_managed(&edits, MM_STOCK_DORAEMON) && !edits.values[1].enabled);
-    expect(&fixture, "1");
     fixture.stage_fail = MM_STOCK_UNKNOWN_EXPANSION;
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage_edit, &fixture) == MM_MANAGED_EDIT_OK);
     CHECK(edits.values[1].generation[0] && edits.values[1].enabled && edits.values[1].source_id == 23);
-    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    pending = mm_managed_edits_pending_path(&edits, MM_STOCK_DORAEMON);
+    CHECK(pending && strlen(pending) < sizeof(path));
+    memcpy(path, pending, strlen(pending) + 1);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, &files) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_native_path_exists_utf8(path, NULL) == 0);
     CHECK(!mm_managed_edits_is_managed(&edits, MM_STOCK_DORAEMON) && !edits.values[1].enabled);
-    expect(&fixture, "1b");
 
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_OK);
-    CHECK(mm_managed_edits_install(&edits, MM_STOCK_FRANKIE, stage, &fixture) == MM_MANAGED_EDIT_OK);
-    expect(&fixture, "12");
-    fixture.publish_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage_edit, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_FRANKIE, stage_edit, &fixture) == MM_MANAGED_EDIT_OK);
     fixture.save_fail = 1;
-    CHECK(!mm_managed_edits_commit(&edits, &services));
-    CHECK(edits.stages[1] == MM_MANAGED_STAGE_PUBLISHED && edits.stages[2] == MM_MANAGED_STAGE_PUBLISHED);
-    expect(&fixture, "BCS");
-    fixture.discard_fail = MM_STOCK_DORAEMON;
-    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, discard, &fixture) == MM_MANAGED_EDIT_FAILED);
+    CHECK(!mm_managed_edits_commit(&edits, &files, save_edits, &fixture));
+    CHECK(!mm_managed_edits_pending_path(&edits, MM_STOCK_DORAEMON));
+    CHECK(!mm_managed_edits_pending_path(&edits, MM_STOCK_FRANKIE));
+    edit_installed_path(doraemon, sizeof(doraemon), fixture.root, &edits, MM_STOCK_DORAEMON);
+    edit_installed_path(frankie, sizeof(frankie), fixture.root, &edits, MM_STOCK_FRANKIE);
+    iso_fixture_path(path, sizeof(path), doraemon, "pack.json");
+    iso_fixture_path(saved, sizeof(saved), fixture.workspace, "saved.json");
+    CHECK(!mm_native_file_rename_utf8(path, saved));
+
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, &files) == MM_MANAGED_EDIT_FAILED);
+    CHECK(fixture.errors == 1 && fixture.result == MM_MANAGED_INVALID_JSON);
     CHECK(edits.values[1].generation[0] && mm_managed_edits_has_stage(&edits, MM_STOCK_DORAEMON));
-    expect(&fixture, "b");
-    mm_managed_edits_cancel(&edits, discard, &fixture);
-    expect(&fixture, "bc");
+    mm_managed_edits_cancel(&edits, &files);
+    CHECK(fixture.errors == 2 && fixture.result == MM_MANAGED_INVALID_JSON);
     CHECK(edits.values[0].remove && mm_managed_edits_has_stage(&edits, MM_STOCK_DORAEMON) &&
           !mm_managed_edits_has_stage(&edits, MM_STOCK_FRANKIE));
-    fixture.discard_fail = MM_STOCK_UNKNOWN_EXPANSION;
-    mm_managed_edits_cancel(&edits, discard, &fixture);
-    expect(&fixture, "b");
+    CHECK(mm_native_path_exists_utf8(doraemon, NULL) == 1 && mm_native_path_exists_utf8(frankie, NULL) == 0);
+    CHECK(!mm_native_file_rename_utf8(saved, path));
+    mm_managed_edits_cancel(&edits, &files);
+    CHECK(fixture.errors == 2 && mm_native_path_exists_utf8(doraemon, NULL) == 0);
     CHECK(!mm_managed_edits_is_managed(&edits, MM_STOCK_DORAEMON) &&
           !mm_managed_edits_is_managed(&edits, MM_STOCK_FRANKIE));
+
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_FRANKIE, stage_edit, &fixture) == MM_MANAGED_EDIT_OK);
+    pending = mm_managed_edits_pending_path(&edits, MM_STOCK_FRANKIE);
+    CHECK(pending && strlen(pending) < sizeof(path));
+    memcpy(path, pending, strlen(pending) + 1);
+    mm_managed_edits_dispose(&edits);
+    CHECK(!mm_managed_edits_has_stage(&edits, MM_STOCK_FRANKIE) && mm_native_path_exists_utf8(path, NULL) == 1);
+    CHECK(mm_native_stage_remove_tree(workspace));
+}
+
+static int save(void *context)
+{
+    Fixture *fixture = context;
+    record(fixture, 'S');
+    return !fixture->save_fail;
 }
 
 static int remove_generation(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)

@@ -36,6 +36,7 @@ class Staged
     };
     std::unique_ptr<MMManagedStage, Deleter> stage;
     friend class Store;
+    friend class Edits;
 
   public:
     Staged() = default;

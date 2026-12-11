@@ -1,12 +1,11 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_packs.h"
+#include "managed_pack_errors.h"
 #include "mm/file_identity.hpp"
-#include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
 #include "mm/stock_content.h"
 #include "mm/stock_iso_diagnostics.hpp"
 #include <cstdlib>
-#include <exception>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -29,164 +28,150 @@ const MMStockExpansionDefinition &Def(Id id)
         return *definition;
     throw std::out_of_range("Unknown stock expansion");
 }
-struct ManagedFiles
+} // namespace
+
+void ManagedPackErrors::DirectoryError(MMManagedDirectoryOperation operation, const char *path, const char *other,
+                                       int error, const char *collision)
 {
-    std::exception_ptr failure;
-
-    template <class Operation> int Attempt(Operation operation)
-    {
-        try
-        {
-            return operation();
-        }
-        catch (...)
-        {
-            failure = std::current_exception();
-            return 0;
-        }
-    }
-
-    void DirectoryError(MMManagedDirectoryOperation operation, const char *path, const char *other,
-                        int error, const char *collision)
-    {
-        Attempt([&]() -> int {
+    Attempt([&]() -> int {
 #if defined(__GLIBCXX__) && !defined(_WIN32)
-            constexpr auto createParents = "cannot create directories", create = "cannot create directory",
-                           remove = "cannot remove", rename = "cannot rename", size = "cannot get file size",
-                           empty = "cannot check if file is empty", exists = "status";
+        constexpr auto createParents = "cannot create directories", create = "cannot create directory",
+                       remove = "cannot remove", rename = "cannot rename", size = "cannot get file size",
+                       empty = "cannot check if file is empty", exists = "status";
 #elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-            constexpr auto createParents = "in create_directories", create = "in create_directory",
-                           remove = "in remove", rename = "in rename", size = "in file_size",
-                           empty = "in is_empty", exists = "in exists";
+        constexpr auto createParents = "in create_directories", create = "in create_directory",
+                       remove = "in remove", rename = "in rename", size = "in file_size",
+                       empty = "in is_empty", exists = "in exists";
 #else
-            constexpr auto createParents = "create_directories", create = "create_directory",
-                           remove = "remove", rename = "rename", size = "file_size", empty = "is_empty",
-                           exists = "exists";
+        constexpr auto createParents = "create_directories", create = "create_directory",
+                       remove = "remove", rename = "rename", size = "file_size", empty = "is_empty",
+                       exists = "exists";
 #endif
-            switch (operation)
-            {
-            case MM_MANAGED_DIRECTORY_GENERATION:
-                throw std::runtime_error("Invalid managed pack generation");
-            case MM_MANAGED_DIRECTORY_LINK:
-                throw std::runtime_error("A managed pack path is a symbolic link");
-            case MM_MANAGED_DIRECTORY_OUTSIDE_ROOT:
-                throw std::runtime_error("Managed pack path escaped its content folder");
-            case MM_MANAGED_DIRECTORY_CREATE_PARENT:
-                throw fs::filesystem_error(createParents, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_DIRECTORY_CANONICAL:
-                throw MM::CanonicalFileError(fs::u8path(path), error);
-            case MM_MANAGED_DIRECTORY_PATH_STATUS:
-                throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_DIRECTORY_CREATE:
-                throw fs::filesystem_error(create, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_DIRECTORY_COLLISION:
-                throw std::runtime_error(collision);
-            case MM_MANAGED_DIRECTORY_REMOVE:
-                throw fs::filesystem_error(remove, other ? fs::u8path(path) / other : fs::u8path(path),
-                                           MM::NativeFileError(error));
-            case MM_MANAGED_DIRECTORY_PUBLISH_COLLISION:
-                throw std::runtime_error("Pack generation already exists");
-            case MM_MANAGED_DIRECTORY_RENAME:
-                throw fs::filesystem_error(rename, fs::u8path(path), fs::u8path(other), MM::NativeFileError(error));
-            case MM_MANAGED_DIRECTORY_EXISTS:
-                throw fs::filesystem_error(exists, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_DIRECTORY_IS_EMPTY:
-                throw fs::filesystem_error(empty, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_FILE_SIZE:
-                throw fs::filesystem_error(size, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_FILE_HASH_OPEN:
-                throw std::runtime_error(std::string("Cannot hash file: ") + path);
-            case MM_MANAGED_FILE_HASH_READ:
-                throw std::runtime_error("Cannot finish hashing file");
-            case MM_MANAGED_DIRECTORY_SCAN:
-                throw fs::filesystem_error("directory_iterator", fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_FILE_COPY:
-                throw fs::filesystem_error("copy_file", fs::u8path(path), fs::u8path(other),
-                                           MM::NativeFileError(error));
-            case MM_MANAGED_FILE_ARCHIVE_INDEX:
-                throw std::runtime_error(std::string("Invalid content archive: ") + path);
-            case MM_MANAGED_FILE_ARCHIVE_GRAPH:
-                throw std::runtime_error("Content archive has an invalid child graph");
-            case MM_MANAGED_FILE_ARCHIVE_PAYLOAD:
-                throw std::runtime_error("Cannot decode content archive: " + fs::u8path(path).filename().u8string());
-            case MM_MANAGED_FILE_MANIFEST_WRITE:
-                throw std::runtime_error("Cannot save the pack manifest");
-            }
-            return 0;
-        });
-    }
-
-    static void OperationError(void *context, MMManagedDirectoryOperation operation, const char *path,
-                               const char *other, int error)
-    {
-        static_cast<ManagedFiles *>(context)->DirectoryError(operation, path, other, error,
-                                                           "Pack staging directory already exists");
-    }
-
-    void Check(MMManagedResult result, const char *detail = nullptr, const char *changedMessage = nullptr) const
-    {
-        switch (result)
+        switch (operation)
         {
-        case MM_MANAGED_OK:
-            return;
-        case MM_MANAGED_MEMORY:
-            throw std::bad_alloc();
-        case MM_MANAGED_INVALID_JSON:
-            throw std::runtime_error("The pack installation manifest is missing or invalid");
-        case MM_MANAGED_MISSING_KEY:
-            throw std::runtime_error(std::string("[json.exception.out_of_range.403] key '") + detail + "' not found");
-        case MM_MANAGED_EXPECTED_OBJECT:
-            throw std::runtime_error(std::string("[json.exception.type_error.304] cannot use at() with ") + detail);
-        case MM_MANAGED_EXPECTED_STRING:
-            throw std::runtime_error(std::string("[json.exception.type_error.302] type must be string, but is ") +
-                                     detail);
-        case MM_MANAGED_WRONG_PACK:
-            throw std::runtime_error("The pack installation manifest does not match this pack");
-        case MM_MANAGED_BAD_RECORD:
-            throw std::runtime_error("Invalid owned-file record");
-        case MM_MANAGED_FILE_CHANGED:
-            throw std::runtime_error(changedMessage);
-        case MM_MANAGED_REMOVE_FAILED:
-            throw std::runtime_error("Cannot remove a managed pack file");
-        case MM_MANAGED_AMBIGUOUS_SOURCE:
-            throw std::runtime_error("Ambiguous source filenames");
-        case MM_MANAGED_INVALID_SOURCE:
-            throw std::runtime_error(std::string("Missing or invalid expansion file: ") + detail);
-        case MM_MANAGED_WRONG_STORE:
-            throw std::runtime_error("The staged pack belongs to another store");
-        case MM_MANAGED_HOST_ERROR:
-            std::rethrow_exception(failure);
+        case MM_MANAGED_DIRECTORY_GENERATION:
+            throw std::runtime_error("Invalid managed pack generation");
+        case MM_MANAGED_DIRECTORY_LINK:
+            throw std::runtime_error("A managed pack path is a symbolic link");
+        case MM_MANAGED_DIRECTORY_OUTSIDE_ROOT:
+            throw std::runtime_error("Managed pack path escaped its content folder");
+        case MM_MANAGED_DIRECTORY_CREATE_PARENT:
+            throw fs::filesystem_error(createParents, fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_DIRECTORY_CANONICAL:
+            throw MM::CanonicalFileError(fs::u8path(path), error);
+        case MM_MANAGED_DIRECTORY_PATH_STATUS:
+            throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_DIRECTORY_CREATE:
+            throw fs::filesystem_error(create, fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_DIRECTORY_COLLISION:
+            throw std::runtime_error(collision);
+        case MM_MANAGED_DIRECTORY_REMOVE:
+            throw fs::filesystem_error(remove, other ? fs::u8path(path) / other : fs::u8path(path),
+                                       MM::NativeFileError(error));
+        case MM_MANAGED_DIRECTORY_PUBLISH_COLLISION:
+            throw std::runtime_error("Pack generation already exists");
+        case MM_MANAGED_DIRECTORY_RENAME:
+            throw fs::filesystem_error(rename, fs::u8path(path), fs::u8path(other), MM::NativeFileError(error));
+        case MM_MANAGED_DIRECTORY_EXISTS:
+            throw fs::filesystem_error(exists, fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_DIRECTORY_IS_EMPTY:
+            throw fs::filesystem_error(empty, fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_FILE_SIZE:
+            throw fs::filesystem_error(size, fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_FILE_HASH_OPEN:
+            throw std::runtime_error(std::string("Cannot hash file: ") + path);
+        case MM_MANAGED_FILE_HASH_READ:
+            throw std::runtime_error("Cannot finish hashing file");
+        case MM_MANAGED_DIRECTORY_SCAN:
+            throw fs::filesystem_error("directory_iterator", fs::u8path(path), MM::NativeFileError(error));
+        case MM_MANAGED_FILE_COPY:
+            throw fs::filesystem_error("copy_file", fs::u8path(path), fs::u8path(other),
+                                       MM::NativeFileError(error));
+        case MM_MANAGED_FILE_ARCHIVE_INDEX:
+            throw std::runtime_error(std::string("Invalid content archive: ") + path);
+        case MM_MANAGED_FILE_ARCHIVE_GRAPH:
+            throw std::runtime_error("Content archive has an invalid child graph");
+        case MM_MANAGED_FILE_ARCHIVE_PAYLOAD:
+            throw std::runtime_error("Cannot decode content archive: " + fs::u8path(path).filename().u8string());
+        case MM_MANAGED_FILE_MANIFEST_WRITE:
+            throw std::runtime_error("Cannot save the pack manifest");
         }
-    }
+        return 0;
+    });
+}
 
-    static int Generate(void *context, MMU32 words[4])
-    {
-        return static_cast<ManagedFiles *>(context)->Attempt([&] {
-            GenerationWords(words);
-            return 1;
-        });
-    }
+void ManagedPackErrors::OperationError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                                       const char *other, int error)
+{
+    static_cast<ManagedPackErrors *>(context)->DirectoryError(operation, path, other, error,
+                                                             "Pack staging directory already exists");
+}
 
-    static void ImportDirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
-                                     const char *other, int error)
+void ManagedPackErrors::Check(MMManagedResult result, const char *detail, const char *changedMessage) const
+{
+    switch (result)
     {
-        static_cast<ManagedFiles *>(context)->DirectoryError(operation, path, other, error,
-                                                            "ISO staging directory already exists");
+    case MM_MANAGED_OK:
+        return;
+    case MM_MANAGED_MEMORY:
+        throw std::bad_alloc();
+    case MM_MANAGED_INVALID_JSON:
+        throw std::runtime_error("The pack installation manifest is missing or invalid");
+    case MM_MANAGED_MISSING_KEY:
+        throw std::runtime_error(std::string("[json.exception.out_of_range.403] key '") + detail + "' not found");
+    case MM_MANAGED_EXPECTED_OBJECT:
+        throw std::runtime_error(std::string("[json.exception.type_error.304] cannot use at() with ") + detail);
+    case MM_MANAGED_EXPECTED_STRING:
+        throw std::runtime_error(std::string("[json.exception.type_error.302] type must be string, but is ") +
+                                 detail);
+    case MM_MANAGED_WRONG_PACK:
+        throw std::runtime_error("The pack installation manifest does not match this pack");
+    case MM_MANAGED_BAD_RECORD:
+        throw std::runtime_error("Invalid owned-file record");
+    case MM_MANAGED_FILE_CHANGED:
+        throw std::runtime_error(changedMessage);
+    case MM_MANAGED_REMOVE_FAILED:
+        throw std::runtime_error("Cannot remove a managed pack file");
+    case MM_MANAGED_AMBIGUOUS_SOURCE:
+        throw std::runtime_error("Ambiguous source filenames");
+    case MM_MANAGED_INVALID_SOURCE:
+        throw std::runtime_error(std::string("Missing or invalid expansion file: ") + detail);
+    case MM_MANAGED_WRONG_STORE:
+        throw std::runtime_error("The staged pack belongs to another store");
+    case MM_MANAGED_HOST_ERROR:
+        std::rethrow_exception(failure);
     }
+}
 
-    static void ImportError(void *context, const MMStockIsoSource *source, const char *output,
-                            MMStockIsoResult result, const MMStockIsoImportError *error)
-    {
-        static_cast<ManagedFiles *>(context)->Attempt([&]() -> int {
-            MM::ThrowStockIsoError(*source, output, result, *error);
-        });
-    }
+namespace
+{
+int Generate(void *context, MMU32 words[4])
+{
+    return static_cast<ManagedPackErrors *>(context)->Attempt([&] {
+        GenerationWords(words);
+        return 1;
+    });
+}
 
-    MMManagedStageServices StageServices()
-    {
-        return {this, Generate, OperationError, nullptr};
-    }
-};
+void ImportDirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                          const char *other, int error)
+{
+    static_cast<ManagedPackErrors *>(context)->DirectoryError(operation, path, other, error,
+                                                             "ISO staging directory already exists");
+}
+
+void ImportError(void *context, const MMStockIsoSource *source, const char *output,
+                 MMStockIsoResult result, const MMStockIsoImportError *error)
+{
+    static_cast<ManagedPackErrors *>(context)->Attempt([&]() -> int {
+        MM::ThrowStockIsoError(*source, output, result, *error);
+    });
+}
+
+MMManagedStageServices StageServices(ManagedPackErrors &files)
+{
+    return {&files, Generate, ManagedPackErrors::OperationError, nullptr};
+}
 
 void CheckPreferences(MMManagedPreferenceResult result, const char *detail = nullptr)
 {
@@ -284,10 +269,10 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
     {
         char *path = nullptr;
         const char *detail = nullptr;
-        ManagedFiles files;
+        ManagedPackErrors files;
         const auto result = mm_managed_inspect(root.u8string().c_str(), &Def(id), preference.generation.data(),
                                                preference.generation.size(), hashes, &path, &detail,
-                                               ManagedFiles::OperationError, &files);
+                                               ManagedPackErrors::OperationError, &files);
         const std::unique_ptr<char, decltype(&std::free)> owned(path, std::free);
         if (path)
             info.path = path;
@@ -315,8 +300,8 @@ fs::path Staged::PendingPath() const
 }
 Staged Store::StageFolder(Id id, const fs::path &source)
 {
-    ManagedFiles files;
-    const auto services = files.StageServices();
+    ManagedPackErrors files;
+    const auto services = StageServices(files);
     const char *detail = nullptr;
     MMManagedStage *native;
     const auto result = mm_managed_stage(root.u8string().c_str(), source.u8string().c_str(), &Def(id),
@@ -336,9 +321,8 @@ Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, cons
     char generation[MM_MANAGED_GENERATION_BYTES];
     GenerationWords(words);
     mm_managed_generation_format(words, generation);
-    ManagedFiles files;
-    const MMManagedIsoStageServices services{files.StageServices(), ManagedFiles::ImportDirectoryError,
-                                             ManagedFiles::ImportError};
+    ManagedPackErrors files;
+    const MMManagedIsoStageServices services{StageServices(files), ImportDirectoryError, ImportError};
     const char *detail = nullptr;
     MMManagedStage *native;
     const auto result = mm_managed_stage_iso(&source, storeRoot.c_str(), generation, &services, &native, &detail);
@@ -363,30 +347,30 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
 }
 void Store::Publish(Staged &stage)
 {
-    ManagedFiles files;
+    ManagedPackErrors files;
     const char *detail = nullptr;
     const auto result = mm_managed_publish(root.u8string().c_str(), stage.stage.get(), &detail,
-                                          ManagedFiles::OperationError, &files);
+                                          ManagedPackErrors::OperationError, &files);
     files.Check(result, detail, "Staged content changed before installation");
 }
 void Store::Discard(Staged &stage)
 {
-    ManagedFiles files;
+    ManagedPackErrors files;
     const char *detail = nullptr;
     const auto result = mm_managed_discard(root.u8string().c_str(), stage.stage.get(), &detail,
-                                          ManagedFiles::OperationError, &files);
+                                          ManagedPackErrors::OperationError, &files);
     files.Check(result, detail);
 }
 unsigned Store::Remove(Id id, const Preference &preference)
 {
     if (preference.generation.empty())
         return 0;
-    ManagedFiles files;
+    ManagedPackErrors files;
     const char *detail = nullptr;
     std::size_t kept;
     const auto result = mm_managed_remove(root.u8string().c_str(), &Def(id), preference.generation.data(),
                                          preference.generation.size(), &kept, &detail,
-                                         ManagedFiles::OperationError, &files);
+                                         ManagedPackErrors::OperationError, &files);
     files.Check(result, detail);
     return static_cast<unsigned>(kept);
 }

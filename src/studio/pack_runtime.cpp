@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_pack_runtime.h"
+#include "managed_pack_errors.h"
 #include "studio_settings.h"
 #include "mm/content_vfs.hpp"
 #include "mm/managed_runtime.h"
@@ -322,8 +323,11 @@ Access Resolve(const std::string &longName, const std::string &shortName, std::s
 struct Edits::State
 {
     MMManagedEdits edits;
-    std::array<Staged, MM_STOCK_EXPANSION_COUNT> stages;
+    Store store;
+    std::string root;
     std::exception_ptr error;
+
+    explicit State(const Store &current) : store(current), root(store.Root().u8string()) {}
 
     static MMStockExpansion Pack(std::size_t index)
     {
@@ -337,21 +341,30 @@ struct Edits::State
         return {row.generation, row.enabled != 0, row.remove != 0, row.source_id};
     }
 
-    static int Discard(void *context, MMStockExpansion pack)
+    static void RecordPublishFailure(void *context, MMManagedResult result, const char *detail)
     {
-        return RunManaged<State>(context, [&](auto &binding) {
-            ManagedStore().Discard(binding.stages[pack]);
+        auto &files = *static_cast<ManagedPackErrors *>(context);
+        files.Attempt([&] {
+            files.Check(result, detail, "Staged content changed before installation");
             return 1;
         });
     }
 
-    static int CancelStage(void *context, MMStockExpansion pack)
+    static void RecordDiscardFailure(void *context, MMManagedResult result, const char *detail)
     {
-        if (Discard(context, pack))
+        auto &files = *static_cast<ManagedPackErrors *>(context);
+        files.Attempt([&] {
+            files.Check(result, detail);
             return 1;
+        });
+    }
+
+    static void LogDiscardFailure(void *context, MMManagedResult result, const char *detail)
+    {
+        auto &files = *static_cast<ManagedPackErrors *>(context);
         try
         {
-            std::rethrow_exception(static_cast<State *>(context)->error);
+            files.Check(result, detail);
         }
         catch (const std::exception &error)
         {
@@ -361,10 +374,10 @@ struct Edits::State
         {
             std::fputs("Pack staging preserved: unexpected error\n", stderr);
         }
-        return 0;
+        files.failure = {};
     }
 
-    void Check(MMManagedEditResult result) const
+    static void Check(MMManagedEditResult result, const std::exception_ptr &failure)
     {
         switch (result)
         {
@@ -375,12 +388,12 @@ struct Edits::State
         case MM_MANAGED_EDIT_READ_ONLY:
             throw std::runtime_error("External installations are read-only; the port cannot uninstall them");
         case MM_MANAGED_EDIT_FAILED:
-            std::rethrow_exception(error);
+            std::rethrow_exception(failure);
         }
     }
 };
 
-Edits::Edits() : state(std::make_unique<State>())
+Edits::Edits() : state(std::make_unique<State>(ManagedStore()))
 {
     const auto saved = SavedPreferences();
     MMManagedPreference rows[MM_STOCK_EXPANSION_COUNT]{};
@@ -399,7 +412,11 @@ Edits::Edits() : state(std::make_unique<State>())
 
 Edits::~Edits()
 {
-    mm_managed_edits_cancel(&state->edits, State::CancelStage, state.get());
+    ManagedPackErrors errors;
+    const MMManagedEditFiles files{state->root.c_str(), &errors, ManagedPackErrors::OperationError,
+                                    State::LogDiscardFailure};
+    mm_managed_edits_cancel(&state->edits, &files);
+    mm_managed_edits_dispose(&state->edits);
 }
 
 Preference Edits::Value(std::size_t index) const
@@ -416,8 +433,11 @@ Info Edits::Inspect(std::size_t index) const
 {
     const auto pack = State::Pack(index);
     if (mm_managed_edits_has_stage(&state->edits, pack))
-        return {true, true, state->stages[pack].PendingPath().u8string(), {}};
-    auto info = ManagedStore().Inspect(Id(pack), State::PreferenceFrom(state->edits.values[pack]));
+    {
+        const char *path = mm_managed_edits_pending_path(&state->edits, pack);
+        return {true, true, path ? path : "", {}};
+    }
+    auto info = state->store.Inspect(Id(pack), State::PreferenceFrom(state->edits.values[pack]));
     return info.installed ? info : external[pack];
 }
 
@@ -435,36 +455,37 @@ void Edits::Install(std::size_t index, const fs::path &source, const fs::path &b
     } host{*state, source, baseISO, fixups};
     const auto result = mm_managed_edits_install(
         &state->edits, State::Pack(index),
-        [](void *context, MMStockExpansion pack, char *generation) {
+        [](void *context, MMStockExpansion pack) -> MMManagedStage * {
             auto &host = *static_cast<InstallHost *>(context);
-            return RunManaged<State>(&host.state, [&](auto &owner) {
-                auto &stage = owner.stages[pack];
-                stage = fs::is_directory(host.source)
-                            ? ManagedStore().StageFolder(Id(pack), host.source)
-                            : ManagedStore().StageISO(Id(pack), host.source, host.baseISO, host.fixups);
-                std::copy_n(stage.Generation(), MM_MANAGED_GENERATION_BYTES, generation);
+            MMManagedStage *native = nullptr;
+            RunManaged<State>(&host.state, [&](auto &owner) {
+                auto stage = fs::is_directory(host.source)
+                                 ? owner.store.StageFolder(Id(pack), host.source)
+                                 : owner.store.StageISO(Id(pack), host.source, host.baseISO, host.fixups);
+                native = stage.stage.release();
                 return 1;
             });
+            return native;
         },
         &host);
-    state->Check(result);
+    State::Check(result, state->error);
 }
 
 void Edits::ToggleRemove(std::size_t index)
 {
-    state->Check(mm_managed_edits_toggle_remove(&state->edits, State::Pack(index), State::Discard, state.get()));
+    ManagedPackErrors errors;
+    const MMManagedEditFiles files{state->root.c_str(), &errors, ManagedPackErrors::OperationError,
+                                    State::RecordDiscardFailure};
+    State::Check(mm_managed_edits_toggle_remove(&state->edits, State::Pack(index), &files), errors.failure);
 }
 
 void Edits::Commit()
 {
-    const MMManagedCommitServices services{
-        state.get(),
-        [](void *context, MMStockExpansion pack) {
-            return RunManaged<State>(context, [&](auto &binding) {
-                ManagedStore().Publish(binding.stages[pack]);
-                return 1;
-            });
-        },
+    ManagedPackErrors errors;
+    const MMManagedEditFiles files{state->root.c_str(), &errors, ManagedPackErrors::OperationError,
+                                    State::RecordPublishFailure};
+    const auto committed = mm_managed_edits_commit(
+        &state->edits, &files,
         [](void *context, const MMManagedPreference *rows) {
             return RunManaged<State>(context, [&](auto &) {
                 Preferences preferences;
@@ -473,11 +494,8 @@ void Edits::Commit()
                 SavePreferences(preferences);
                 return 1;
             });
-        },
-        [](void *context, MMStockExpansion pack) {
-            static_cast<State *>(context)->stages[pack] = {};
-        }};
-    if (!mm_managed_edits_commit(&state->edits, &services))
-        std::rethrow_exception(state->error);
+        }, state.get());
+    if (!committed)
+        std::rethrow_exception(errors.failure ? errors.failure : state->error);
 }
 } // namespace StudioPacks

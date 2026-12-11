@@ -566,7 +566,7 @@ manifests through native text streams. It inspects installed archive sizes
 and digests, verifies pending digests before publication, and retires owned
 files through the native nonrecursive removal service. Its stage operations
 use the bound store, pack and generation from the opaque C record. Studio
-formats native diagnostics and releases that record after committing settings.
+formats native diagnostics.
 `managed_stage.c` enumerates the UTF-8 source directory and rejects
 case-folded ambiguities before reserving a pending generation. It copies
 stock archives to canonical names, validates the compact archive graph and
@@ -582,10 +582,11 @@ token decoding through `mm-package-json`.
 save and stage retirement. It also drives startup removal and inspection
 in stock order. Studio retains the native paths and supplies `Store`,
 INI and inspection services.
-The managed edit session holds the draft and saved preference rows,
-removal undo flags, and pending or published stages in the same C89
-module. Studio's Options page updates the draft through the edit API and
-holds each opaque stage through a move-only binding.
+The C managed edit session holds draft and saved preference rows, removal
+undo flags, and the actual pending or published stage records. It calls
+native publication and discard and releases the owned stage records after
+settings are saved. Studio's Options page supplies the staging inputs and
+settings writer and reads pending paths from the session.
 `stock_content.c` resolves Studio's source access from the inspected pack
 states. It applies disabled and pending removal flags, gives the managed
 generation precedence, and leaves enabled external packs on the legacy

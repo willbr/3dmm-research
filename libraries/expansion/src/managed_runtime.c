@@ -10,14 +10,29 @@ void mm_managed_edits_init(MMManagedEdits *edits, const MMManagedPreference save
     memcpy(edits->values, saved, sizeof(edits->values));
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
-        edits->stages[index] = MM_MANAGED_STAGE_NONE;
+        edits->stages[index] = NULL;
         edits->before_removal[index] = saved[index].remove ? active_enabled[index] : saved[index].enabled;
+    }
+}
+
+void mm_managed_edits_dispose(MMManagedEdits *edits)
+{
+    int index;
+    for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
+    {
+        mm_managed_stage_destroy(edits->stages[index]);
+        edits->stages[index] = NULL;
     }
 }
 
 int mm_managed_edits_has_stage(const MMManagedEdits *edits, MMStockExpansion pack)
 {
-    return edits->stages[pack] != MM_MANAGED_STAGE_NONE;
+    return edits->stages[pack] != NULL;
+}
+
+const char *mm_managed_edits_pending_path(const MMManagedEdits *edits, MMStockExpansion pack)
+{
+    return mm_managed_stage_pending_path(edits->stages[pack]);
 }
 
 int mm_managed_edits_is_managed(const MMManagedEdits *edits, MMStockExpansion pack)
@@ -33,29 +48,44 @@ void mm_managed_edits_enable(MMManagedEdits *edits, MMStockExpansion pack, int e
 MMManagedEditResult mm_managed_edits_install(MMManagedEdits *edits, MMStockExpansion pack, MMManagedEditStage stage,
                                              void *context)
 {
-    char generation[MM_MANAGED_GENERATION_BYTES] = {0};
+    MMManagedStage *staged;
     MMManagedPreference *row = &edits->values[pack];
     if (mm_managed_edits_is_managed(edits, pack))
         return MM_MANAGED_EDIT_ALREADY_MANAGED;
-    if (!stage(context, pack, generation))
+    staged = stage(context, pack);
+    if (!staged)
         return MM_MANAGED_EDIT_FAILED;
-    memcpy(row->generation, generation, sizeof(row->generation));
+    memcpy(row->generation, mm_managed_stage_generation(staged), sizeof(row->generation));
     row->enabled = 1;
     row->remove = 0;
-    edits->stages[pack] = MM_MANAGED_STAGE_PENDING;
+    edits->stages[pack] = staged;
     return MM_MANAGED_EDIT_OK;
 }
 
+static int discard_stage(MMManagedStage **stage, const MMManagedEditFiles *files)
+{
+    const char *detail;
+    const MMManagedResult result = mm_managed_discard(files->root, *stage, &detail, files->directory_error,
+                                                      files->context);
+    if (result != MM_MANAGED_OK)
+    {
+        files->failed(files->context, result, detail);
+        return 0;
+    }
+    mm_managed_stage_destroy(*stage);
+    *stage = NULL;
+    return 1;
+}
+
 MMManagedEditResult mm_managed_edits_toggle_remove(MMManagedEdits *edits, MMStockExpansion pack,
-                                                   MMManagedEditDiscard discard, void *context)
+                                                   const MMManagedEditFiles *files)
 {
     MMManagedPreference *row = &edits->values[pack];
     if (mm_managed_edits_has_stage(edits, pack))
     {
-        if (!discard(context, pack))
+        if (!discard_stage(&edits->stages[pack], files))
             return MM_MANAGED_EDIT_FAILED;
         *row = edits->original[pack];
-        edits->stages[pack] = MM_MANAGED_STAGE_NONE;
     }
     else if (!mm_managed_edits_is_managed(edits, pack))
         return MM_MANAGED_EDIT_READ_ONLY;
@@ -73,39 +103,36 @@ MMManagedEditResult mm_managed_edits_toggle_remove(MMManagedEdits *edits, MMStoc
     return MM_MANAGED_EDIT_OK;
 }
 
-void mm_managed_edits_cancel(MMManagedEdits *edits, MMManagedEditDiscard discard, void *context)
+void mm_managed_edits_cancel(MMManagedEdits *edits, const MMManagedEditFiles *files)
 {
     int index;
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
-        const MMStockExpansion pack = (MMStockExpansion)index;
-        if (!mm_managed_edits_has_stage(edits, pack) || discard(context, pack))
-        {
-            edits->stages[pack] = MM_MANAGED_STAGE_NONE;
-            edits->values[pack] = edits->original[pack];
-        }
+        if (!edits->stages[index] || discard_stage(&edits->stages[index], files))
+            edits->values[index] = edits->original[index];
     }
 }
 
-int mm_managed_edits_commit(MMManagedEdits *edits, const MMManagedCommitServices *services)
+int mm_managed_edits_commit(MMManagedEdits *edits, const MMManagedEditFiles *files, MMManagedEditSave save,
+                            void *context)
 {
     int index;
-    void *context = services->context;
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
-        if (edits->stages[index] != MM_MANAGED_STAGE_PENDING)
+        const char *detail;
+        MMManagedResult result;
+        if (!mm_managed_stage_pending_path(edits->stages[index]))
             continue;
-        if (!services->publish(context, (MMStockExpansion)index))
+        result = mm_managed_publish(files->root, edits->stages[index], &detail, files->directory_error, files->context);
+        if (result != MM_MANAGED_OK)
+        {
+            files->failed(files->context, result, detail);
             return 0;
-        edits->stages[index] = MM_MANAGED_STAGE_PUBLISHED;
+        }
     }
-    if (!services->save(context, edits->values))
+    if (!save(context, edits->values))
         return 0;
-    for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
-    {
-        services->retire(context, (MMStockExpansion)index);
-        edits->stages[index] = MM_MANAGED_STAGE_NONE;
-    }
+    mm_managed_edits_dispose(edits);
     memcpy(edits->original, edits->values, sizeof(edits->original));
     return 1;
 }

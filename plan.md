@@ -6558,8 +6558,14 @@ preserve the record on failure for retry. Publication retains the generation
 for settings and cancellation. Studio's move-only binding releases metadata
 after a settings commit.
 
-Next, move ownership of these stage records into the C managed edit session
-and have it release published stages after settings are saved.
+The C managed edit session now owns the stage records and uses them directly
+for publication and discard. It releases them after settings are saved.
+A failed publish or save preserves the records for retry, and cancellation
+attempts every staged discard even when one fails. Studio supplies staging
+inputs, settings persistence and diagnostic formatting.
+
+Next, call native managed-pack inspection and retirement directly from C89
+startup, keeping settings I/O and product presentation in Studio.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
