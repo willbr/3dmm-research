@@ -6469,9 +6469,14 @@ the borrowed source buffers and moves reconstructed Nickelodeon archives
 into place through the native rename service. The adapter formats the
 reported filesystem errors.
 
-Next, move creation and guarded cleanup of the Nickelodeon reconstruction
-workspace to the native C89 stage owner. Preserve the converter's input
-paths and the cleanup rules for replaced or linked directories.
+The C89 stock importer now reserves the Nickelodeon reconstruction workspace
+after admitting the fixup plan. It gives the converter an absolute UTF-8
+path and removes the workspace after each attempt through the guarded stage
+owner. A replaced link at the workspace or its parent is left in place.
+
+Next, move creation of the Nickelodeon workspace subdirectories and the
+writes for buffered disc inputs and restored images into C89. Preserve
+the converter's `source` directory and `base.chk` input paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

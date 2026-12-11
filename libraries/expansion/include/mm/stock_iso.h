@@ -26,7 +26,8 @@ typedef enum MMStockIsoResult
 {
     MM_STOCK_ISO_OK, MM_STOCK_ISO_LOOSE_ONLY, MM_STOCK_ISO_NEEDS_SUPPORT, MM_STOCK_ISO_IO,
     MM_STOCK_ISO_ZIP_ERROR, MM_STOCK_ISO_MANIFEST_ERROR, MM_STOCK_ISO_RECONSTRUCTION_ERROR,
-    MM_STOCK_ISO_STAGE_OCCUPIED, MM_STOCK_ISO_STAGE_ERROR, MM_STOCK_ISO_WRITE_ERROR, MM_STOCK_ISO_MEMORY
+    MM_STOCK_ISO_STAGE_OCCUPIED, MM_STOCK_ISO_STAGE_ERROR, MM_STOCK_ISO_WRITE_ERROR, MM_STOCK_ISO_MEMORY,
+    MM_STOCK_ISO_WORKSPACE_PARENT_ERROR, MM_STOCK_ISO_WORKSPACE_CREATE_ERROR
 } MMStockIsoResult;
 
 typedef struct MMStockIsoImportServices
@@ -37,10 +38,9 @@ typedef struct MMStockIsoImportServices
     int (*read_disc)(void *, MMStockIsoDisc, const MMStockIsoBatch *, MMNickSourceBytes *views);
     /* Source and fixup bytes remain valid until the import returns. */
     int (*read_fixups)(void *, size_t limit, MMNickSourceBytes *);
-    /* Close the workspace after every successful open, including on failure.
-     * The borrowed ZIP is valid through close. */
-    int (*open_workspace)(void *, MMNickFixupZip *, MMNickImportServices *);
-    void (*close_workspace)(void *);
+    /* Bind the converter to a reserved workspace. The UTF-8 directory and
+     * ZIP remain valid while the returned services are called. */
+    int (*bind_workspace)(void *, const char *directory, MMNickFixupZip *, MMNickImportServices *);
 } MMStockIsoImportServices;
 
 typedef struct MMStockIsoImportError
@@ -51,6 +51,8 @@ typedef struct MMStockIsoImportError
     MMNickImportResult reconstruction;
     MMNickFixupApplyResult fixup;
     int native_error, stage_scanning;
+    /* On a workspace creation error, free this optional failed path. */
+    char *workspace_path;
 } MMStockIsoImportError;
 
 /* Import into an empty UTF-8 stage. The caller owns cleanup on failure.

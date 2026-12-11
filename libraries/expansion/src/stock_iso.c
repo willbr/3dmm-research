@@ -2,6 +2,7 @@
 #include "mm/stock_iso.h"
 #include "mm/native_files.h"
 #include "mm/native_path.h"
+#include "mm/native_stage.h"
 #include "mm/native_stdio.h"
 #include <stdlib.h>
 #include <string.h>
@@ -112,12 +113,35 @@ static int allocate_manifest(void *context, size_t size, void **out)
     return !size || *out != NULL;
 }
 
-static MMStockIsoResult import_nick(MMNickFixupZip *zip, const MMNickSourceBytes *sources,
+static MMStockIsoResult reconstruct_nick(const char *output, MMNickFixupZip *zip, const MMNickFixupPlan *plan,
+    const MMNickSourceBytes *sources, const MMStockIsoImportServices *host, MMStockIsoImportError *error)
+{
+    char *parent = mm_native_canonical_path_utf8(output, &error->native_error);
+    MMNativeStage *stage;
+    MMNickImportServices workspace;
+    int status;
+    MMStockIsoResult result = MM_STOCK_ISO_IO;
+    if (!parent)
+        return MM_STOCK_ISO_WORKSPACE_PARENT_ERROR;
+    stage = mm_native_stage_open_ordinary(parent, ".import-", &status, &error->native_error,
+                                         &error->workspace_path);
+    free(parent);
+    if (!stage)
+        return status == MM_NATIVE_STAGE_MEMORY ? MM_STOCK_ISO_MEMORY : MM_STOCK_ISO_WORKSPACE_CREATE_ERROR;
+    if (host->bind_workspace(host->context, mm_native_stage_directory(stage), zip, &workspace) > 0)
+    {
+        error->reconstruction = mm_nick_import(plan, sources, &workspace, &error->fixup);
+        result = error->reconstruction == MM_NICK_IMPORT_OK ? MM_STOCK_ISO_OK : MM_STOCK_ISO_RECONSTRUCTION_ERROR;
+    }
+    mm_native_stage_remove_tree(stage);
+    return result;
+}
+
+static MMStockIsoResult import_nick(const char *output, MMNickFixupZip *zip, const MMNickSourceBytes *sources,
     const MMStockIsoImportServices *host, MMStockIsoImportError *error)
 {
     MMStockIsoManifest manifest = {NULL, 0};
     MMNickFixupPlan *plan;
-    MMNickImportServices workspace;
     MMStockIsoResult result;
     error->zip = mm_nick_fixup_zip_read(zip, "manifest.json", MM_NICK_FIXUP_MAX_MANIFEST_BYTES,
                                         allocate_manifest, &manifest);
@@ -129,13 +153,7 @@ static MMStockIsoResult import_nick(MMNickFixupZip *zip, const MMNickSourceBytes
     if (error->manifest != MM_NICK_FIXUP_OK)
         return MM_STOCK_ISO_MANIFEST_ERROR;
 
-    result = MM_STOCK_ISO_IO;
-    if (host->open_workspace(host->context, zip, &workspace) > 0)
-    {
-        error->reconstruction = mm_nick_import(plan, sources, &workspace, &error->fixup);
-        host->close_workspace(host->context);
-        result = error->reconstruction == MM_NICK_IMPORT_OK ? MM_STOCK_ISO_OK : MM_STOCK_ISO_RECONSTRUCTION_ERROR;
-    }
+    result = reconstruct_nick(output, zip, plan, sources, host, error);
     mm_nick_fixup_plan_destroy(plan);
     return result;
 }
@@ -161,7 +179,7 @@ MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, int has_base, int ha
     error->zip = mm_nick_fixup_zip_open(fixups.data, fixups.size, &zip);
     if (error->zip != MM_NICK_ZIP_OK)
         return MM_STOCK_ISO_ZIP_ERROR;
-    result = import_nick(zip, sources, host, error);
+    result = import_nick(output, zip, sources, host, error);
     mm_nick_fixup_zip_close(zip);
     return result;
 }

@@ -21,6 +21,10 @@ MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, cons
  * a name collision. Other outcomes leave the error code zero. */
 MMNativeStage *mm_native_stage_open_limited(const char *parent, const char *prefix, const char *leaf,
                                           unsigned attempts, int *status, int *native_error);
+/* Reserve a stage with ordinary permissions under an absolute, canonical
+ * parent. The caller owns the optional failed path on a native error. */
+MMNativeStage *mm_native_stage_open_ordinary(const char *parent, const char *prefix, int *status,
+                                            int *native_error, char **failed_path);
 /* Count the parent prefix of a UTF-8 destination, including its last
  * separator or a Windows drive prefix. A bare filename has no prefix. */
 size_t mm_native_stage_parent_bytes(const char *destination);

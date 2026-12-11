@@ -50344,3 +50344,27 @@ their previous storyboard VMM seek pixels. Studio matched the four
 retail sound requests. Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-stock-iso-output`.
+
+### Own the Nickelodeon reconstruction workspace in C89 (11 December 2026)
+
+Studio's generated Nickelodeon disc and fixup fixtures passed before and
+after the change. The staged pack matched its reference chunks, and the
+direct import left only the ten output archives. The focused stage test
+also checked two reservations under one parent, recursive cleanup of a
+populated workspace, and the attempted path on a native creation error.
+
+The Linux x64 C-only QEMU probe admitted a valid fixup plan and resolved
+a linked output to its real parent. Its failed converter bind removed
+the workspace and its descendant link while preserving the link target.
+Replacement links at the workspace root and parent were left in place.
+The probe also checked missing-parent and denied-creation diagnostics and
+ordinary POSIX permissions. Strict C89 compilation covered Windows x86,
+Linux x64 and arm64 macOS. The Studio adapter compiled for arm64 macOS.
+
+All 22 selected Windows x64 CTests and 15 x86 CTests passed. Studio also
+matched all eight retail Doraemon archives byte for byte. Both hosts
+matched 32 retained retail frame positions and reproduced their previous
+VMM seek pixels. Studio matched four retail sound requests. Marcus was
+rebuilt and relaunched.
+
+Evidence is in `tmp/c89-nick-workspace`.

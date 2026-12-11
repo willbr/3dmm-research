@@ -251,6 +251,19 @@ int main(int argc, char **argv)
             Check(MM::CompareNickExpansion(stage.path.string(), argv[5], result, error));
             Check(!result.imageDifferences && !result.otherDifferences &&
                   (fixture ? result.chunks > 0 : result.chunks == 11082));
+            if (fixture)
+            {
+                const auto direct = root / "direct";
+                fs::create_directory(direct);
+                ImportISO(Id::Nickelodeon, argv[2], argv[3], argv[4], direct);
+                std::size_t count = 0;
+                for (const auto &entry : fs::directory_iterator(direct))
+                {
+                    Check(entry.is_regular_file());
+                    ++count;
+                }
+                Check(count == mm_stock_expansion_definition(MM_STOCK_NICK)->archive_count);
+            }
             std::printf("Nickelodeon: %llu chunks, identical decoded pixels and metadata.\n",
                         static_cast<unsigned long long>(result.chunks));
             store.Discard(stage);

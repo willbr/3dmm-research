@@ -1,11 +1,13 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/nick_expansion.h"
 #include "mm/nick_sources.h"
+#include "mm/native_stage.h"
 #include "mm/sha256.h"
 #include "mm/stock_iso.h"
 #include "nick_images.h"
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -222,9 +224,8 @@ void CheckStockIsoImport(const fs::path &root)
         *out = {"invalid zip", 11};
         return trace.calls == trace.fail ? -1 : 1;
     };
-    const auto open = [](void *, MMNickFixupZip *, MMNickImportServices *) -> int { Check(false); return 0; };
-    const auto close = [](void *) { Check(false); };
-    const MMStockIsoImportServices host{&trace, read, fixups, open, close};
+    const auto bind = [](void *, const char *, MMNickFixupZip *, MMNickImportServices *) -> int { Check(false); return 0; };
+    const MMStockIsoImportServices host{&trace, read, fixups, bind};
     MMStockIsoImportError error{};
     Check(mm_stock_import_iso(MM_STOCK_FRANKIE, 1, 1, output.c_str(), &host, &error) == MM_STOCK_ISO_LOOSE_ONLY);
     Check(mm_stock_import_iso(MM_STOCK_NICK, 0, 1, output.c_str(), &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
@@ -278,6 +279,29 @@ void CheckStockIsoImport(const fs::path &root)
     for (std::size_t i = 1; i < sizeof(doraemon) / sizeof(doraemon[0]); ++i)
         Check(fs::remove(stage / doraemon[i]));
     Check(fs::remove(stage));
+}
+void CheckStockWorkspace(const fs::path &root)
+{
+    const auto parent = fs::canonical(root);
+    const auto parentName = parent.u8string();
+    int status, error;
+    char *failedPath;
+    auto *first = mm_native_stage_open_ordinary(parentName.c_str(), ".import-", &status, &error, &failedPath);
+    Check(first && status == MM_NATIVE_STAGE_OK && !error && !failedPath);
+    auto *second = mm_native_stage_open_ordinary(parentName.c_str(), ".import-", &status, &error, &failedPath);
+    Check(second && status == MM_NATIVE_STAGE_OK && !error && !failedPath);
+    const auto firstPath = fs::u8path(mm_native_stage_directory(first));
+    const auto secondPath = fs::u8path(mm_native_stage_directory(second));
+    Check(firstPath != secondPath && firstPath.parent_path() == parent && secondPath.parent_path() == parent);
+    Check(fs::create_directory(firstPath / "source"));
+    std::ofstream(firstPath / "source/chunk").put('X');
+    Check(mm_native_stage_remove_tree(first) && !fs::exists(firstPath) && fs::exists(secondPath));
+    Check(mm_native_stage_remove_tree(second) && !fs::exists(secondPath));
+
+    const auto missing = parent / "absent";
+    Check(!mm_native_stage_open_ordinary(missing.u8string().c_str(), ".import-", &status, &error, &failedPath));
+    Check(status == MM_NATIVE_STAGE_FAILED && error && failedPath && fs::u8path(failedPath).parent_path() == missing);
+    std::free(failedPath);
 }
 void CheckSourceDigests()
 {
@@ -525,6 +549,7 @@ int main(int argc, char **argv)
     Check(fs::is_empty(root));
     ImageRules();
     CheckStockIsoImport(root);
+    CheckStockWorkspace(root);
     CheckSourceDigests();
     Fixtures(root);
     return 0;

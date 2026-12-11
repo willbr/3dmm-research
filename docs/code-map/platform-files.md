@@ -111,6 +111,11 @@ service preserves each platform's destination replacement rules and
 reports the native error code. The stage owner removes the private
 tree after the import attempt and releases its paths.
 
+Nickelodeon reconstruction reserves its `.import-` workspace through the
+same stage owner. It resolves the output parent first and keeps ordinary
+directory permissions. Canonicalization and creation failures keep their
+native error codes. A creation error can also report the attempted path.
+
 Recursive stage cleanup checks the recorded parent and admits only a
 real directory at the reserved leaf. POSIX opens each parent component
 without following links and performs descendant lookup and removal

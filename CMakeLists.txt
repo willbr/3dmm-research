@@ -560,7 +560,8 @@ add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_ex
   libraries/expansion/src/nick_import.c libraries/expansion/src/nick_fixup_zip.c libraries/expansion/src/nick_fixup_json.c)
 target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(mm-expansion PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-native-archive-file mm-native-files mm-zip mm-package-json)
+target_link_libraries(mm-expansion PUBLIC mm-engine-c89 mm-vfs
+  PRIVATE mm-native-archive-file mm-native-files mm-native-movie-publish mm-zip mm-package-json)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
 set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)

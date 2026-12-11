@@ -5,11 +5,11 @@
 #include "mm/file_identity.hpp"
 #include "mm/nick_expansion.h"
 #include "mm/stock_iso.h"
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <fstream>
-#include <optional>
-#include <random>
+#include <memory>
 #include <stdexcept>
 namespace StudioPacks
 {
@@ -34,26 +34,6 @@ void Write(const fs::path &path, const void *bytes, std::size_t size)
     if (!stream.write(static_cast<const char *>(bytes), size))
         throw std::runtime_error("Cannot write pack staging data");
 }
-struct Workspace
-{
-    fs::path path, parent;
-    explicit Workspace(const fs::path &output)
-    {
-        parent = fs::canonical(output);
-        std::random_device random;
-        path = parent / (".import-" + std::to_string(random()) + "-" + std::to_string(random()));
-        if (!fs::create_directory(path))
-            throw std::runtime_error("Cannot create ISO work directory");
-    }
-    ~Workspace()
-    {
-        std::error_code error;
-        // The tree was created exclusively by this operation. Check its resolved
-        // parent again before any recursive cleanup; never follow a replaced root.
-        if (!fs::is_symlink(path, error) && fs::weakly_canonical(path, error).parent_path() == parent)
-            fs::remove_all(path, error);
-    }
-};
 struct FixupMember
 {
     Bytes bytes;
@@ -166,19 +146,19 @@ struct NickImportFiles
 {
     const fs::path &output;
     std::exception_ptr &failure;
-    std::optional<Workspace> workspace;
+    fs::path workspace;
     MMNickFixupZip *zip = nullptr;
     Bytes predictor, residual;
 
     fs::path Path(MMNickImportArea area) const
     {
         static constexpr const char *directories[] = {"source", "baseline", "corrections", "final", "images", "saved"};
-        return workspace->path / directories[area];
+        return workspace / directories[area];
     }
 
     fs::path BasePath() const
     {
-        return workspace->path / "base.chk";
+        return workspace / "base.chk";
     }
 
     static int MakeDirectory(void *context, MMNickImportArea area)
@@ -389,23 +369,14 @@ struct IsoImport
         });
     }
 
-    static int OpenWorkspace(void *context, MMNickFixupZip *zip, MMNickImportServices *out)
+    static int BindWorkspace(void *context, const char *directory, MMNickFixupZip *zip, MMNickImportServices *out)
     {
         return WithHost<IsoImport>(context, [&](IsoImport &host) {
-            host.nick.workspace.emplace(host.nick.output);
+            host.nick.workspace = fs::u8path(directory);
             host.nick.zip = zip;
             *out = host.nick.Services();
             return true;
         });
-    }
-
-    static void CloseWorkspace(void *context)
-    {
-        auto &files = static_cast<IsoImport *>(context)->nick;
-        files.zip = nullptr;
-        files.predictor = Bytes{};
-        files.residual = Bytes{};
-        files.workspace.reset();
     }
 };
 
@@ -413,8 +384,7 @@ struct IsoImport
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
     IsoImport files(iso, baseISO, fixups, output);
-    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::ReadFixups,
-                                        IsoImport::OpenWorkspace, IsoImport::CloseWorkspace};
+    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::ReadFixups, IsoImport::BindWorkspace};
     MMStockIsoImportError error{};
     switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(),
                                 output.u8string().c_str(), &host, &error))
@@ -451,6 +421,22 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
 #endif
     case MM_STOCK_ISO_WRITE_ERROR:
         throw std::runtime_error("Cannot write pack staging data");
+    case MM_STOCK_ISO_WORKSPACE_PARENT_ERROR:
+        throw MM::CanonicalFileError(output, error.native_error);
+    case MM_STOCK_ISO_WORKSPACE_CREATE_ERROR:
+    {
+        const std::unique_ptr<char, decltype(&std::free)> failedPath(error.workspace_path, std::free);
+        if (!failedPath)
+            throw std::runtime_error("Cannot create ISO work directory");
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        constexpr auto operation = "cannot create directory";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        constexpr auto operation = "in create_directory";
+#else
+        constexpr auto operation = "create_directory";
+#endif
+        throw fs::filesystem_error(operation, fs::u8path(failedPath.get()), MM::NativeFileError(error.native_error));
+    }
     case MM_STOCK_ISO_MEMORY:
         throw std::bad_alloc();
     }
