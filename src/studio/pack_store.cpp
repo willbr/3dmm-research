@@ -143,6 +143,14 @@ void ManagedPackErrors::Check(MMManagedResult result, const char *detail, const 
     }
 }
 
+void ManagedPackErrors::CheckInspection(Info &info, const char *path, MMManagedResult result, const char *detail) const
+{
+    if (path)
+        info.path = path;
+    Check(result, detail);
+    info.valid = info.installed;
+}
+
 namespace
 {
 int Generate(void *context, MMU32 words[4])
@@ -274,10 +282,7 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
                                                preference.generation.size(), hashes, &path, &detail,
                                                ManagedPackErrors::OperationError, &files);
         const std::unique_ptr<char, decltype(&std::free)> owned(path, std::free);
-        if (path)
-            info.path = path;
-        files.Check(result, detail, "A managed pack file is missing or changed");
-        info.valid = true;
+        files.CheckInspection(info, path, result, detail);
     }
     catch (const std::exception &error)
     {

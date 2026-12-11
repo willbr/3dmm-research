@@ -50756,3 +50756,31 @@ Doraemon ISO and a synthetic Frankie folder with valid compact archives.
 
 Evidence is in `tmp/c89-managed-edit-ownership`. Temporary retail, build,
 Options and playback working files were removed after verification.
+
+### Inspect and retire managed packs at startup in C89 (11 December 2026)
+
+The C runtime test published real managed packs and ran startup against
+their native files. A malformed Doraemon manifest kept removal queued and
+disabled while inspection reported the same generation and manifest error.
+After the manifest was restored, removal completed. Retrying with stale
+preferences after a settings save failure cleared the already removed
+generation. The Nickelodeon removal preserved modified and unowned files.
+The test also checked stock inspection order, catalogue source defaults and
+stopping before a settings write when result projection fails.
+
+All 51 selected x64 and 22 selected x86 Windows tests passed. Strict C89
+compilation passed for Windows x86, Linux x64 and arm64 macOS. The Studio
+adapter compiled for arm64 macOS, and the managed runtime passed under
+Linux x64 QEMU. Marcus was rebuilt and relaunched.
+
+The rebuilt Studio matched the prior executable on the managed pack lifecycle
+and retail imports. All eight Doraemon archives matched the disc bytes and
+all 11,082 Nickelodeon reference chunks matched in decoded pixels and metadata.
+SDL Studio and headless Marcus matched three seeks and all 240 authored
+playback positions on Text Acid from the retail base-game ISO.
+
+The headless Studio Options workflow passed all seven checks, including
+startup removal after a restart. It used the local Nickelodeon reference
+folder, the retail Doraemon ISO and synthetic Frankie archives. Evidence is
+in `tmp/c89-managed-startup-io`. Temporary retail, build, Options and
+playback working files were removed after verification.

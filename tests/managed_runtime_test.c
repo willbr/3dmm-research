@@ -28,7 +28,10 @@ typedef struct Fixture
     char calls[32];
     size_t steps;
     int expected_source[MM_STOCK_EXPANSION_COUNT];
-    MMStockExpansion remove_pending, inspect_fail;
+    const char *expected_path[MM_STOCK_EXPANSION_COUNT];
+    MMManagedResult removal[MM_STOCK_EXPANSION_COUNT], inspection[MM_STOCK_EXPANSION_COUNT];
+    size_t kept[MM_STOCK_EXPANSION_COUNT];
+    MMStockExpansion inspect_fail;
     int save_fail;
 } Fixture;
 
@@ -827,19 +830,22 @@ static int save(void *context)
     return !fixture->save_fail;
 }
 
-static int remove_generation(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
+static int removed(void *context, MMStockExpansion pack, MMManagedResult result, size_t kept, const char *detail)
 {
-    Fixture *fixture = (Fixture *)context;
+    Fixture *fixture = context;
     record(fixture, (char)('a' + pack));
-    CHECK(!row->enabled && row->remove && row->generation_length);
-    return pack != fixture->remove_pending;
+    CHECK(result == fixture->removal[pack] && kept == fixture->kept[pack] && !detail);
+    return 1;
 }
 
-static int inspect(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
+static int project(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row, const char *path,
+                   MMManagedResult result, const char *detail)
 {
-    Fixture *fixture = (Fixture *)context;
+    Fixture *fixture = context;
+    const char *expected = fixture->expected_path[pack];
     record(fixture, (char)('A' + pack));
-    CHECK(row->source_id == fixture->expected_source[pack]);
+    CHECK(row->source_id == fixture->expected_source[pack] && result == fixture->inspection[pack] && !detail);
+    CHECK(expected ? path && !strcmp(path, expected) && row->generation_length : !path && !row->generation_length);
     return pack != fixture->inspect_fail;
 }
 
@@ -856,57 +862,114 @@ static void read_product(void *context, size_t index, MMStockProduct *row)
     *row = products[index];
 }
 
+static void startup_install(EditFixture *fixture, MMStockExpansion pack, char generation[MM_MANAGED_GENERATION_BYTES],
+                             char *path, size_t capacity)
+{
+    const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(pack);
+    MMManagedStage *stage = stage_edit(fixture, pack);
+    const char *detail;
+    char parent[1024];
+    CHECK(stage && mm_managed_publish(fixture->root, stage, &detail, pack_io_error, NULL) == MM_MANAGED_OK);
+    memcpy(generation, mm_managed_stage_generation(stage), MM_MANAGED_GENERATION_BYTES);
+    mm_managed_stage_destroy(stage);
+    iso_fixture_path(parent, sizeof(parent), fixture->root, definition->key);
+    iso_fixture_path(path, capacity, parent, generation);
+}
+
 static void test_startup(void)
 {
-    const char generation[] = "g-0123456789abcdef0123456789abcdef";
+    const MMStockExpansionDefinition *nick = mm_stock_expansion_definition(MM_STOCK_NICK);
+    char nick_generation[MM_MANAGED_GENERATION_BYTES], dora_generation[MM_MANAGED_GENERATION_BYTES];
+    char nick_path[1024], dora_path[1024], dora_manifest[1024], backup[1024], changed[1024], unknown[1024];
+    char retired[1024];
     MMManagedPreferenceView saved[MM_STOCK_EXPANSION_COUNT] = {
-        {NULL, 34, 1, 1, 3}, {NULL, 34, 1, 1, 4}, {"", 0, 1, 1, 5}};
+        {NULL, 0, 1, 1, 3}, {NULL, 0, 1, 1, 4}, {"", 0, 1, 1, 5}};
     const MMManagedPreferenceView initial[MM_STOCK_EXPANSION_COUNT] = {
         {"", 0, 1, 0, 3}, {"", 0, 1, 0, 4}, {"", 0, 1, 0, 5}};
     MMManagedPreferenceView rows[MM_STOCK_EXPANSION_COUNT];
     Fixture fixture = {0};
-    MMManagedStartupServices services = {NULL, remove_generation, inspect, save,
+    EditFixture setup = {0};
+    MMManagedStartupServices services = {NULL, pack_io_error, removed, project, save,
                                          sizeof(products) / sizeof(products[0]), read_product};
+    int status;
+    MMNativeStage *workspace = mm_native_stage_open(".", "pack-startup-", "store", &status);
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK);
+    setup.workspace = mm_native_stage_directory(workspace);
+    setup.root = mm_native_stage_path(workspace);
+    setup.stage_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    startup_install(&setup, MM_STOCK_NICK, nick_generation, nick_path, sizeof(nick_path));
+    startup_install(&setup, MM_STOCK_DORAEMON, dora_generation, dora_path, sizeof(dora_path));
+    saved[0].generation = nick_generation;
+    saved[0].generation_length = strlen(nick_generation);
+    saved[1].generation = dora_generation;
+    saved[1].generation_length = strlen(dora_generation);
+
+    iso_fixture_path(changed, sizeof(changed), nick_path, nick->archives[0]);
+    write_pack_fixture(changed, "changed archive");
+    iso_fixture_path(unknown, sizeof(unknown), nick_path, "keep.txt");
+    iso_fixture_sentinel(unknown);
+    iso_fixture_path(retired, sizeof(retired), nick_path, nick->archives[nick->archive_count - 1]);
+    iso_fixture_path(dora_manifest, sizeof(dora_manifest), dora_path, "pack.json");
+    iso_fixture_path(backup, sizeof(backup), setup.workspace, "saved-dora.json");
+    CHECK(!mm_native_file_rename_utf8(dora_manifest, backup));
+    write_pack_fixture(dora_manifest, "invalid manifest");
+
     services.context = &fixture;
     fixture.expected_source[0] = 3;
     fixture.expected_source[1] = 4;
     fixture.expected_source[2] = 5;
-    fixture.remove_pending = MM_STOCK_DORAEMON;
+    fixture.expected_path[1] = dora_path;
+    fixture.removal[1] = MM_MANAGED_INVALID_JSON;
+    fixture.inspection[1] = MM_MANAGED_INVALID_JSON;
+    fixture.kept[0] = 1;
     fixture.inspect_fail = MM_STOCK_UNKNOWN_EXPANSION;
-    saved[0].generation = saved[1].generation = generation;
     memcpy(rows, saved, sizeof(rows));
 
-    CHECK(mm_managed_startup(rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
     expect(&fixture, "aAbBCS");
     CHECK(!rows[0].enabled && !rows[0].remove && !rows[0].generation_length && !*rows[0].generation);
-    CHECK(!rows[1].enabled && rows[1].remove && rows[1].generation == generation && rows[1].generation_length == 34);
+    CHECK(!rows[1].enabled && rows[1].remove && rows[1].generation == dora_generation);
     CHECK(rows[2].enabled && rows[2].remove && !rows[2].generation_length);
-    CHECK(mm_managed_startup(rows, 0, &services));
+    CHECK(mm_native_path_exists_utf8(changed, NULL) == 1 && mm_native_path_exists_utf8(unknown, NULL) == 1);
+    CHECK(mm_native_path_exists_utf8(retired, NULL) == 0);
+    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
     expect(&fixture, "AbBC");
 
-    fixture.remove_pending = MM_STOCK_UNKNOWN_EXPANSION;
+    CHECK(!mm_native_file_rename_utf8(backup, dora_manifest));
+    fixture.removal[1] = MM_MANAGED_OK;
+    fixture.inspection[1] = MM_MANAGED_OK;
+    rows[1].remove = 0;
+    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
+    expect(&fixture, "ABC");
+
+    rows[1].remove = 1;
+    fixture.expected_path[1] = NULL;
     fixture.save_fail = 1;
-    CHECK(!mm_managed_startup(rows, 0, &services));
+    CHECK(!mm_managed_startup(setup.root, rows, 0, &services));
     expect(&fixture, "AbBCS");
     CHECK(!rows[1].remove && !rows[1].generation_length);
+    CHECK(mm_native_path_exists_utf8(dora_path, NULL) == 0);
     fixture.save_fail = 0;
     rows[1] = saved[1];
-    CHECK(mm_managed_startup(rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
     expect(&fixture, "AbBCS");
+
     fixture.inspect_fail = MM_STOCK_DORAEMON;
     memcpy(rows, saved, sizeof(rows));
-    CHECK(!mm_managed_startup(rows, 0, &services));
+    CHECK(!mm_managed_startup(setup.root, rows, 0, &services));
     expect(&fixture, "aAbB");
 
     fixture.inspect_fail = MM_STOCK_UNKNOWN_EXPANSION;
     memcpy(rows, initial, sizeof(rows));
     fixture.expected_source[0] = 31;
     fixture.expected_source[1] = 23;
-    CHECK(mm_managed_startup(rows, 1, &services));
+    fixture.expected_source[2] = 5;
+    CHECK(mm_managed_startup(setup.root, rows, 1, &services));
     expect(&fixture, "01234ABCS");
     CHECK(rows[0].source_id == 31 && rows[1].source_id == 23 && rows[2].source_id == 5);
-    CHECK(mm_managed_startup(rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
     expect(&fixture, "ABC");
+    CHECK(mm_native_stage_remove_tree(workspace));
 }
 
 int main(void)

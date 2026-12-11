@@ -63,10 +63,14 @@ extern "C"
     typedef struct MMManagedStartupServices
     {
         void *context;
-        /* Return 1 for completed removal, 0 if still pending, or -1 to stop
-         * startup. The host reports the result of the removal attempt. */
-        int (*remove)(void *, MMStockExpansion, const MMManagedPreferenceView *);
-        int (*inspect)(void *, MMStockExpansion, const MMManagedPreferenceView *);
+        MMManagedDirectoryError directory_error;
+        /* Report each native removal attempt. A native failure leaves removal
+         * queued. Return zero from a host callback to stop startup. */
+        int (*removed)(void *, MMStockExpansion, MMManagedResult, size_t kept, const char *detail);
+        /* Borrow the updated row, its admitted path (if any) and the typed
+         * native inspection result. A row without a generation has no path. */
+        int (*project)(void *, MMStockExpansion, const MMManagedPreferenceView *, const char *path,
+                       MMManagedResult, const char *detail);
         int (*save)(void *);
         size_t product_count;
         /* Borrow an available legacy product row by catalogue index. Use a
@@ -77,7 +81,7 @@ extern "C"
     /* For initial preferences, apply valid legacy IDs in catalogue order.
      * Process removal and inspection in stock order. Save initial preferences
      * or any completed removals after all inspections succeed. */
-    int mm_managed_startup(MMManagedPreferenceView[MM_STOCK_EXPANSION_COUNT], int save_initial,
+    int mm_managed_startup(const char *root, MMManagedPreferenceView[MM_STOCK_EXPANSION_COUNT], int save_initial,
                            const MMManagedStartupServices *);
 
 #ifdef __cplusplus

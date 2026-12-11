@@ -6564,8 +6564,13 @@ A failed publish or save preserves the records for retry, and cancellation
 attempts every staged discard even when one fails. Studio supplies staging
 inputs, settings persistence and diagnostic formatting.
 
-Next, call native managed-pack inspection and retirement directly from C89
-startup, keeping settings I/O and product presentation in Studio.
+C89 startup now retires queued managed generations and inspects the remaining
+packs directly in stock order. Failed removals stay queued and disabled, and
+startup still inspects those packs. Studio formats diagnostics, projects the
+results and saves settings after startup finishes the inspections.
+
+Next, move external expansion directory probes onto shared native C89
+directory services and use those results in startup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -579,9 +579,10 @@ generation identifiers, and compact settings JSON. The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric
 token decoding through `mm-package-json`.
 `managed_runtime.c` sequences Studio's staged publications, settings
-save and stage retirement. It also drives startup removal and inspection
-in stock order. Studio retains the native paths and supplies `Store`,
-INI and inspection services.
+save and stage retirement. Startup calls the native pack store to retire
+and inspect managed generations in stock order. Studio projects the
+typed results into the content catalogue, checks external installations
+and supplies the INI writer.
 The C managed edit session holds draft and saved preference rows, removal
 undo flags, and the actual pending or published stage records. It calls
 native publication and discard and releases the owned stage records after

@@ -6,6 +6,8 @@
 
 namespace StudioPacks
 {
+struct Info;
+
 struct ManagedPackErrors
 {
     std::exception_ptr failure;
@@ -28,6 +30,7 @@ struct ManagedPackErrors
     static void OperationError(void *, MMManagedDirectoryOperation, const char *path, const char *other, int error);
     void Check(MMManagedResult, const char *detail = nullptr,
                const char *changedMessage = "A managed pack file is missing or changed") const;
+    void CheckInspection(Info &, const char *path, MMManagedResult, const char *detail) const;
 };
 } // namespace StudioPacks
 

@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/managed_runtime.h"
+#include <stdlib.h>
 #include <string.h>
 
 void mm_managed_edits_init(MMManagedEdits *edits, const MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT],
@@ -137,7 +138,7 @@ int mm_managed_edits_commit(MMManagedEdits *edits, const MMManagedEditFiles *fil
     return 1;
 }
 
-int mm_managed_startup(MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], int save_initial,
+int mm_managed_startup(const char *root, MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], int save_initial,
                        const MMManagedStartupServices *services)
 {
     int index, save = save_initial;
@@ -159,15 +160,21 @@ int mm_managed_startup(MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], 
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
         const MMStockExpansion pack = (MMStockExpansion)index;
+        const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(pack);
         MMManagedPreferenceView *row = packs + index;
+        char *path = NULL;
+        const char *detail = NULL;
+        MMManagedResult result = MM_MANAGED_OK;
+        int projected;
         if (row->remove && row->generation_length)
         {
-            int removed;
+            size_t kept;
             row->enabled = 0;
-            removed = services->remove(context, pack, row);
-            if (removed < 0)
+            result = mm_managed_remove(root, definition, row->generation, row->generation_length, &kept, &detail,
+                                       services->directory_error, context);
+            if (!services->removed(context, pack, result, kept, detail))
                 return 0;
-            if (removed)
+            if (result == MM_MANAGED_OK)
             {
                 row->generation = "";
                 row->generation_length = 0;
@@ -175,7 +182,14 @@ int mm_managed_startup(MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], 
                 save = 1;
             }
         }
-        if (!services->inspect(context, pack, row))
+        result = MM_MANAGED_OK;
+        detail = NULL;
+        if (row->generation_length)
+            result = mm_managed_inspect(root, definition, row->generation, row->generation_length, 0, &path, &detail,
+                                        services->directory_error, context);
+        projected = services->project(context, pack, row, path, result, detail);
+        free(path);
+        if (!projected)
             return 0;
     }
     return !save || services->save(context);

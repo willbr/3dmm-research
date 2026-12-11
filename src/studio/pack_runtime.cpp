@@ -130,30 +130,39 @@ template <class Host, class Operation> int RunManaged(void *context, Operation o
 
 struct StartupPacks
 {
-    const fs::path &root;
+    const fs::path &content;
+    ManagedPackErrors files;
     std::exception_ptr error;
 
-    static int Remove(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
+    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                               const char *other, int error)
     {
-        return RunManaged<StartupPacks>(context, [&](auto &) {
-            auto &preference = active[pack];
-            preference.enabled = row->enabled != 0;
+        ManagedPackErrors::OperationError(&static_cast<StartupPacks *>(context)->files, operation, path, other, error);
+    }
+
+    static int Removed(void *context, MMStockExpansion pack, MMManagedResult result, std::size_t kept,
+                       const char *detail)
+    {
+        return RunManaged<StartupPacks>(context, [&](auto &host) {
+            active[pack].enabled = false;
             try
             {
-                if (store->Remove(Id(pack), preference))
+                host.files.Check(result, detail);
+                if (kept)
                     std::fprintf(stderr, "Expansion removal preserved changed files: %s\n",
                                  mm_stock_expansion_definition(pack)->label);
-                return 1;
             }
             catch (const std::exception &failure)
             {
                 std::fprintf(stderr, "Expansion removal pending: %s\n", failure.what());
-                return 0;
             }
-        }, -1);
+            host.files.failure = {};
+            return 1;
+        });
     }
 
-    static int Inspect(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
+    static int Project(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row, const char *path,
+                       MMManagedResult result, const char *detail)
     {
         return RunManaged<StartupPacks>(context, [&](auto &host) {
             auto &preference = active[pack];
@@ -162,8 +171,19 @@ struct StartupPacks
             preference.enabled = row->enabled != 0;
             preference.remove = row->remove != 0;
             preference.sourceId = row->source_id;
-            infos[pack] = store->Inspect(Id(pack), preference);
-            external[pack] = External(host.root, pack);
+            Info info;
+            info.installed = row->generation_length != 0;
+            try
+            {
+                host.files.CheckInspection(info, path, result, detail);
+            }
+            catch (const std::exception &failure)
+            {
+                info.error = failure.what();
+            }
+            host.files.failure = {};
+            infos[pack] = std::move(info);
+            external[pack] = External(host.content, pack);
             return 1;
         });
     }
@@ -223,10 +243,11 @@ void Initialize(const StudioContent::Text &contentRoot)
         const auto &row = active[i];
         packs[i] = {row.generation.data(), row.generation.size(), row.enabled, row.remove, row.sourceId};
     }
-    StartupPacks startup{contentPath, {}};
-    const MMManagedStartupServices services{&startup, StartupPacks::Remove, StartupPacks::Inspect, StartupPacks::Save,
-        legacy.status == StudioContent::Status::Ready ? legacy.entries.size() : 0, StartupPacks::ReadProduct};
-    if (!mm_managed_startup(packs, text.empty(), &services))
+    StartupPacks startup{contentPath, {}, {}};
+    const MMManagedStartupServices services{&startup, StartupPacks::DirectoryError, StartupPacks::Removed,
+        StartupPacks::Project, StartupPacks::Save, legacy.status == StudioContent::Status::Ready ? legacy.entries.size() : 0,
+        StartupPacks::ReadProduct};
+    if (!mm_managed_startup(store->Root().u8string().c_str(), packs, text.empty(), &services))
         std::rethrow_exception(startup.error);
     filesystem = MM::Content::Vfs{};
     filesystem.MountRetail(contentPath, MM_STOCK_RETAIL_DISCOVER);
