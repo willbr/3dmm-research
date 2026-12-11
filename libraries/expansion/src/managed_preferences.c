@@ -1,7 +1,55 @@
 /* Licensed under the MIT License. */
 #include "mm/managed_preferences.h"
+#include "mm/file_diagnostics.h"
 #include "package_json.h"
 #include <string.h>
+
+char *mm_managed_preference_error(MMManagedPreferenceResult result, const char *detail)
+{
+    const char *message = "Invalid expansion settings";
+    const char *parts[4];
+    if (!detail)
+        detail = "";
+    switch (result)
+    {
+    case MM_MANAGED_PREF_OK:
+    case MM_MANAGED_PREF_MEMORY:
+        return NULL;
+    case MM_MANAGED_PREF_LIMIT:
+        message = "Expansion settings are too large";
+        break;
+    case MM_MANAGED_PREF_INVALID:
+        break;
+    case MM_MANAGED_PREF_ROW:
+        message = "Invalid managed pack settings";
+        break;
+    case MM_MANAGED_PREF_MISSING_KEY:
+        parts[0] = "[json.exception.out_of_range.403] key '";
+        parts[1] = detail;
+        parts[2] = "' not found";
+        return mm_diagnostic_join(parts, 3);
+    case MM_MANAGED_PREF_EXPECTED_OBJECT:
+        parts[0] = "[json.exception.type_error.304] cannot use at() with ";
+        parts[1] = detail;
+        return mm_diagnostic_join(parts, 2);
+    case MM_MANAGED_PREF_EXPECTED_STRING:
+    case MM_MANAGED_PREF_EXPECTED_BOOLEAN:
+    case MM_MANAGED_PREF_EXPECTED_NUMBER:
+        parts[0] = "[json.exception.type_error.302] type must be ";
+        parts[1] = result == MM_MANAGED_PREF_EXPECTED_STRING ? "string" :
+                   result == MM_MANAGED_PREF_EXPECTED_BOOLEAN ? "boolean" : "number";
+        parts[2] = ", but is ";
+        parts[3] = detail;
+        return mm_diagnostic_join(parts, 4);
+    case MM_MANAGED_PREF_INVALID_TEXT:
+        message = "Invalid UTF-8 in expansion generation";
+        break;
+    case MM_MANAGED_PREF_WRITE_FAILED:
+        message = "Cannot write expansion settings";
+        break;
+    }
+    return mm_diagnostic_join(&message, 1);
+}
 
 const char *mm_managed_pack_key(MMStockExpansion pack)
 {

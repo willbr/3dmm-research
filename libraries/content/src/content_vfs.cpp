@@ -1,6 +1,7 @@
 #include "mm/content_vfs.hpp"
-#include "mm/file_identity.hpp"
+#include <cstdlib>
 #include <exception>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -70,10 +71,10 @@ void Vfs::Replace(const std::string &source, const std::vector<File> &files)
 }
 void ThrowDirectoryError(MMNativeScanOperation operation, const char *path, int error)
 {
-    const auto nativePath = std::filesystem::u8path(path);
-    if (operation == MM_NATIVE_SCAN_STATUS || operation == MM_NATIVE_SCAN_ENTRY)
-        throw FileStatusError(nativePath, error);
-    throw std::filesystem::filesystem_error("directory_iterator", nativePath, NativeFileError(error));
+    const std::unique_ptr<char, decltype(&std::free)> message(mm_native_content_error(operation, path, error), std::free);
+    if (!message)
+        throw std::bad_alloc();
+    throw std::runtime_error(message.get());
 }
 
 void Vfs::MountDirectory(const std::string &source, const std::filesystem::path &directory)

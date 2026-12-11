@@ -308,12 +308,15 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
             "\\\"remove\\\":false,\\\"source\\\":3,\\\"generation\\\":\\\"" + generation +
             "\\\"}}\"\n[user.types]\nExpansionPacks=string\n";
         Write(privateSettings, managedSettings);
+        // Managed inspection uses the lexical root even if an intermediate component is absent.
+        Environment("THREEDMM_PACK_DIR", (root / "absent" / ".." / "packs").u8string());
         {
             MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
             Check(fs::equivalent(content.files.Resolve(nick.source_folder, nick.archives[0]),
                                  fs::u8path(installed.path) / nick.archives[0]));
             Check(content.files.Entries(nick.source_folder).size() == nick.archive_count);
         }
+        Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
         Check(fs::remove(fs::u8path(installed.path) / nick.archives[0]));
         {
             MarcusContent content((root / "movie.3mm").u8string(), base.u8string());

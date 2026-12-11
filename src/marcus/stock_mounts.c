@@ -1,19 +1,83 @@
 #include "stock_mounts.h"
 #include "studio_settings_reader.h"
+#include "mm/file_diagnostics.h"
 #include "mm/managed_pack.h"
+#include "mm/managed_preferences.h"
+#include "mm/native_content.h"
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct StockMount
 {
     MMVfs *files;
-    const char *base, *adjacent, *store;
-    char *managed;
-    const MarcusStockServices *host;
-    MarcusStockMountError *error;
+    const char *base, *adjacent;
+    char *store, *catalogue, *managed, *diagnostic;
+    int reported;
     const MMStockExpansionDefinition *definition;
     const char *generation;
 } StockMount;
+
+static void record_error(StockMount *stock, char *diagnostic)
+{
+    free(stock->diagnostic);
+    stock->diagnostic = diagnostic;
+    stock->reported = 1;
+}
+
+static void record_message(StockMount *stock, const char *message)
+{
+    record_error(stock, mm_diagnostic_join(&message, 1));
+}
+
+static void directory_error(void *context, MMNativeScanOperation operation, const char *path, int error)
+{
+    record_error(context, mm_native_content_error(operation, path, error));
+}
+
+static void mount_error(StockMount *stock, const char *source, int status)
+{
+    const char *parts[3];
+    if (stock->reported)
+        return;
+    if (status == MM_VFS_MEMORY)
+    {
+        record_error(stock, NULL);
+        return;
+    }
+    parts[0] = mm_vfs_error(status);
+    parts[1] = " in ";
+    parts[2] = source;
+    record_error(stock, mm_diagnostic_join(parts, 3));
+}
+
+static int set_store_paths(StockMount *stock)
+{
+    char *selected;
+    int error;
+    const MMManagedPackRootResult result = mm_managed_pack_root_utf8(studio_settings_ini_path(), getenv("THREEDMM_PACK_DIR"),
+                                                                      1, &selected);
+    if (result == MM_MANAGED_PACK_ROOT_RELATIVE)
+    {
+        record_message(stock, "THREEDMM_PACK_DIR must be absolute");
+        return 0;
+    }
+    if (result == MM_MANAGED_PACK_ROOT_MEMORY)
+    {
+        record_error(stock, NULL);
+        return 0;
+    }
+    stock->store = mm_native_normalized_path_utf8_result(selected, &error);
+    if (!stock->store)
+        record_error(stock, mm_file_error_is_memory(error) ? NULL : mm_file_path_error("absolute", error, selected, NULL));
+    else
+    {
+        stock->catalogue = mm_native_child_path_utf8(selected, "v3dmm");
+        if (!stock->catalogue)
+            record_error(stock, NULL);
+    }
+    free(selected);
+    return stock->catalogue != NULL;
+}
 
 static const char *root(const StockMount *stock, MMStockLocation location)
 {
@@ -29,24 +93,22 @@ static int probe_child(StockMount *stock, const char *directory, const char *lea
     path = mm_native_child_path_utf8(directory, leaf);
     if (!path)
     {
-        stock->error->vfs_status = MM_VFS_MEMORY;
+        record_error(stock, NULL);
         return -1;
     }
     found = regular_file ? mm_native_path_is_regular_utf8(path, &error) : mm_native_path_is_directory_utf8(path, &error);
-    if (found < 0 && stock->host->report)
-        stock->host->report(stock->host->context, MM_NATIVE_SCAN_STATUS, path, error);
+    if (found < 0)
+        directory_error(stock, MM_NATIVE_SCAN_STATUS, path, error);
     free(path);
     return found;
 }
 
 static int mount_path(StockMount *stock, const char *path, const char *source)
 {
-    const MarcusStockServices *host = stock->host;
-    const int status = mm_vfs_mount_directory_utf8(stock->files, source, path, host->report, host->context);
+    const int status = mm_vfs_mount_directory_utf8(stock->files, source, path, directory_error, stock);
     if (status != MM_VFS_OK)
     {
-        stock->error->source = source;
-        stock->error->vfs_status = status;
+        mount_error(stock, source, status);
         return -1;
     }
     return mm_vfs_mounted(stock->files, source);
@@ -91,7 +153,7 @@ static int pack_mount(void *context, MMStockLocation location, const char *leaf,
     path = mm_native_child_path_utf8(root(stock, location), leaf);
     if (!path)
     {
-        stock->error->vfs_status = MM_VFS_MEMORY;
+        record_error(stock, NULL);
         return -1;
     }
     mounted = mount_path(stock, path, source);
@@ -99,42 +161,42 @@ static int pack_mount(void *context, MMStockLocation location, const char *leaf,
     return mounted;
 }
 
-int marcus_mount_stock(MMVfs *vfs, const char *base, const char *adjacent, const MarcusStockServices *host,
-                       MarcusStockMountError *error)
+int marcus_mount_stock(MMVfs *vfs, const char *base, const char *adjacent, char **catalogue, char **diagnostic)
 {
     StockMount stock = {0};
-    const MarcusStockMountError no_error = {NULL, MM_VFS_OK, MM_MANAGED_PREF_OK, NULL};
     MMStockMount expansion = {NULL, pack_probe, pack_mount};
     MMManagedPreference preferences[MM_STOCK_EXPANSION_COUNT];
+    MMManagedPreferenceResult preference_result;
+    const char *detail = NULL;
     char *text = NULL;
     size_t length = 0, index;
-    int media, retail;
-    *error = no_error;
+    int media, retail, ready = 0;
     stock.files = vfs;
     stock.base = base;
     stock.adjacent = adjacent;
-    stock.host = host;
-    stock.error = error;
     expansion.context = &stock;
     media = probe_child(&stock, base, ".marcus-media", 1);
     if (media < 0)
-        return MARCUS_STOCK_FAILED;
-    retail = mm_vfs_mount_retail_utf8(vfs, base, MM_STOCK_RETAIL_DIRECT, host->report, host->context);
+        goto done;
+    retail = mm_vfs_mount_retail_utf8(vfs, base, MM_STOCK_RETAIL_DIRECT, directory_error, &stock);
     if (retail != MM_VFS_OK)
     {
-        error->source = "3dmovie";
-        error->vfs_status = retail;
-        return MARCUS_STOCK_FAILED;
+        mount_error(&stock, "3dmovie", retail);
+        goto done;
     }
-    stock.store = host->store_root(host->context);
-    if (!stock.store)
-        return MARCUS_STOCK_FAILED;
+    if (!set_store_paths(&stock))
+        goto done;
     if (!media && studio_settings_read_string("User", "ExpansionPacks", &text, &length) == MM_INI_ERROR)
-        return MARCUS_STOCK_SETTINGS;
-    error->preference_result = mm_managed_preferences_read(text, length, preferences, &error->preference_detail);
-    free(text);
-    if (error->preference_result != MM_MANAGED_PREF_OK)
-        return MARCUS_STOCK_SETTINGS;
+    {
+        record_message(&stock, "Cannot read Studio's expansion preferences");
+        goto done;
+    }
+    preference_result = mm_managed_preferences_read(text, length, preferences, &detail);
+    if (preference_result != MM_MANAGED_PREF_OK)
+    {
+        record_error(&stock, mm_managed_preference_error(preference_result, detail));
+        goto done;
+    }
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
         const MMManagedPreference *pack = preferences + index;
@@ -146,7 +208,21 @@ int marcus_mount_stock(MMVfs *vfs, const char *base, const char *adjacent, const
         free(stock.managed);
         stock.managed = NULL;
         if (!mounted)
-            return MARCUS_STOCK_FAILED;
+            goto done;
     }
-    return MARCUS_STOCK_OK;
+    ready = !stock.reported;
+
+done:
+    free(text);
+    free(stock.store);
+    if (ready)
+        *catalogue = stock.catalogue;
+    else
+    {
+        free(stock.catalogue);
+        if (!stock.reported)
+            record_message(&stock, "Cannot mount stock movie content.");
+    }
+    *diagnostic = stock.diagnostic;
+    return ready;
 }

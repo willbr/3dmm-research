@@ -56,6 +56,9 @@ extern "C"
     MMManagedPreferenceResult mm_managed_preferences_read(const char *text, size_t size,
                                                           MMManagedPreference out[MM_STOCK_EXPANSION_COUNT],
                                                           const char **detail);
+    /* Format a failed preference operation. Free the message with free().
+     * A null result denotes a memory failure. */
+    char *mm_managed_preference_error(MMManagedPreferenceResult, const char *detail);
     typedef int (*MMManagedPreferenceSink)(void *, const char *text, size_t size);
     /* The sink receives the complete JSON once, borrowing it during the call. */
     MMManagedPreferenceResult mm_managed_preferences_write(const MMManagedPreferenceView[MM_STOCK_EXPANSION_COUNT],

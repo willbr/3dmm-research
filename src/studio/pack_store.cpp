@@ -183,37 +183,12 @@ MMManagedStageServices StageServices(ManagedPackErrors &files)
 
 void CheckPreferences(MMManagedPreferenceResult result, const char *detail)
 {
-    switch (result)
-    {
-    case MM_MANAGED_PREF_OK:
+    if (result == MM_MANAGED_PREF_OK)
         return;
-    case MM_MANAGED_PREF_MEMORY:
+    const std::unique_ptr<char, decltype(&std::free)> message(mm_managed_preference_error(result, detail), std::free);
+    if (!message)
         throw std::bad_alloc();
-    case MM_MANAGED_PREF_LIMIT:
-        throw std::runtime_error("Expansion settings are too large");
-    case MM_MANAGED_PREF_INVALID:
-        throw std::runtime_error("Invalid expansion settings");
-    case MM_MANAGED_PREF_ROW:
-        throw std::runtime_error("Invalid managed pack settings");
-    case MM_MANAGED_PREF_MISSING_KEY:
-        throw std::runtime_error(std::string("[json.exception.out_of_range.403] key '") + detail + "' not found");
-    case MM_MANAGED_PREF_EXPECTED_OBJECT:
-        throw std::runtime_error(std::string("[json.exception.type_error.304] cannot use at() with ") + detail);
-    case MM_MANAGED_PREF_EXPECTED_STRING:
-    case MM_MANAGED_PREF_EXPECTED_BOOLEAN:
-    case MM_MANAGED_PREF_EXPECTED_NUMBER:
-    {
-        const auto expected = result == MM_MANAGED_PREF_EXPECTED_STRING ? "string"
-                              : result == MM_MANAGED_PREF_EXPECTED_BOOLEAN ? "boolean"
-                                                                           : "number";
-        throw std::runtime_error(std::string("[json.exception.type_error.302] type must be ") + expected + ", but is " +
-                                 detail);
-    }
-    case MM_MANAGED_PREF_INVALID_TEXT:
-        throw std::runtime_error("Invalid UTF-8 in expansion generation");
-    case MM_MANAGED_PREF_WRITE_FAILED:
-        throw std::runtime_error("Cannot write expansion settings");
-    }
+    throw std::runtime_error(message.get());
 }
 
 namespace

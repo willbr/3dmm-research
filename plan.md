@@ -6778,8 +6778,13 @@ format stock ISO and Nickelodeon reconstruction errors for both hosts. Studio
 and the standalone conversion tool carry those messages through their existing
 C++ interfaces.
 
-Next, move Marcus's managed stock-mount preference lookup and diagnostics
-into C89. That path still uses Studio's C++ pack store when opening movies.
+Marcus's stock mount now owns managed root selection, preference lookup,
+and error messages in C89. Studio uses the same C preference and directory
+diagnostics. The Marcus executable and its preview helpers link the VXP and
+VMM adapters independently of Studio's stock pack store.
+
+Next, move Marcus's installed VXP lookup and private VMM admission host
+out of the C++ VXP and VMM adapters.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

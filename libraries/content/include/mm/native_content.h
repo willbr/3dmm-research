@@ -11,6 +11,10 @@ extern "C" {
 /* Borrow the failing UTF-8 path until the reporter returns. */
 typedef void (*MMNativeContentError)(void *, MMNativeScanOperation, const char *path, int native_error);
 
+/* Format a native directory failure. Free the result with free(). A null
+ * result denotes a memory failure. */
+char *mm_native_content_error(MMNativeScanOperation, const char *path, int native_error);
+
 /* Create a VFS that opens mounted UTF-8 paths as native regular files.
  * Open files keep their handles independently of the mount table. */
 MMVfs *mm_vfs_create_native(void);

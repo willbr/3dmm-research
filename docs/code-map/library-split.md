@@ -575,7 +575,8 @@ through checked native output. The resulting C record owns its root and
 pending path. Studio supplies entropy and diagnostics and reads the stage
 path for display when needed.
 `managed_preferences.c` owns the stock setting keys and source defaults,
-generation identifiers, and compact settings JSON. The ownership manifest
+generation identifiers, compact settings JSON, and preference diagnostics.
+The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric
 token decoding through `mm-package-json`.
 `managed_runtime.c` sequences Studio's staged publications, settings
@@ -4046,8 +4047,11 @@ selected generation with `mm_managed_inspect` before mounting. The C mount
 owns the inspected path until the VFS copies it. `mm_managed_pack_root_utf8`
 selects the override or the settings-relative `content/packs` root for both
 hosts and Studio's VXP catalogue. Stock callers require an absolute root,
-and the catalogue applies its own path admission. The hosts format settings
-and filesystem errors.
+and the catalogue applies its own path admission. Marcus normalizes the
+managed root for generation inspection and supplies the selected catalogue
+path to VXP admission. Both hosts use the native preference and directory
+diagnostics. The Marcus player links the VXP and VMM adapters in
+`studio-v3dmm-store` without pulling in the Studio stock pack store.
 The movie content resolver enumerates only VFS archive members and
 normalizes the source once before mounting. Marcus marks a lazy retail
 source ready after every mount succeeds and clears the timing and waveform

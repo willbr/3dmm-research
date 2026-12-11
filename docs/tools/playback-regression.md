@@ -51592,3 +51592,22 @@ its retail ISO workflow. The retail expansion fixtures matched all eight
 Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus matched
 three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-marcus-media-host`.
+
+### Marcus managed stock mounting
+
+The Marcus executable, preview helper, and regression harness link the VXP
+and VMM adapters and the native expansion library. The Windows link rules
+omit Studio's stock pack store and the C++ expansion library.
+
+The Windows groups passed 57 tests on x64 and 30 on x86, including managed
+expansion mounting, deferred VXP admission, and ZIP movie opening. The stock
+fixture used an absolute override with an absent component followed by `..`
+and verified the managed generation still mounted. Strict C89 compilation
+passed for Windows x86, Linux x64, and macOS arm64. The Linux runtime checked
+the default and overridden catalogue paths, relative-root rejection, malformed
+preferences, managed and loose precedence, and a directory scan error.
+
+Marcus reused its retail ISO cache, and Studio passed its retail ISO workflow.
+The retail expansion checks matched eight Doraemon archives and 11,082
+Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-marcus-managed-stock`.

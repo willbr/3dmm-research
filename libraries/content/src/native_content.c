@@ -1,10 +1,18 @@
 /* Licensed under the MIT License. */
 #include "mm/native_content.h"
+#include "mm/file_diagnostics.h"
 #include "mm/native_input.h"
 #include "mm/native_iso_discovery.h"
 #include "mm/string_value.h"
 #include <stdlib.h>
 #include <string.h>
+
+char *mm_native_content_error(MMNativeScanOperation operation, const char *path, int error)
+{
+    if (operation == MM_NATIVE_SCAN_STATUS || operation == MM_NATIVE_SCAN_ENTRY)
+        return mm_file_status_error(path, error);
+    return mm_file_path_error("directory_iterator", error, path, NULL);
+}
 
 int mm_native_read_configured_root(const MMStringValue *out)
 {

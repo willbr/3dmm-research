@@ -1,60 +1,26 @@
 #include "content.h"
-#include "managed_pack_errors.h"
 #include "movie_input.h"
 #include "movie_open.h"
 #include "stock_mounts.h"
-#include "studio_settings_reader.h"
-#include "studio_packs.h"
 #include "studio_vmm_content.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vxp_installed.h"
-#include <exception>
+#include <cstdlib>
+#include <memory>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
-namespace C = MM::Content;
-namespace
-{
-struct StockStoreHost
-{
-    std::string &catalogDirectory;
-    std::string managedRoot;
-    std::exception_ptr failure;
-
-    static void Report(void *context, MMNativeScanOperation operation, const char *path, int error) noexcept
-    {
-        auto &host = *static_cast<StockStoreHost *>(context);
-        try { C::ThrowDirectoryError(operation, path, error); }
-        catch (...) { host.failure = std::current_exception(); }
-    }
-    static const char *StoreRoot(void *context) noexcept
-    {
-        auto &host = *static_cast<StockStoreHost *>(context);
-        try
-        {
-            const auto root = StudioPacks::PackRoot(studio_settings_ini_path(), true);
-            host.managedRoot = fs::absolute(root).lexically_normal().u8string();
-            host.catalogDirectory = (root / "v3dmm").u8string();
-            return host.managedRoot.c_str();
-        }
-        catch (...)
-        {
-            host.failure = std::current_exception();
-            return nullptr;
-        }
-    }
-};
-}
 
 struct MarcusContent::Impl
 {
     MarcusMovieOpenInput input{};
-    std::string catalogDirectory;
+    char *catalogDirectory = nullptr;
     MMVxpLazyCatalog packages{};
     ~Impl()
     {
         marcus_movie_open_input_close(&input);
         mm_vxp_lazy_catalog_close(&packages);
+        std::free(catalogDirectory);
     }
 };
 MarcusContent::MarcusContent(const std::string &input, const std::string &baseDirectory)
@@ -66,23 +32,15 @@ MarcusContent::MarcusContent(const MarcusFileLease *input, const std::string &ba
 {
     const auto base = baseDirectory.empty() ? fs::path{} : fs::absolute(fs::u8path(baseDirectory));
     const auto directory = base.u8string(), adjacent = base.parent_path().u8string();
-    StockStoreHost stock{impl->catalogDirectory, {}, {}};
-    const MarcusStockServices stockServices{&stock, StockStoreHost::Report, StockStoreHost::StoreRoot};
-    MarcusStockMountError mountError{};
-    const auto stockResult = marcus_mount_stock(files.Handle(), directory.c_str(), adjacent.c_str(), &stockServices, &mountError);
-    if (stock.failure) std::rethrow_exception(stock.failure);
-    if (stockResult == MARCUS_STOCK_SETTINGS)
+    char *diagnostic = nullptr;
+    if (!marcus_mount_stock(files.Handle(), directory.c_str(), adjacent.c_str(), &impl->catalogDirectory, &diagnostic))
     {
-        StudioPacks::CheckPreferences(mountError.preference_result, mountError.preference_detail);
-        throw std::runtime_error("Cannot read Studio's expansion preferences");
+        const std::unique_ptr<char, decltype(&std::free)> message(diagnostic, std::free);
+        if (!message)
+            throw std::bad_alloc();
+        throw std::runtime_error(message.get());
     }
-    if (stockResult != MARCUS_STOCK_OK)
-    {
-        if (mountError.vfs_status == MM_VFS_MEMORY) throw std::bad_alloc();
-        if (mountError.source) throw std::runtime_error(std::string(mm_vfs_error(mountError.vfs_status)) + " in " + mountError.source);
-        throw std::runtime_error("Cannot mount stock movie content.");
-    }
-    StudioV3dmm::PrivateMovieAdmission admission(files, &impl->packages, impl->catalogDirectory.c_str());
+    StudioV3dmm::PrivateMovieAdmission admission(files, &impl->packages, impl->catalogDirectory);
     const MarcusMovieInputServices services{admission.Handle(), mm_vmm_admit_private_packages};
     const auto result = marcus_movie_open_input(&impl->input, input, &services);
     admission.Check();
@@ -98,7 +56,7 @@ bool MarcusContent::IsBundled() const noexcept { return impl->input.bundled != 0
 void MarcusContent::PrepareSource(std::string_view name)
 {
     auto &input = impl->input;
-    StudioV3dmm::PrepareMovieSource(files, impl->packages, impl->catalogDirectory.c_str(), *input.dependencies,
+    StudioV3dmm::PrepareMovieSource(files, impl->packages, impl->catalogDirectory, *input.dependencies,
                                     name, input.bundled, input.defaults_loaded);
 }
 
