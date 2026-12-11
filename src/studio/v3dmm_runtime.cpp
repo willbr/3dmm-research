@@ -196,9 +196,7 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
 } // namespace
 void Initialize()
 {
-    auto overridePath = std::getenv("THREEDMM_PACK_DIR");
-    auto root = overridePath && *overridePath ? fs::u8path(overridePath)
-                                              : fs::u8path(StudioSettings::IniPath()).parent_path() / "content/packs";
+    const auto root = StudioPacks::PackRoot(StudioSettings::IniPath().c_str(), false);
     store.reset(new Store(root / "v3dmm"));
     packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
     if (!packageState)

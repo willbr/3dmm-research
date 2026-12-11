@@ -87,6 +87,18 @@ extern "C"
         MM_MANAGED_PATH_OUTSIDE_ROOT, MM_MANAGED_PATH_STATUS, MM_MANAGED_PATH_CANONICAL
     } MMManagedPathResult;
 
+    typedef enum MMManagedPackRootResult
+    {
+        MM_MANAGED_PACK_ROOT_OK, MM_MANAGED_PACK_ROOT_RELATIVE, MM_MANAGED_PACK_ROOT_MEMORY
+    } MMManagedPackRootResult;
+
+    /* Select a nonempty override or content/packs beside the settings file.
+     * Preserve path components and allow an empty settings filename. With
+     * require_absolute, reject relative roots. On success *path is owned
+     * UTF-8 (free with free()). On failure leave it untouched. */
+    MMManagedPackRootResult mm_managed_pack_root_utf8(const char *settings, const char *override_path,
+                                                      int require_absolute, char **path);
+
     /* Resolve a managed generation beneath the absolute, normalized UTF-8
      * store root. Folder is a single component. Missing paths are allowed.
      * Return the logical path on success, a link or an escape, or the

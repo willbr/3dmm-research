@@ -8,6 +8,79 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
+static size_t pack_root_name(const char *path, size_t length)
+{
+    size_t end;
+    if (length >= 2 && path[1] == ':' &&
+        ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')))
+        return 2;
+    if (length < 3 || !mm_native_is_separator(path[0]))
+        return 0;
+    /* The NT device namespace starts with a single separator. */
+    if (length >= 4 && path[1] == '?' && path[2] == '?' && mm_native_is_separator(path[3]) &&
+        (length == 4 || !mm_native_is_separator(path[4])))
+        return 3;
+    if (!mm_native_is_separator(path[1]) || mm_native_is_separator(path[2]))
+        return 0;
+    for (end = 3; end < length && !mm_native_is_separator(path[end]); ++end)
+        ;
+    return end;
+}
+#endif
+
+static int pack_root_is_absolute(const char *path)
+{
+#ifdef _WIN32
+    const size_t name = pack_root_name(path, strlen(path));
+    return name == 2 ? mm_native_is_separator(path[2]) : name != 0;
+#else
+    return path[0] == '/';
+#endif
+}
+
+static char *default_pack_root(const char *settings)
+{
+    const size_t length = strlen(settings);
+#ifdef _WIN32
+    size_t root = pack_root_name(settings, length);
+#else
+    size_t root = 0;
+#endif
+    size_t parent = length;
+    char *directory, *result;
+    while (root < length && mm_native_is_separator(settings[root]))
+        ++root;
+    while (parent > root && !mm_native_is_separator(settings[parent - 1]))
+        --parent;
+    while (parent > root && mm_native_is_separator(settings[parent - 1]))
+        --parent;
+    directory = malloc(parent + 1);
+    if (!directory)
+        return NULL;
+    memcpy(directory, settings, parent);
+    directory[parent] = '\0';
+    result = mm_native_child_path_utf8(directory, "content/packs");
+    free(directory);
+    return result;
+}
+
+MMManagedPackRootResult mm_managed_pack_root_utf8(const char *settings, const char *override_path,
+                                                  int require_absolute, char **path)
+{
+    char *root = override_path && *override_path ? mm_native_child_path_utf8("", override_path) :
+                                                default_pack_root(settings);
+    if (!root)
+        return MM_MANAGED_PACK_ROOT_MEMORY;
+    if (require_absolute && !pack_root_is_absolute(root))
+    {
+        free(root);
+        return MM_MANAGED_PACK_ROOT_RELATIVE;
+    }
+    *path = root;
+    return MM_MANAGED_PACK_ROOT_OK;
+}
+
 int mm_managed_path_beneath(const char *root, const char *path)
 {
     size_t bytes = strlen(root);

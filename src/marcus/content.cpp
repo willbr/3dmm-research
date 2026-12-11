@@ -4,11 +4,11 @@
 #include "movie_open.h"
 #include "stock_mounts.h"
 #include "studio_settings_reader.h"
+#include "studio_packs.h"
 #include "studio_vmm_content.h"
 #include "mm/movie_content_resolver.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vxp_installed.h"
-#include <cstdlib>
 #include <exception>
 #include <stdexcept>
 
@@ -33,11 +33,7 @@ struct StockStoreHost
         auto &host = *static_cast<StockStoreHost *>(context);
         try
         {
-            const auto settings = fs::u8path(studio_settings_ini_path());
-            const auto overridePath = std::getenv("THREEDMM_PACK_DIR");
-            host.root = overridePath && *overridePath ? fs::u8path(overridePath) : settings.parent_path() / "content/packs";
-            if (!host.root.is_absolute())
-                throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
+            host.root = StudioPacks::PackRoot(studio_settings_ini_path(), true);
             host.managedRoot = fs::absolute(host.root).lexically_normal().u8string();
             return host.managedRoot.c_str();
         }

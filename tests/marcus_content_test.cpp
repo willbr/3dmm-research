@@ -381,6 +381,12 @@ void Tests(const fs::path &root)
     const auto first = V::WholeFile(root / "first.vxp"), second = V::WholeFile(root / "second.vxp");
     const auto firstBytes = Read(first.file), secondBytes = Read(second.file);
     V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"Stage", first}, {"sTaGe", second}}, root / "movie.vmm");
+    Environment("THREEDMM_PACK_DIR", "relative/packs");
+    bool rejectedRelativeRoot = false;
+    try { MarcusContent content((root / "movie.3mm").u8string(), {}); }
+    catch (const std::exception &error)
+    { rejectedRelativeRoot = std::string(error.what()) == "THREEDMM_PACK_DIR must be absolute"; }
+    Check(rejectedRelativeRoot);
     Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
     StockMounts(root, privateSettings);
     {

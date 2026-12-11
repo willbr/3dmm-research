@@ -23,6 +23,7 @@ struct Preference
 using Preferences = std::array<Preference, 3>;
 std::string Serialize(const Preferences &preferences);
 Preferences Parse(const std::string &text);
+std::filesystem::path PackRoot(const char *settingsPath, bool requireAbsolute);
 struct Info
 {
     bool installed = false, valid = false;

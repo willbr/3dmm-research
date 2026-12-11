@@ -266,6 +266,19 @@ Preferences Parse(const std::string &text)
         result[i] = {values[i].generation, values[i].enabled != 0, values[i].remove != 0, values[i].source_id};
     return result;
 }
+
+fs::path PackRoot(const char *settingsPath, bool requireAbsolute)
+{
+    char *path = nullptr;
+    const auto status = mm_managed_pack_root_utf8(settingsPath, std::getenv("THREEDMM_PACK_DIR"),
+                                                 requireAbsolute, &path);
+    if (status == MM_MANAGED_PACK_ROOT_RELATIVE)
+        throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
+    if (status == MM_MANAGED_PACK_ROOT_MEMORY)
+        throw std::bad_alloc();
+    const std::unique_ptr<char, decltype(&std::free)> root(path, std::free);
+    return fs::u8path(root.get());
+}
 Store::Store(fs::path directory) : root(fs::absolute(directory).lexically_normal())
 {
 }

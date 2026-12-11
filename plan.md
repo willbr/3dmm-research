@@ -6595,9 +6595,14 @@ generation keeps precedence even when its manifest or files fail
 inspection. The host selects the store root and formats typed settings
 and filesystem errors.
 
-Next, move pack-root selection into a shared C89 service for Marcus,
-Studio stock packs, and Studio's VXP catalogue. Preserve the
-settings-derived defaults and each caller's absolute-path checks.
+Marcus, Studio stock packs, and Studio's VXP catalogue share C89 pack-root
+selection. A nonempty override wins, with the default under the settings
+directory. Stock callers require an absolute root. The VXP catalogue
+keeps its existing path admission and resolution.
+
+Next, move installed VXP catalogue path admission into the native
+catalogue service. Preserve Marcus's lazy open and Studio's creation
+and legacy migration behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

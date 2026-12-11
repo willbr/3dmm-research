@@ -77,6 +77,47 @@ static void iso_fixture_sentinel(const char *path)
     CHECK(file && fputs("owned by someone else", file) >= 0 && fclose(file) == 0);
 }
 
+static void expect_pack_root(const char *settings, const char *override_path, int require_absolute,
+                             const char *expected)
+{
+    char untouched[] = "unchanged";
+    char *path = untouched;
+    const MMManagedPackRootResult result = mm_managed_pack_root_utf8(settings, override_path, require_absolute, &path);
+    if (expected)
+    {
+        CHECK(result == MM_MANAGED_PACK_ROOT_OK && path && !strcmp(path, expected));
+        free(path);
+    }
+    else
+        CHECK(result == MM_MANAGED_PACK_ROOT_RELATIVE && path == untouched);
+}
+
+static void test_pack_roots(void)
+{
+    expect_pack_root("", "", 0, "content/packs");
+    expect_pack_root("", NULL, 1, NULL);
+    expect_pack_root("settings.ini", "relative/packs", 0, "relative/packs");
+    expect_pack_root("settings.ini", "relative/packs", 1, NULL);
+#ifdef _WIN32
+    expect_pack_root("C:/caf\xc3\xa9/settings.ini", "", 1, "C:/caf\xc3\xa9\\content/packs");
+    expect_pack_root("C:\\settings.ini", NULL, 1, "C:\\content/packs");
+    expect_pack_root("C:settings.ini", NULL, 0, "C:content/packs");
+    expect_pack_root("C:settings.ini", NULL, 1, NULL);
+    expect_pack_root("settings.ini", "C:\\one\\..\\packs", 1, "C:\\one\\..\\packs");
+    expect_pack_root("settings.ini", "\\root-relative", 1, NULL);
+    expect_pack_root("settings.ini", "C:drive-relative", 1, NULL);
+    expect_pack_root("settings.ini", "///packs", 1, NULL);
+    expect_pack_root("settings.ini", "\\\\server\\share\\packs", 1, "\\\\server\\share\\packs");
+    expect_pack_root("settings.ini", "\\\\?\\C:\\packs", 1, "\\\\?\\C:\\packs");
+#else
+    expect_pack_root("/caf\xc3\xa9/settings.ini", "", 1, "/caf\xc3\xa9/content/packs");
+    expect_pack_root("/settings.ini", NULL, 1, "/content/packs");
+    expect_pack_root("other/settings.ini", NULL, 0, "other/content/packs");
+    expect_pack_root("settings.ini", "/one/../packs", 1, "/one/../packs");
+    expect_pack_root("settings.ini", "C:/drive-relative", 1, NULL);
+#endif
+}
+
 static void test_generation_paths(void)
 {
     const char generation[] = "g-0123456789abcdef0123456789abcdef";
@@ -1191,6 +1232,7 @@ static void test_startup(void)
 
 int main(void)
 {
+    test_pack_roots();
     test_generation_paths();
     test_directory_publication();
     test_external_directory();

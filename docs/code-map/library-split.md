@@ -4023,8 +4023,11 @@ Both hosts use `mm_vfs_mount_directory_utf8` to publish directory archives
 as one VFS transaction. Marcus's `stock_mounts.c` decodes the counted
 expansion settings with `mm_managed_preferences_read` and validates each
 selected generation with `mm_managed_inspect` before mounting. The C mount
-owns the inspected path until the VFS copies it. The host selects the
-store root and formats settings and filesystem errors.
+owns the inspected path until the VFS copies it. `mm_managed_pack_root_utf8`
+selects the override or the settings-relative `content/packs` root for both
+hosts and Studio's VXP catalogue. Stock callers require an absolute root,
+and the catalogue applies its own path admission. The hosts format settings
+and filesystem errors.
 The movie content resolver enumerates only VFS archive members and
 normalizes the source once before mounting. Marcus marks a lazy retail
 source ready after every mount succeeds and clears the timing and waveform

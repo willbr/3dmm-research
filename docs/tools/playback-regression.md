@@ -50883,3 +50883,20 @@ passed with the local Nickelodeon reference, the retail Doraemon ISO, and
 synthetic Frankie archives. SDL Studio and headless Marcus matched three
 seeks and 240 authored playback positions on Text Acid using the retail
 base-game ISO. Evidence is in `tmp/c89-native-stock-preferences`.
+
+### Shared C89 pack-root selection
+
+The native tests checked settings-relative defaults, empty and nonempty
+overrides, and Windows drive-relative, UNC, and extended paths. The headless
+Marcus content test preserved the error for a relative override. Two Studio
+launches created the VXP database in the settings-derived and overridden
+directories respectively. The selected Windows groups passed 51 tests on
+x64 and 22 on x86. The Linux filesystem run and strict C89 cross-checks for
+Windows x86, Linux x64, and macOS arm64 passed.
+
+Before-and-after retail comparisons matched all eight Doraemon archives and
+11,082 reconstructed Nickelodeon chunks. All seven Studio Options checks
+passed with the local Nickelodeon reference, the retail Doraemon ISO, and
+synthetic Frankie archives. SDL Studio and headless Marcus matched three
+seeks and 240 authored playback positions on Text Acid from the retail
+base-game ISO. Evidence is in `tmp/c89-native-pack-root`.

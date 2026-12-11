@@ -7,7 +7,6 @@
 #include "mm/stock_content.h"
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <stdexcept>
@@ -206,12 +205,7 @@ const Preferences &ActivePreferences()
 }
 void Initialize(const StudioContent::Text &contentRoot)
 {
-    auto overridePath = std::getenv("THREEDMM_PACK_DIR");
-    auto root = overridePath && *overridePath ? fs::u8path(overridePath)
-                                              : fs::u8path(StudioSettings::IniPath()).parent_path() / "content/packs";
-    if (!root.is_absolute())
-        throw std::runtime_error("THREEDMM_PACK_DIR must be absolute");
-    store.reset(new Store(root));
+    store.reset(new Store(PackRoot(StudioSettings::IniPath().c_str(), true)));
     const auto text = Settings(false);
     active = Parse(text);
     legacy = StudioContent::ReadProducts(contentRoot.c_str());
