@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_ENGINE_NATIVE_ISO_CACHE_H
 #define MM_ENGINE_NATIVE_ISO_CACHE_H
-#include "iso_cache_plan.h"
+#include "iso_cache_publish.h"
 #include "native_iso.h"
 
 #ifdef __cplusplus
@@ -38,6 +38,39 @@ int mm_native_iso_cache_read_manifest(const char *path, void *data, size_t bytes
  * zero on removal or confirmed absence, a native error on failure, or minus
  * one if the stage name is invalid. */
 int mm_native_iso_cache_discard(const char *parent, const char *stage);
+
+typedef enum MMNativeIsoCacheOperation
+{
+    MM_NATIVE_ISO_CACHE_NO_FAILURE,
+    MM_NATIVE_ISO_CACHE_EXISTS,
+    MM_NATIVE_ISO_CACHE_CREATE_PARENT,
+    MM_NATIVE_ISO_CACHE_RESERVE,
+    MM_NATIVE_ISO_CACHE_ASSET,
+    MM_NATIVE_ISO_CACHE_MANIFEST,
+    MM_NATIVE_ISO_CACHE_DISCARD,
+    MM_NATIVE_ISO_CACHE_NONCE_OPEN,
+    MM_NATIVE_ISO_CACHE_NONCE_READ,
+    MM_NATIVE_ISO_CACHE_DIAGNOSTIC_MEMORY
+} MMNativeIsoCacheOperation;
+
+typedef struct MMNativeIsoCacheFailure
+{
+    MMNativeIsoCacheOperation operation;
+    int native_error;
+    int rename_error;
+    int occupied_leaf;
+    MMNativeIsoCacheOutput asset_error;
+    char *path;
+} MMNativeIsoCacheFailure;
+
+/* Use a finished plan and a normalized, absolute UTF-8 cache parent.
+ * On success publish the owned product path and reuse flag. On failure leave
+ * both untouched. Initialize failure on every call and record the first
+ * failed operation, with its path if applicable. Free the product path
+ * and failure.path with free(). */
+MMIsoCachePublishResult mm_native_iso_cache_publish(const MMIsoCachePlan *, const MMNativeIsoImage *,
+                                                    const char *parent, char **product, int *reused,
+                                                    MMNativeIsoCacheFailure *);
 
 #ifdef __cplusplus
 }

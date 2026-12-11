@@ -501,6 +501,19 @@ int main(int argc, char **argv)
         CHECK(stageError && Read(stage) == "occupied");
         CHECK(mm_native_iso_cache_discard(stageParent.c_str(), stageName.c_str()) != 0);
         CHECK(Read(stage) == "occupied");
+        const std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)> occupiedPlan(
+            mm_iso_cache_plan_create(0), mm_iso_cache_plan_destroy);
+        CHECK(occupiedPlan && mm_iso_cache_finish(occupiedPlan.get(), "retail.iso", "1", "2", nullptr, 0) ==
+                                  MM_ISO_CACHE_OK);
+        MMNativeIsoCacheFailure blockedCache;
+        char *published = nullptr;
+        int reused = -1;
+        CHECK(mm_native_iso_cache_publish(occupiedPlan.get(), nullptr, stagePath.c_str(), &published, &reused,
+                                          &blockedCache) == MM_ISO_CACHE_PUBLISH_IO);
+        const std::unique_ptr<char, decltype(&std::free)> blockedPath(blockedCache.path, std::free);
+        CHECK(!published && reused == -1 && blockedCache.operation == MM_NATIVE_ISO_CACHE_CREATE_PARENT);
+        CHECK(blockedCache.occupied_leaf && blockedCache.native_error && blockedPath &&
+              fs::u8path(blockedPath.get()) == stage && Read(stage) == "occupied");
         fs::remove(stage);
         const auto mutableImage = root / "mutable image.iso";
         Write(mutableImage, bytes.data(), bytes.size());

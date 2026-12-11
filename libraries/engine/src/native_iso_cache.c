@@ -1,8 +1,19 @@
 /* Licensed under the MIT License. */
+#ifdef _WIN32
+#define _CRT_RAND_S
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#define _POSIX_C_SOURCE 200809L
+#include <time.h>
+#endif
 #include "mm/native_iso_cache.h"
+#include "mm/native_files.h"
 #include "mm/native_path.h"
 #include "mm/native_stdio.h"
 #include "native_stage_platform.h"
+#include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 MMNativeIsoCacheOutput mm_native_iso_cache_write_asset(const MMNativeIsoImage *image, const char *path,
@@ -89,4 +100,292 @@ int mm_native_iso_cache_discard(const char *parent, const char *stage)
     if (strncmp(stage, prefix, sizeof(prefix) - 1) || strpbrk(stage, "/\\:"))
         return -1;
     return mm_native_remove_stage_tree_utf8(parent, stage);
+}
+
+typedef struct CacheFiles
+{
+    const MMNativeIsoImage *image;
+    const char *parent;
+    char *canonical_parent;
+    char *path;
+    char *destination;
+    size_t prefix;
+    MMNativeIsoCacheFailure *failure;
+} CacheFiles;
+
+/* Both buffers start with the parent and have space for the longest
+ * generation or stage name and any validated plan path. Internal separators
+ * in the plan remain unchanged, including in a Windows extended path. */
+static void cache_path(const CacheFiles *cache, char *path, const char *directory, const char *name)
+{
+    char *suffix = path + cache->prefix;
+    size_t length = strlen(directory);
+    memcpy(suffix, directory, length + 1);
+    if (name)
+    {
+        suffix[length] = (char)mm_native_separator();
+        memcpy(suffix + length + 1, name, strlen(name) + 1);
+    }
+}
+
+static void record_failure(CacheFiles *cache, MMNativeIsoCacheOperation operation, int code, const char *path)
+{
+    MMNativeIsoCacheFailure *failure = cache->failure;
+    if (failure->operation != MM_NATIVE_ISO_CACHE_NO_FAILURE)
+        return;
+    failure->operation = operation;
+    failure->native_error = code;
+    if (path)
+    {
+        const size_t size = strlen(path) + 1;
+        failure->path = (char *)malloc(size);
+        if (failure->path)
+            memcpy(failure->path, path, size);
+        else
+            failure->operation = MM_NATIVE_ISO_CACHE_DIAGNOSTIC_MEMORY;
+    }
+}
+
+static int ensure_directory(CacheFiles *cache, const char *path)
+{
+    int error;
+    const int result = mm_native_directory_ensure_utf8(path, &error);
+    if (result > 0)
+        return 1;
+    if (cache->failure->operation == MM_NATIVE_ISO_CACHE_NO_FAILURE)
+        cache->failure->occupied_leaf = result == 0;
+    record_failure(cache, MM_NATIVE_ISO_CACHE_CREATE_PARENT, error, path);
+    return 0;
+}
+
+static int cache_exists(void *context, const char *directory)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    int error, result;
+    cache_path(cache, cache->path, directory, NULL);
+    result = mm_native_path_exists_utf8(cache->path, &error);
+    if (result < 0)
+        record_failure(cache, MM_NATIVE_ISO_CACHE_EXISTS, error, cache->path);
+    return result;
+}
+
+static int cache_is_link(void *context, const char *directory)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    cache_path(cache, cache->path, directory, NULL);
+    return mm_native_path_is_symlink_utf8(cache->path);
+}
+
+static int cache_file_info(void *context, const char *directory, const char *name, size_t *bytes, int *link)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    cache_path(cache, cache->path, directory, name);
+    return mm_native_iso_cache_file_info(cache->path, bytes, link);
+}
+
+static int cache_read(void *context, const char *directory, const char *name, void *buffer, size_t bytes)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    cache_path(cache, cache->path, directory, name);
+    return mm_native_iso_cache_read_manifest(cache->path, buffer, bytes);
+}
+
+static int cache_nonce(void *context, char hex[17])
+{
+    static const char digits[] = "0123456789abcdef";
+    CacheFiles *cache = (CacheFiles *)context;
+    MMU32 values[2];
+    unsigned i, j;
+#ifdef _WIN32
+    int error = rand_s(&values[0]);
+    if (!error)
+        error = rand_s(&values[1]);
+    if (error)
+    {
+        record_failure(cache, MM_NATIVE_ISO_CACHE_NONCE_READ, error, NULL);
+        return 0;
+    }
+#else
+    FILE *random = fopen("/dev/urandom", "rb");
+    size_t bytes;
+    int error;
+    if (!random)
+    {
+        record_failure(cache, MM_NATIVE_ISO_CACHE_NONCE_OPEN, errno, NULL);
+        return 0;
+    }
+    bytes = fread(values, 1, sizeof(values), random);
+    error = ferror(random) ? errno : EIO;
+    fclose(random);
+    if (bytes != sizeof(values))
+    {
+        record_failure(cache, MM_NATIVE_ISO_CACHE_NONCE_READ, error, NULL);
+        return 0;
+    }
+#endif
+    for (i = 0; i < 2; ++i)
+        for (j = 8; j > 0; --j)
+        {
+            hex[i * 8 + j - 1] = digits[values[i] & 15];
+            values[i] >>= 4;
+        }
+    hex[16] = '\0';
+    return 1;
+}
+
+static int cache_reserve(void *context, const char *staging)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    int error, result;
+    cache_path(cache, cache->path, staging, NULL);
+    free(cache->canonical_parent);
+    cache->canonical_parent = mm_native_canonical_stage_parent_utf8(cache->parent, &error);
+    if (cache->canonical_parent)
+    {
+        result = mm_native_directory_reserve_utf8(cache->path, &error);
+        if (result != MM_NATIVE_DIRECTORY_ERROR)
+            return result == MM_NATIVE_DIRECTORY_CREATED;
+    }
+    record_failure(cache, MM_NATIVE_ISO_CACHE_RESERVE, error, cache->path);
+    return -1;
+}
+
+static int cache_copy(void *context, const char *staging, const MMIsoCacheFile *file)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    MMNativeIsoCacheOutput result;
+    char separator, *leaf;
+    cache_path(cache, cache->path, staging, file->path);
+    leaf = strrchr(cache->path + cache->prefix, '/');
+    if (!leaf)
+        leaf = cache->path + cache->prefix + strlen(staging);
+    separator = *leaf;
+    *leaf = '\0';
+    if (!ensure_directory(cache, cache->path))
+        return 0;
+    *leaf = separator;
+    result = mm_native_iso_cache_write_asset(cache->image, cache->path, file);
+    if (result == MM_NATIVE_ISO_CACHE_WRITTEN)
+        return 1;
+    if (cache->failure->operation == MM_NATIVE_ISO_CACHE_NO_FAILURE)
+        cache->failure->asset_error = result;
+    record_failure(cache, MM_NATIVE_ISO_CACHE_ASSET, 0, NULL);
+    return 0;
+}
+
+static int cache_make_directory(void *context, const char *staging, const char *name)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    cache_path(cache, cache->path, staging, name);
+    return ensure_directory(cache, cache->path);
+}
+
+static int cache_write(void *context, const char *staging, const char *name, const void *buffer, size_t bytes)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    cache_path(cache, cache->path, staging, name);
+    if (mm_native_iso_cache_write_manifest(cache->path, buffer, bytes))
+        return 1;
+    record_failure(cache, MM_NATIVE_ISO_CACHE_MANIFEST, 0, NULL);
+    return 0;
+}
+
+static MMIsoCacheRename cache_rename(void *context, const char *staging, const char *directory)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    cache_path(cache, cache->path, staging, NULL);
+    cache_path(cache, cache->destination, directory, NULL);
+#ifdef _WIN32
+    if (mm_native_directory_rename_utf8(cache->path, cache->destination, &cache->failure->rename_error))
+        return MM_ISO_CACHE_RENAMED;
+    /* Permission errors, including short-lived scanner sharing violations,
+     * used the standard Windows permission_denied mapping. */
+    switch (cache->failure->rename_error)
+    {
+    case ERROR_ACCESS_DENIED:
+    case ERROR_INVALID_ACCESS:
+    case ERROR_CURRENT_DIRECTORY:
+    case ERROR_WRITE_PROTECT:
+    case ERROR_SHARING_VIOLATION:
+    case ERROR_CANNOT_MAKE:
+    case ERROR_NOACCESS:
+    case WSAEACCES:
+        return MM_ISO_CACHE_RENAME_TRANSIENT;
+    }
+#else
+    if (mm_native_directory_publish_utf8(cache->path, cache->destination))
+        return MM_ISO_CACHE_RENAMED;
+    cache->failure->rename_error = errno;
+#endif
+    return MM_ISO_CACHE_RENAME_FAILED;
+}
+
+static int cache_wait(void *context, unsigned milliseconds)
+{
+#ifdef _WIN32
+    Sleep(milliseconds);
+#else
+    struct timespec remaining, requested;
+    requested.tv_sec = milliseconds / 1000;
+    requested.tv_nsec = (long)(milliseconds % 1000) * 1000000L;
+    while (nanosleep(&requested, &remaining) < 0 && errno == EINTR)
+        requested = remaining;
+#endif
+    (void)context;
+    return 1;
+}
+
+static int cache_discard(void *context, const char *staging)
+{
+    CacheFiles *cache = (CacheFiles *)context;
+    const int error = mm_native_iso_cache_discard(cache->canonical_parent, staging);
+    if (!error)
+        return 1;
+    cache_path(cache, cache->path, staging, NULL);
+    record_failure(cache, MM_NATIVE_ISO_CACHE_DISCARD, error, error > 0 ? cache->path : NULL);
+    return 0;
+}
+
+MMIsoCachePublishResult mm_native_iso_cache_publish(const MMIsoCachePlan *plan, const MMNativeIsoImage *image,
+                                                    const char *parent, char **product, int *reused,
+                                                    MMNativeIsoCacheFailure *failure)
+{
+    CacheFiles cache = {0};
+    MMIsoCacheServices services = {NULL, cache_exists, cache_is_link, cache_file_info, cache_read, cache_nonce,
+        cache_reserve, cache_copy, cache_make_directory, cache_write, cache_rename, cache_wait, cache_discard};
+    MMIsoCachePublication publication;
+    MMIsoCachePublishResult result;
+    const size_t length = strlen(parent);
+    const size_t extra = sizeof(publication.directory) + sizeof(((MMIsoCacheFile *)0)->path) + 2;
+    size_t capacity;
+    memset(failure, 0, sizeof(*failure));
+    services.context = &cache;
+    cache.failure = failure;
+    if (!ensure_directory(&cache, parent))
+        return MM_ISO_CACHE_PUBLISH_IO;
+    if (length > (size_t)-1 / 2 - extra)
+        return MM_ISO_CACHE_PUBLISH_MEMORY;
+    capacity = length + extra;
+    cache.path = (char *)malloc(2 * capacity);
+    if (!cache.path)
+        return MM_ISO_CACHE_PUBLISH_MEMORY;
+    cache.image = image;
+    cache.parent = parent;
+    cache.destination = cache.path + capacity;
+    cache.prefix = length;
+    memcpy(cache.path, parent, length);
+    if (length && !mm_native_is_separator(parent[length - 1]))
+        cache.path[cache.prefix++] = (char)mm_native_separator();
+    memcpy(cache.destination, cache.path, cache.prefix);
+    result = mm_iso_cache_publish(plan, &services, &publication);
+    free(cache.canonical_parent);
+    if (result == MM_ISO_CACHE_PUBLISHED)
+    {
+        cache_path(&cache, cache.path, publication.directory, "Microsoft Kids");
+        *product = cache.path;
+        *reused = publication.reused;
+    }
+    else
+        free(cache.path);
+    return result;
 }

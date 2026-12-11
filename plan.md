@@ -6428,9 +6428,14 @@ ISO cache root, asset parent and sample directory creation now use the
 native C89 path service. It preserves ordinary permissions, follows
 existing directory links, and returns native errors for occupied paths.
 
-Next, move destination path composition and the cache publication
-callbacks into the native C89 ISO library. Return the failed operation
-and native error to the host so it can format the existing diagnostics.
+The native C89 ISO publisher now composes cache and staging paths,
+supplies publication services, and returns the owned product path.
+It retains the first failed operation and native diagnostic for the
+host. Studio and Marcus use this C publisher for finished plans.
+
+Next, connect disc admission, source identity, plan assembly and
+publication through one C89 preparation entry point. Preserve the
+order of path and disc diagnostics and both hosts' cache identities.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

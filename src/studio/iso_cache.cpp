@@ -1,22 +1,13 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
-#include "mm/iso_cache_publish.h"
-#include "mm/native_files.h"
 #include "mm/native_iso_cache.h"
-#ifndef _WIN32
 #include <cerrno>
-#endif
-#include <algorithm>
-#include <chrono>
-#include <cstdint>
+#include <cstdlib>
 #include <exception>
 #include <map>
 #include <memory>
-#include <optional>
-#include <random>
 #include <stdexcept>
-#include <thread>
 namespace StudioISO
 {
 namespace
@@ -27,21 +18,6 @@ namespace fs = std::filesystem;
     throw std::runtime_error(message);
 }
 
-void EnsureDirectory(const fs::path &path)
-{
-    int error;
-    const auto result = mm_native_directory_ensure_utf8(path.u8string().c_str(), &error);
-    if (result > 0)
-        return;
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-    if (!result)
-        error = ENOTDIR;
-    constexpr auto operation = "cannot create directories";
-#else
-    constexpr auto operation = "create_directories";
-#endif
-    throw fs::filesystem_error(operation, path, MM::NativeFileError(error));
-}
 [[noreturn]] void FailDecode(MMIsoResult result)
 {
     switch (result)
@@ -120,23 +96,10 @@ class Disc
     Disc(const Disc &) = delete;
     Disc &operator=(const Disc &) = delete;
 
-    void WriteAsset(const fs::path &path, const MMIsoCacheFile *file)
+    MMIsoCachePublishResult Publish(const MMIsoCachePlan *plan, const char *directory, char **root, int *reused,
+                                    MMNativeIsoCacheFailure *failure) const
     {
-        switch (mm_native_iso_cache_write_asset(&image, path.u8string().c_str(), file))
-        {
-        case MM_NATIVE_ISO_CACHE_WRITTEN:
-            return;
-        case MM_NATIVE_ISO_CACHE_CREATE_ERROR:
-            Fail("Cannot create ISO cache file");
-        case MM_NATIVE_ISO_CACHE_EXTENT_ERROR:
-            Fail("ISO read extends beyond the image");
-        case MM_NATIVE_ISO_CACHE_READ_ERROR:
-            Fail("Cannot read ISO contents");
-        case MM_NATIVE_ISO_CACHE_WRITE_ERROR:
-            Fail("Cannot write ISO cache file");
-        case MM_NATIVE_ISO_CACHE_CLOSE_ERROR:
-            Fail("Cannot finish ISO cache file");
-        }
+        return mm_native_iso_cache_publish(plan, &image, directory, root, reused, failure);
     }
     MMIsoResult ReadMembers(const MMIsoMemberRequests &requests, std::size_t &failed)
     {
@@ -156,202 +119,108 @@ class Disc
         return CachePlan(plan, mm_iso_cache_plan_destroy);
     }
 };
-class CacheFiles
+[[noreturn]] void FailAsset(MMNativeIsoCacheOutput result)
 {
-    const fs::path &parent;
-    Disc &disc;
-    std::string stageParent;
-    std::optional<std::random_device> random;
-    std::error_code renameError;
-    std::exception_ptr failure;
-
-    template <class Result, class Callback> static Result Perform(void *context, Result failed, Callback callback)
+    switch (result)
     {
-        auto &self = *static_cast<CacheFiles *>(context);
-        try
-        {
-            return callback(self);
-        }
-        catch (...)
-        {
-            if (!self.failure)
-                self.failure = std::current_exception();
-            return failed;
-        }
-    }
-    static int Exists(void *context, const char *directory)
-    {
-        return Perform(context, -1, [&](CacheFiles &self) {
-            const auto path = self.parent / directory;
-            int error;
-            const auto exists = mm_native_path_exists_utf8(path.u8string().c_str(), &error);
-            if (exists < 0)
-#ifdef _WIN32
-                throw fs::filesystem_error("exists", path, MM::NativeFileError(error));
-#else
-                throw MM::FileStatusError(path, error);
-#endif
-            return exists;
-        });
-    }
-    static int IsLink(void *context, const char *directory)
-    {
-        return Perform(context, -1, [&](CacheFiles &self) {
-            const auto path = self.parent / directory;
-            return mm_native_path_is_symlink_utf8(path.u8string().c_str());
-        });
-    }
-    static int FileInfo(void *context, const char *directory, const char *name, std::size_t *bytes, int *link)
-    {
-        return Perform(context, -1, [&](CacheFiles &self) {
-            const auto path = self.parent / directory / fs::u8path(name);
-            return mm_native_iso_cache_file_info(path.u8string().c_str(), bytes, link);
-        });
-    }
-    static int ReadFile(void *context, const char *directory, const char *name, void *buffer, std::size_t count)
-    {
-        return Perform(context, -1, [&](CacheFiles &self) {
-            const auto path = self.parent / directory / fs::u8path(name);
-            return mm_native_iso_cache_read_manifest(path.u8string().c_str(), buffer, count);
-        });
-    }
-    static int Nonce(void *context, char *hex)
-    {
-        return Perform(context, 0, [&](CacheFiles &self) {
-            if (!self.random)
-                self.random.emplace();
-            const auto high = (*self.random)();
-            auto nonce = (std::uint64_t(high) << 32) ^ (*self.random)();
-            constexpr char digits[] = "0123456789abcdef";
-            for (std::size_t i = 16; i != 0; --i)
-            {
-                hex[i - 1] = digits[nonce & 15];
-                nonce >>= 4;
-            }
-            hex[16] = '\0';
-            return true;
-        });
-    }
-    static int Reserve(void *context, const char *staging)
-    {
-        return Perform(context, -1, [&](CacheFiles &self) {
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-            constexpr auto operation = "cannot create directory";
-#else
-            constexpr auto operation = "create_directory";
-#endif
-            int error;
-            const auto path = self.parent / staging;
-            const std::unique_ptr<char, decltype(&std::free)> canonical(
-                mm_native_canonical_stage_parent_utf8(self.parent.u8string().c_str(), &error), std::free);
-            if (!canonical)
-                throw fs::filesystem_error(operation, path, MM::NativeFileError(error));
-            self.stageParent = canonical.get();
-            const auto status = mm_native_directory_reserve_utf8(path.u8string().c_str(), &error);
-            if (status == MM_NATIVE_DIRECTORY_ERROR)
-                throw fs::filesystem_error(operation, path, MM::NativeFileError(error));
-            return status == MM_NATIVE_DIRECTORY_CREATED ? 1 : 0;
-        });
-    }
-    static int CopyFile(void *context, const char *staging, const MMIsoCacheFile *file)
-    {
-        return Perform(context, 0, [&](CacheFiles &self) {
-            const auto path = self.parent / staging / fs::u8path(file->path);
-            EnsureDirectory(path.parent_path());
-            self.disc.WriteAsset(path, file);
-            return true;
-        });
-    }
-    static int MakeDirectory(void *context, const char *staging, const char *name)
-    {
-        return Perform(context, 0, [&](CacheFiles &self) {
-            EnsureDirectory(self.parent / staging / fs::u8path(name));
-            return true;
-        });
-    }
-    static int WriteFile(void *context, const char *staging, const char *name, const void *buffer, std::size_t count)
-    {
-        return Perform(context, 0, [&](CacheFiles &self) {
-            const auto path = self.parent / staging / fs::u8path(name);
-            if (!mm_native_iso_cache_write_manifest(path.u8string().c_str(), buffer, count))
-                Fail("Cannot finish ISO cache manifest");
-            return true;
-        });
-    }
-    static MMIsoCacheRename Rename(void *context, const char *staging, const char *destination)
-    {
-        return Perform(context, MM_ISO_CACHE_RENAME_IO, [&](CacheFiles &self) {
-            const auto from = self.parent / staging, to = self.parent / destination;
-#ifdef _WIN32
-            int error;
-            if (mm_native_directory_rename_utf8(from.u8string().c_str(), to.u8string().c_str(), &error))
-                return MM_ISO_CACHE_RENAMED;
-            self.renameError = MM::NativeFileError(error);
-            // A scanner may briefly prevent a completed directory from being renamed.
-            if (self.renameError == std::errc::permission_denied || self.renameError.value() == 32)
-                return MM_ISO_CACHE_RENAME_TRANSIENT;
-#else
-            if (mm_native_directory_publish_utf8(from.c_str(), to.c_str()))
-                return MM_ISO_CACHE_RENAMED;
-            self.renameError = std::error_code(errno, std::generic_category());
-#endif
-            return MM_ISO_CACHE_RENAME_FAILED;
-        });
-    }
-    static int Wait(void *context, unsigned milliseconds)
-    {
-        return Perform(context, 0, [&](CacheFiles &) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(milliseconds));
-            return true;
-        });
-    }
-    static int Discard(void *context, const char *staging)
-    {
-        return Perform(context, 0, [&](CacheFiles &self) {
-            const auto error = mm_native_iso_cache_discard(self.stageParent.c_str(), staging);
-            if (error < 0)
-                Fail("Cannot remove ISO cache staging directory");
-            if (error)
-            {
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-                constexpr auto operation = "cannot remove all";
-#else
-                constexpr auto operation = "remove_all";
-#endif
-                throw fs::filesystem_error(operation, self.parent / staging, MM::NativeFileError(error));
-            }
-            return true;
-        });
-    }
-
-  public:
-    CacheFiles(const fs::path &directory, Disc &source) : parent(directory), disc(source) {}
-
-    Cache Publish(const MMIsoCachePlan *plan)
-    {
-        const MMIsoCacheServices services = {this, Exists, IsLink, FileInfo, ReadFile, Nonce, Reserve, CopyFile,
-                                             MakeDirectory, WriteFile, Rename, Wait, Discard};
-        MMIsoCachePublication publication;
-        switch (mm_iso_cache_publish(plan, &services, &publication))
-        {
-        case MM_ISO_CACHE_PUBLISHED:
-            return {parent / publication.directory / "Microsoft Kids", publication.reused != 0};
-        case MM_ISO_CACHE_PUBLISH_IO:
-            if (failure)
-                std::rethrow_exception(failure);
-            Fail("Cannot prepare ISO cache");
-        case MM_ISO_CACHE_PUBLISH_MEMORY:
-            throw std::bad_alloc();
-        case MM_ISO_CACHE_GENERATIONS_EXHAUSTED:
-            Fail("Too many incomplete ISO caches; select another cache directory");
-        case MM_ISO_CACHE_STAGES_EXHAUSTED:
-            Fail("Cannot create ISO cache staging directory");
-        case MM_ISO_CACHE_RENAME_EXHAUSTED:
-            Fail("Cannot publish ISO cache: " + renameError.message());
-        }
+    case MM_NATIVE_ISO_CACHE_CREATE_ERROR:
+        Fail("Cannot create ISO cache file");
+    case MM_NATIVE_ISO_CACHE_EXTENT_ERROR:
+        Fail("ISO read extends beyond the image");
+    case MM_NATIVE_ISO_CACHE_READ_ERROR:
+        Fail("Cannot read ISO contents");
+    case MM_NATIVE_ISO_CACHE_WRITE_ERROR:
+        Fail("Cannot write ISO cache file");
+    case MM_NATIVE_ISO_CACHE_CLOSE_ERROR:
+        Fail("Cannot finish ISO cache file");
+    case MM_NATIVE_ISO_CACHE_WRITTEN:
         Fail("Cannot prepare ISO cache");
     }
-};
+    Fail("Cannot prepare ISO cache");
+}
+
+[[noreturn]] void FailPublicationIO(const MMNativeIsoCacheFailure &failure)
+{
+    const auto error = MM::NativeFileError(failure.native_error);
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+    constexpr auto create = "cannot create directory";
+    constexpr auto createParents = "cannot create directories";
+    constexpr auto remove = "cannot remove all";
+#else
+    constexpr auto create = "create_directory";
+    constexpr auto createParents = "create_directories";
+    constexpr auto remove = "remove_all";
+#endif
+    switch (failure.operation)
+    {
+    case MM_NATIVE_ISO_CACHE_EXISTS:
+#ifdef _WIN32
+        throw fs::filesystem_error("exists", fs::u8path(failure.path), error);
+#else
+        throw MM::FileStatusError(fs::u8path(failure.path), failure.native_error);
+#endif
+    case MM_NATIVE_ISO_CACHE_CREATE_PARENT:
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        if (failure.occupied_leaf)
+            throw fs::filesystem_error(createParents, fs::u8path(failure.path), MM::NativeFileError(ENOTDIR));
+#endif
+        throw fs::filesystem_error(createParents, fs::u8path(failure.path), error);
+    case MM_NATIVE_ISO_CACHE_RESERVE:
+        throw fs::filesystem_error(create, fs::u8path(failure.path), error);
+    case MM_NATIVE_ISO_CACHE_ASSET:
+        FailAsset(failure.asset_error);
+    case MM_NATIVE_ISO_CACHE_MANIFEST:
+        Fail("Cannot finish ISO cache manifest");
+    case MM_NATIVE_ISO_CACHE_DISCARD:
+        if (!failure.path)
+            Fail("Cannot remove ISO cache staging directory");
+        throw fs::filesystem_error(remove, fs::u8path(failure.path), error);
+    case MM_NATIVE_ISO_CACHE_NONCE_OPEN:
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        Fail("random_device::random_device(const std::string&): device not available");
+#else
+        throw std::system_error(error, "random_device failed to open /dev/urandom");
+#endif
+    case MM_NATIVE_ISO_CACHE_NONCE_READ:
+#ifdef _WIN32
+        throw std::out_of_range("invalid random_device value");
+#elif defined(__GLIBCXX__)
+        Fail("random_device could not be read");
+#else
+        throw std::system_error(error, "random_device failed to read /dev/urandom");
+#endif
+    case MM_NATIVE_ISO_CACHE_DIAGNOSTIC_MEMORY:
+        throw std::bad_alloc();
+    case MM_NATIVE_ISO_CACHE_NO_FAILURE:
+        break;
+    }
+    Fail("Cannot prepare ISO cache");
+}
+
+Cache PublishCache(const Disc &disc, const MMIsoCachePlan *plan, const fs::path &directory)
+{
+    MMNativeIsoCacheFailure failure;
+    char *root = nullptr;
+    int reused;
+    const auto result = disc.Publish(plan, directory.u8string().c_str(), &root, &reused, &failure);
+    const std::unique_ptr<char, decltype(&std::free)> product(root, std::free), failedPath(failure.path, std::free);
+    switch (result)
+    {
+    case MM_ISO_CACHE_PUBLISHED:
+        return {fs::u8path(product.get()), reused != 0};
+    case MM_ISO_CACHE_PUBLISH_IO:
+        FailPublicationIO(failure);
+    case MM_ISO_CACHE_PUBLISH_MEMORY:
+        throw std::bad_alloc();
+    case MM_ISO_CACHE_GENERATIONS_EXHAUSTED:
+        Fail("Too many incomplete ISO caches; select another cache directory");
+    case MM_ISO_CACHE_STAGES_EXHAUSTED:
+        Fail("Cannot create ISO cache staging directory");
+    case MM_ISO_CACHE_RENAME_EXHAUSTED:
+        Fail("Cannot publish ISO cache: " + MM::NativeFileError(failure.rename_error).message());
+    }
+    Fail("Cannot prepare ISO cache");
+}
 } // namespace
 std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &image, const std::string &directory,
                                                             const std::vector<std::string> &names)
@@ -406,7 +275,6 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
     CheckPlan(mm_iso_cache_finish(plan.get(), sourcePath.get(), identity.size, identity.modified, inputs.data(),
                                  inputs.size()));
-    EnsureDirectory(cache);
-    return CacheFiles(cache, disc).Publish(plan.get());
+    return PublishCache(disc, plan.get(), cache);
 }
 } // namespace StudioISO

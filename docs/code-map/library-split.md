@@ -4377,10 +4377,14 @@ The native C89 ISO cache writer transfers disc and supplemental
 assets, then writes the completion manifest through a buffered binary
 stream. It closes every stream before publication and reports the
 first create, read, write or close failure. The native path service
-creates the cache root, asset parents and sample directory. The
-adapter supplies their paths and formats native diagnostics.
-The cache reuse adapter now uses native C89 path checks and manifest
-reads. It follows manifest links, requires exact bytes and EOF, and
+creates the cache root, asset parents and sample directory.
+`mm_native_iso_cache_publish` composes destination paths and implements
+the publication callbacks for a finished plan. It supplies stage
+entropy and retry waits, returns the owned product path, and reports
+the first failed operation with its native error and any diagnostic
+path. Studio and Marcus use the same publisher and format its results
+through the ISO adapter.
+Cache reuse follows manifest links, requires exact bytes and EOF, and
 checks each asset's regular-file size. A symbolic link at the
 generation or asset leaf prevents reuse. Windows junctions retain
 their distinct type.
