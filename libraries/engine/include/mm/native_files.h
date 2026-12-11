@@ -48,9 +48,13 @@ typedef struct MMNativePathInfo { int directory, hidden, system, read_only, link
  * per-OS creation/sharing/symlink/root/temporary-directory policies. */
 void mm_native_open_options_init(MMNativeOpenOptions *);
 void *mm_native_file_open(const MMNativePathChar *, const MMNativeOpenOptions *);
+/* Open a write-only append handle, creating the file if needed. Existing
+ * bytes are preserved and each write appends even after seeking. */
+void *mm_native_file_open_append(const MMNativePathChar *);
 #ifdef _WIN32
 /* Open a Windows UTF-16 path in either native path build profile. */
 void *mm_native_file_open_utf16(const wchar_t *, const MMNativeOpenOptions *);
+void *mm_native_file_open_append_utf16(const wchar_t *);
 #endif
 /* Windows opens a strict UTF-8 path through the wide API. POSIX opens the
  * original path bytes. The caller chooses the same access and creation flags. */

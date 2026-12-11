@@ -99,6 +99,11 @@ them exclusively with delete-on-close. POSIX creates them with `mkstemp` and
 unlinks them before returning the descriptor. The archive owner releases the
 handle when the last retained block or archive reference closes.
 
+The native append service creates a file if needed and preserves its existing
+bytes. Windows uses append access and shares reads and writes. POSIX uses
+`O_APPEND` without the cooperative lock used by the ordinary open service.
+Marcus holds the append handle through media path publication.
+
 ## POSIX backend
 
 `native_files_posix.c` supplies macOS/Linux file descriptors, native byte

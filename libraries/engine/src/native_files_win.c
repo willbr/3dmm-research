@@ -43,6 +43,25 @@ void *mm_native_file_open_utf16(const wchar_t *path, const MMNativeOpenOptions *
 {
     return open_file(path, o, 1);
 }
+
+static void *open_append(const void *path, int wide)
+{
+    const DWORD sharing = FILE_SHARE_READ | FILE_SHARE_WRITE;
+    HANDLE file = wide ? CreateFileW(path, FILE_APPEND_DATA, sharing, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL) :
+                         CreateFileA(path, FILE_APPEND_DATA, sharing, NULL, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    return file == INVALID_HANDLE_VALUE ? NULL : file;
+}
+
+void *mm_native_file_open_append(const MMNativePathChar *path)
+{
+    return open_append(path, sizeof(*path) == sizeof(WCHAR));
+}
+
+void *mm_native_file_open_append_utf16(const wchar_t *path)
+{
+    return open_append(path, 1);
+}
+
 static WCHAR *wide_path(const char *path, int *result)
 {
     int count;

@@ -197,6 +197,16 @@ void *mm_native_file_open(const char *path, const MMNativeOpenOptions *o)
     return file_handle(fd);
 }
 
+void *mm_native_file_open_append(const char *path)
+{
+    int fd, flags = O_WRONLY | O_APPEND | O_CREAT;
+#ifdef O_CLOEXEC
+    flags |= O_CLOEXEC;
+#endif
+    do { fd = open(path, flags, 0666); } while (fd < 0 && errno == EINTR);
+    return fd < 0 ? NULL : file_handle(fd);
+}
+
 void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)
 {
     void *file = NULL;

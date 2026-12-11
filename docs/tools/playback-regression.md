@@ -49855,3 +49855,26 @@ four retail sound requests. Marcus was relaunched after an x64 relink
 without debug symbols. Installer probe and Linux evidence is in
 `tmp/c89-marcus-installer-files`. The playback traces are under
 `tmp/c89-marcus-media-output` in the `installer-files` runs.
+
+### Move the Marcus installer launch and marker into C89 (11 December 2026)
+
+Native probes from `31bbff01` and the rebuilt application produced the
+same startup results and 7-Zip arguments with no executable available,
+fallback after a failed launch, and zero or nonzero child exits. Both
+launched 7-Zip on the original Frankie's Expansion ZIP from a cold cache
+and published the same 16 archives by SHA-256.
+
+Both native builds created the media marker before a later short-buffer
+error, preserved the bytes of an existing marker and reported the same
+diagnostic when a directory blocked creation. The headless media test
+also verified creation of a non-ASCII marker and interleaved appends
+through two independent native handles.
+
+All 20 selected x64 and 15 x86 Windows CTests passed, including the
+native file syntax and Windows ANSI and wide runtime checks. The
+headless media test passed on Linux under QEMU. The changed Marcus C
+units compiled with strict diagnostics for Windows x86, Linux x64 and
+arm64 macOS. Both hosts reproduced the storyboard VMM seek pixels and
+matched 32 retained retail scene-cut positions. Studio also matched all
+four retail sound requests. Marcus was relaunched after an x64 relink
+without debug symbols. Evidence is in `tmp/c89-marcus-launch-marker`.

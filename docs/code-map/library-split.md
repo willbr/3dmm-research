@@ -3600,8 +3600,8 @@ an explicit origin or font directory by retaining the selected input.
 `media_prepare.c` selects Marcus's explicit, executable-directory and
 workspace media paths. It validates the Nickelodeon mode, computes the cache
 key from the expansion paths and native metadata, and orders base and pack
-preparation. Its native binding supplies SDL preferences, file operations,
-installer launch, path encoding and the media marker. C89 writes the
+preparation. Its native binding resolves paths and SDL preferences and opens
+the media marker through the shared C89 append service. C89 writes the
 optional resource path and the content path before formatting the description
 in source order. Each output is written only after its complete byte length
 fits, including the terminator.
@@ -3616,10 +3616,10 @@ admission keeps the original name comparison, encryption checks and size
 limit. It opens the input and private output through the shared C89 native
 file services, closes the input after reading the measured byte count and
 checks the payload length and CRC. The host supplies the path size query
-and its filesystem error detail. C89 also builds the 7-Zip argument vector
-and selects the executable, retrying after a failed launch. Marcus supplies
-the native paths and SDL process binding. Background waits retain SDL's
-zero exit status, and pack admission verifies the resulting files.
+and its filesystem error detail. C89 also builds the 7-Zip argument vector,
+launches through SDL and selects the next executable after a failed launch.
+The host supplies the paths. Background waits retain SDL's zero exit status,
+and pack admission verifies the resulting files.
 
 Marcus's C89 stock mount step detects retail media, reads the Studio
 preferences snapshot and applies the shared stock precedence rules.

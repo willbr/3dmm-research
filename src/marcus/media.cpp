@@ -3,10 +3,10 @@
 #include "media_prepare.h"
 #include "iso_cache.h"
 #include "studio_packs.h"
+#include "mm/native_files.h"
 #include <SDL3/SDL.h>
 #include <array>
 #include <exception>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <random>
@@ -60,28 +60,13 @@ void ExtractInstaller(const fs::path &archive, const char *memberName, const fs:
     }
 }
 
-MarcusInstallerProcessResult RunInstallerProcess(void *, const char *const *arguments)
-{
-    const auto properties = SDL_CreateProperties();
-    SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<const char **>(arguments));
-    SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-    auto process = SDL_CreateProcessWithProperties(properties);
-    SDL_DestroyProperties(properties);
-    if (!process)
-        return MARCUS_INSTALLER_NOT_LAUNCHED;
-    int status = -1;
-    const auto exited = SDL_WaitProcess(process, true, &status);
-    SDL_DestroyProcess(process);
-    return exited && status == 0 ? MARCUS_INSTALLER_EXIT_OK : MARCUS_INSTALLER_EXIT_FAILED;
-}
-
 void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &archive, const char *memberName,
                       const fs::path &staging, const fs::path &output)
 {
     const auto installer = staging / "installer.exe";
     ExtractInstaller(archive, memberName, installer);
     const auto input = installer.u8string(), destination = output.u8string();
-    switch (marcus_run_community_installer(&pack, input.c_str(), destination.c_str(), RunInstallerProcess, nullptr))
+    switch (marcus_launch_community_installer(&pack, input.c_str(), destination.c_str()))
     {
     case MARCUS_INSTALLER_COMMAND_OK:
         return;
@@ -210,7 +195,7 @@ struct MediaHost
     std::array<fs::path, MARCUS_MEDIA_SOURCE_COUNT> paths{};
     std::array<std::string, MARCUS_MEDIA_SOURCE_COUNT> encodedPaths{};
     fs::path root{}, product{};
-    std::ofstream marker{};
+    std::unique_ptr<void, decltype(&mm_native_file_close)> marker{nullptr, mm_native_file_close};
     std::string identitySize{}, identityModified{}, productPath{};
     std::exception_ptr failure{};
 
@@ -289,7 +274,12 @@ struct MediaHost
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             host.product = host.root / product;
-            host.marker.open(host.product / marker, std::ios::app);
+            const auto path = host.product / marker;
+#ifdef _WIN32
+            host.marker.reset(mm_native_file_open_append_utf16(path.c_str()));
+#else
+            host.marker.reset(mm_native_file_open_append(path.c_str()));
+#endif
             Require(bool(host.marker), "Cannot mark the VFS media root");
             return 1;
         });

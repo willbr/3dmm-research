@@ -475,6 +475,39 @@ static void expect_installer_bytes(const char *path, const char *expected)
     CHECK(mm_native_file_close_checked(file));
 }
 
+static void test_media_marker_file(void)
+{
+    const char *marker = "marker-\xe6\xbc\xa2";
+    void *first, *second;
+#ifdef _WIN32
+    const wchar_t *native = L"marker-\x6f22";
+#endif
+    mm_native_path_delete_utf8(marker);
+#ifdef _WIN32
+    CHECK(!mm_native_file_open_append_utf16(L"."));
+    first = mm_native_file_open_append_utf16(native);
+#else
+    CHECK(!mm_native_file_open_append("."));
+    first = mm_native_file_open_append(marker);
+#endif
+    CHECK(first && mm_native_file_close_checked(first));
+    expect_installer_bytes(marker, "");
+    write_installer_fixture(marker, "keep", 4);
+#ifdef _WIN32
+    first = mm_native_file_open_append_utf16(native);
+    second = mm_native_file_open_append_utf16(native);
+#else
+    first = mm_native_file_open_append(marker);
+    second = mm_native_file_open_append(marker);
+#endif
+    CHECK(first && second);
+    CHECK(mm_native_file_write_exact(second, "1", 1));
+    CHECK(mm_native_file_write_exact(first, "2", 1));
+    CHECK(mm_native_file_close_checked(first) && mm_native_file_close_checked(second));
+    expect_installer_bytes(marker, "keep12");
+    CHECK(mm_native_path_delete_utf8(marker));
+}
+
 static void test_installer_files(void)
 {
     const char *archive_utf8 = "installer-\xe6\xbc\xa2.zip", *output_utf8 = "payload-\xe6\xbc\xa2.exe";
@@ -628,6 +661,7 @@ int main(void)
     test_media_pack();
     test_media_installer();
     test_installer_files();
+    test_media_marker_file();
     test_installer_command();
     return 0;
 }

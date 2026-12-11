@@ -6348,10 +6348,16 @@ The host retains the native file-size diagnostic. Open or read failure for
 the ZIP, extraction failure and failure finalizing the output retain
 separate results.
 
-Next, move the installer SDL process binding into C89 and move the media
-marker's creation onto the shared native file services. Preserve the launch
-and wait results, the marker's create-or-append behavior and its publication
-order.
+C89 now launches the community installer through SDL and waits for the
+background process. A failed launch advances to the next executable. A
+started process retains SDL's background wait and exit-status behavior.
+The media host opens its marker through the shared native append service
+before publishing any output paths. An existing marker retains its bytes,
+and its handle stays open until media preparation returns.
+
+Next, move private pack staging and publication onto the shared C89
+directory services while preserving the cache's validation, rename
+diagnostics and concurrent-winner behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

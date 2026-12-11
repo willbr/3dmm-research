@@ -60,6 +60,10 @@ typedef enum MarcusInstallerCommandResult
 MarcusInstallerCommandResult marcus_run_community_installer(const MMStockExpansionDefinition *, const char *input,
                                                             const char *output, MarcusInstallerRun, void *);
 
+/* Launch with SDL's background process services and wait for completion. */
+MarcusInstallerCommandResult marcus_launch_community_installer(const MMStockExpansionDefinition *, const char *input,
+                                                               const char *output);
+
 #ifdef __cplusplus
 }
 #endif
