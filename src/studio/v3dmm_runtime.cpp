@@ -73,13 +73,8 @@ int WithPackageSaveFiles(void *working, void *output, MMMoviePackageWrite *write
 {
     try
     {
-        const auto *movie = static_cast<const MMFilenameValue *>(working);
-        const auto *destination = static_cast<const MMFilenameValue *>(output);
-        if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
-            throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
-        const auto source = FilenameUTF8(movie);
-        const auto target = FilenameUTF8(destination);
-        WriteMoviePackage(source.c_str(), target.c_str(), write, context);
+        WriteNamedMoviePackage(static_cast<const MMFilenameValue *>(working), static_cast<const MMFilenameValue *>(output),
+                               write, context);
         return 1;
     }
     catch (const std::exception &error)

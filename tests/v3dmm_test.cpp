@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #include "mm/v3dmm.h"
 #include "mm/native_movie_publish.h"
+#include "mm/native_movie_save.h"
 #include "mm/native_stage.h"
 #include "mm/vmm_file.h"
 #include "mm/vxp_installed.h"
@@ -438,6 +439,39 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Write(published, "previous bundle");
     save(published);
     Check(Read(published) == Read(output));
+
+    MMNativeFilename workingStorage{}, destinationStorage{};
+    auto workingName = mm_native_filename_view(&workingStorage);
+    auto destinationName = mm_native_filename_view(&destinationStorage);
+    String nativeName;
+    auto sourceName = files.movie.string();
+    nativeName.SetSzs(sourceName.data());
+    Check(mm_native_filename_build(&workingName, nativeName.Psz(), MM_FILENAME_NIL));
+    int namedWrites = 0;
+    const auto verifyNames = [](void *context, const MMMoviePackageSaveFiles *paths, MMMoviePackageSaveResult *result) {
+        ++*static_cast<int *>(context);
+        if (fs::u8path(paths->movie).filename() == "fixture.3mm" &&
+            fs::u8path(paths->destination).filename() == "studio-atomic-publication.vmm")
+            return 1;
+        result->write = MM_VMM_INVALID_RANGE;
+        return 0;
+    };
+    Reject([&] { StudioV3dmm::WriteNamedMoviePackage(&workingName, &workingName, verifyNames, &namedWrites); },
+           "This movie uses V3DMM content. Save it with a .vmm filename.");
+    auto publishedName = published.string();
+    nativeName.SetSzs(publishedName.data());
+    Check(mm_native_filename_build(&destinationName, nativeName.Psz(), MM_FILENAME_NIL));
+    Reject([&] { StudioV3dmm::WriteNamedMoviePackage(nullptr, &destinationName, verifyNames, &namedWrites); },
+           "This movie uses V3DMM content. Save it with a .vmm filename.");
+    Check(!namedWrites && Read(published) == Read(output));
+    StudioV3dmm::WriteNamedMoviePackage(&workingName, &destinationName, verifyNames, &namedWrites);
+    Check(namedWrites == 1);
+    MMNativeFilename emptyStorage{};
+    const auto emptyName = mm_native_filename_view(&emptyStorage);
+    MMNativeMovieSaveNames names{"previous source", "previous destination"};
+    Check(mm_native_movie_save_names(&emptyName, &destinationName, &names) == MM_NATIVE_MOVIE_SAVE_INVALID_NAME &&
+          std::string_view(names.working) == "previous source" && std::string_view(names.destination) == "previous destination");
+
     const auto relativeSource = files.movie.lexically_relative(fs::current_path());
     const auto relativeOutput = (root / fs::u8path(u8"studio-relative-\u03a9.vmm")).lexically_relative(fs::current_path());
     if (!relativeSource.empty() && !relativeOutput.empty())

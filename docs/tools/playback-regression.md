@@ -51071,3 +51071,19 @@ Studio Options checks passed. Retail pack comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-vmm-save-files`.
+
+### Native filename binding for Studio VMM saves
+
+The V3DMM test verified that a wrong destination extension or absent working
+filename stops the save before the writer runs. It also checked that a valid
+pair reaches the writer and that an empty counted path leaves the previous
+converted names intact. The Linux fixture checked filename conversion and
+format rejection before publication. Headless Studio saved and reopened a
+VMM with the original embedded archive bytes.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64, including a
+wide filename cross-compile on Windows. The seven Studio Options checks
+passed. Retail pack comparison matched eight Doraemon archives and 11,082
+Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-vmm-save-names`.

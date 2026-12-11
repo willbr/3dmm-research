@@ -6652,8 +6652,13 @@ the paths and supplies installed archive lookup, archive retention and
 atomic publication for the package document. Studio retains the legacy
 filename and extension checks and reports writer diagnostics.
 
-Next, move the remaining VMM save filename and format binding to the native
-movie save services so Studio can pass its filename values directly.
+Studio now passes its filename values directly to the native VMM save
+adapter. C89 checks the destination type and converts both counted names
+to UTF-8 before invoking the writer. The host still reports rejected formats
+and filesystem errors.
+
+Next, use the native filename adapters on the open path for the original
+movie and the staged working filename.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

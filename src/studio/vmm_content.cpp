@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
 #include "mm/file_identity.hpp"
+#include "mm/native_movie_save.h"
 #include "mm/vxp_installed.h"
 #include "mm/vxp_mount.h"
 #include <exception>
@@ -89,6 +90,18 @@ void WriteMoviePackage(const char *movie, const char *destination, MMMoviePackag
     if (result.written.plan != MM_VMM_DEPENDENCIES_OK)
         throw std::runtime_error("Cannot plan active VMM dependencies");
     checks.CheckPublished(result.written.publish, result.written.write);
+}
+
+void WriteNamedMoviePackage(const MMFilenameValue *working, const MMFilenameValue *destination,
+                            MMMoviePackageWrite *write, void *writer)
+{
+    MMNativeMovieSaveNames names;
+    const auto status = mm_native_movie_save_names(working, destination, &names);
+    if (status == MM_NATIVE_MOVIE_SAVE_NEEDS_VMM)
+        throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
+    if (status != MM_NATIVE_MOVIE_SAVE_NAMES_OK)
+        throw std::runtime_error("VMM save path cannot be represented as UTF-8");
+    WriteMoviePackage(names.working, names.destination, write, writer);
 }
 
 void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files, int mountError)

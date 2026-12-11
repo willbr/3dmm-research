@@ -12,6 +12,7 @@
 namespace StudioV3dmm
 {
 void WriteMoviePackage(const char *movie, const char *destination, MMMoviePackageWrite *, void *context);
+void WriteNamedMoviePackage(const MMFilenameValue *, const MMFilenameValue *, MMMoviePackageWrite *, void *context);
 
 void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::size_t failed,
                        const MM::V3dmm::PublicationChecks &, MMVmmResult opened, bool privateContent);

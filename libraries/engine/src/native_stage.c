@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/native_stage.h"
 #include "mm/block_owner.h"
+#include "mm/native_movie_save.h"
 #include "mm/native_path.h"
 #include "mm/native_text.h"
 #include "mm/string_wire.h"
@@ -152,12 +153,9 @@ size_t mm_native_stage_parent_bytes(const char *destination)
     return parent;
 }
 
-static int stage_path_to_utf8(const MMNativePathChar *path, char *output, size_t capacity)
+static int path_to_utf8(const MMNativePathChar *path, size_t length, char *output, size_t capacity)
 {
-    size_t length = 0;
-    while (length <= MM_STRING_MAX && path[length])
-        ++length;
-    if (!length || length > MM_STRING_MAX)
+    if (!length || length > MM_STRING_MAX || !capacity)
         return 0;
 #ifdef _WIN32
     {
@@ -177,6 +175,30 @@ static int stage_path_to_utf8(const MMNativePathChar *path, char *output, size_t
 #endif
     output[length] = 0;
     return 1;
+}
+
+int mm_native_filename_utf8(const MMFilenameValue *filename, char *output, size_t capacity)
+{
+    const MMNativePathChar *path;
+    size_t length, i;
+    if (!filename || !filename->path.buffer || filename->path.unit != sizeof(MMNativePathChar))
+        return 0;
+    path = mm_native_filename_path(filename);
+    length = (size_t)mm_string_value_count(&filename->path);
+    if (length > MM_STRING_MAX)
+        return 0;
+    for (i = 0; i < length; ++i)
+        if (!path[i])
+            return 0;
+    return path_to_utf8(path, length, output, capacity);
+}
+
+static int stage_path_to_utf8(const MMNativePathChar *path, char *output, size_t capacity)
+{
+    size_t length = 0;
+    while (length <= MM_STRING_MAX && path[length])
+        ++length;
+    return path_to_utf8(path, length, output, capacity);
 }
 
 static int stage_path_to_native(const char *path, MMNativePathChar *output, size_t capacity)

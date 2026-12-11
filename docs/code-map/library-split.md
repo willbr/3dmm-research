@@ -4418,6 +4418,10 @@ the native archive lookup, retention and publication services around one
 document write. The engine still owns dependency order and save state. A
 path resolution failure returns the original path and native error before
 any archive lookup or staging.
+`mm_native_movie_save_names` checks the VMM destination type and converts the
+legacy counted filenames using the same native UTF-8 conversion as movie
+staging. The named save adapter reports a rejected extension before the
+package writer runs.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

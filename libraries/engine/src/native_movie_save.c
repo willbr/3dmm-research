@@ -57,10 +57,27 @@ static void copy_filename(void *context, void *output, const void *input)
     mm_filename_owned_copy(output, input, 1, NULL);
 }
 
+static int vmm_filename(const MMFilenameValue *name)
+{
+    return name && name->state && name->state->type == MM_SAVE_BUNDLE;
+}
+
 static int is_vmm(void *path)
 {
-    const MMFilenameValue *name = path;
-    return name && name->state->type == MM_SAVE_BUNDLE;
+    return vmm_filename(path);
+}
+
+MMNativeMovieSaveNameStatus mm_native_movie_save_names(const MMFilenameValue *working,
+    const MMFilenameValue *destination, MMNativeMovieSaveNames *out)
+{
+    MMNativeMovieSaveNames names = {0};
+    if (!working || !vmm_filename(destination))
+        return MM_NATIVE_MOVIE_SAVE_NEEDS_VMM;
+    if (!mm_native_filename_utf8(working, names.working, sizeof(names.working)) ||
+        !mm_native_filename_utf8(destination, names.destination, sizeof(names.destination)))
+        return MM_NATIVE_MOVIE_SAVE_INVALID_NAME;
+    *out = names;
+    return MM_NATIVE_MOVIE_SAVE_NAMES_OK;
 }
 
 void mm_native_movie_save_bind_paths(MMNativeMovieSavePaths *paths, MMNativeFilename *container,
