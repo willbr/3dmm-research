@@ -6741,8 +6741,13 @@ The native C89 coordinator owns the selected image and cache paths
 through preparation. SDL supplies the executable, working, and preference
 directories. Studio formats the resulting diagnostics.
 
-Next, move prepared cache ownership and content-root binding into the
-native startup coordinator.
+The C89 ISO coordinator prepares and owns the cache result. It validates
+the counted content root and copies it to Studio after bundled asset
+bindings and status publication succeed. Studio supplies supplemental
+assets and binds paths in both the process and SDL environments.
+
+Next, move the published ISO status into native storage and update
+Studio's status readers to borrow the published paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

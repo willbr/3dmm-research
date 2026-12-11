@@ -16,7 +16,12 @@ extern "C"
 }
 #endif
 #endif
-std::vector<StudioISO::Supplement> StudioISO::BundledMIDI()
+static MMIsoCacheSupplement Supplement(const char *name, const void *data, std::size_t bytes)
+{
+    return {name, std::strlen(name), static_cast<const unsigned char *>(data), bytes};
+}
+
+std::vector<MMIsoCacheSupplement> StudioISO::BundledMIDI()
 {
 #ifdef STUDIO_BUNDLED_MIDI
     const unsigned char *data;
@@ -33,18 +38,14 @@ std::vector<StudioISO::Supplement> StudioISO::BundledMIDI()
 #endif
     if (!data || !bytes)
         throw std::runtime_error("The bundled MIDI instrument bank is missing");
-    std::vector<StudioISO::Supplement> result = {{"assets/GeneralUserGS.sf2", data, bytes},
-            {"licenses/generaluser-gs-LICENSE.txt", reinterpret_cast<const unsigned char *>(StudioMIDIBankLicense),
-             sizeof(StudioMIDIBankLicense) - 1},
-            {"licenses/tinysoundfont-LICENSE.txt", reinterpret_cast<const unsigned char *>(StudioMIDICodeLicense),
-             sizeof(StudioMIDICodeLicense) - 1},
-            {"licenses/tinysoundfont-PATCHES.md", reinterpret_cast<const unsigned char *>(StudioMIDIPatches),
-             sizeof(StudioMIDIPatches) - 1}};
+    std::vector<MMIsoCacheSupplement> result = {Supplement("assets/GeneralUserGS.sf2", data, bytes),
+            Supplement("licenses/generaluser-gs-LICENSE.txt", StudioMIDIBankLicense, sizeof(StudioMIDIBankLicense) - 1),
+            Supplement("licenses/tinysoundfont-LICENSE.txt", StudioMIDICodeLicense, sizeof(StudioMIDICodeLicense) - 1),
+            Supplement("licenses/tinysoundfont-PATCHES.md", StudioMIDIPatches, sizeof(StudioMIDIPatches) - 1)};
 #else
-    std::vector<StudioISO::Supplement> result;
+    std::vector<MMIsoCacheSupplement> result;
 #endif
     const auto licenses = KauaiAudio::CompressedWaveLicenseText();
-    result.push_back({"licenses/audio-codecs-LICENSE.txt", reinterpret_cast<const unsigned char *>(licenses),
-                      std::strlen(licenses)});
+    result.push_back(Supplement("licenses/audio-codecs-LICENSE.txt", licenses, std::strlen(licenses)));
     return result;
 }

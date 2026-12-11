@@ -51435,3 +51435,25 @@ embedded VMM round trip passed. Retail comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-native-iso-bootstrap`.
+
+### Native prepared ISO cache and root binding
+
+The Windows fixture checked that the caller's counted root remained intact
+through the status callback and was copied only after publication. Failed
+preparation, invalid roots and failed asset or status callbacks preserved
+the caller's value. The Linux fixture also verified successful publication
+and unchanged output when native root validation failed.
+
+Studio reused caches created by the previous build and its existing SDL
+preference cache. A missing ISO and a short image produced the same
+diagnostics as the previous build, with no cache created. The isolated
+retail workflow played the bundled MIDI bank and passed scene authoring
+and save and reopen.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89
+compilation covered Windows x86, Linux x64, and macOS arm64. All seven
+Studio Options workflows, managed stock admission, and the embedded VMM
+round trip passed. Retail comparison matched eight Doraemon archives and
+11,082 Nickelodeon chunks. Studio and Marcus matched three seeks and 240
+playback positions on Text Acid.
+Evidence is in `tmp/c89-native-iso-prepared`.

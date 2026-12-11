@@ -625,10 +625,12 @@ and enables the automatic scan when the content root search requests it.
 The native content library owns ISO and cache paths through startup. It
 uses the directories supplied by SDL, checks whether the cache override
 is absolute, and joins the default cache leaf to the preference directory.
-It sequences preparation, root validation, bundled asset defaults and
-status publication. Studio supplies the SDL environment binding and
-publishes the UTF-8 result. The native path service converts Windows
-command-line units and preserves POSIX path bytes.
+The ISO coordinator owns the prepared cache through root validation and
+bundled asset discovery. It lends the UTF-8 result to Studio for status
+publication and then copies the validated counted root to the caller.
+Studio supplies supplemental files and environment bindings. The native
+path service converts Windows command-line units and preserves POSIX path
+bytes.
 The ISO cache plan in `iso_cache_plan.c` owns the root and selected
 directory indexes during traversal. It visits them in disc order, checks
 the required retail files, and publishes the completed plan to Studio's

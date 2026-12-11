@@ -1,14 +1,11 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_iso.h"
-#include "iso_cache.h"
 #include "iso_cache_host.hpp"
 #include "embedded_midi.h"
 #include "mm/file_identity.hpp"
-#include "mm/native_content.h"
 #include "mm/native_iso_discovery.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
-#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <new>
@@ -24,32 +21,11 @@ const char *Environment(void *, const char *name) noexcept
 {
     return SDL_getenv(name);
 }
-void ConfigureBundledPath(const char *name, const char *product, const char *relativePath)
-{
-    char *path = nullptr;
-    int error;
-    const auto result = mm_native_iso_cache_asset_path(product, relativePath, &path, &error);
-    const std::unique_ptr<char, decltype(&std::free)> asset(path, std::free);
-    if (result == MM_FILE_PATH_MISSING)
-        return;
-    if (result == MM_FILE_PATH_MEMORY)
-        throw std::bad_alloc();
-    if (result == MM_FILE_PATH_STATUS_ERROR)
-        StudioISO::FailPathStatus(path, error);
-    // Font discovery reads the process environment; SDL MIDI reads SDL's copy.
-    if (SDL_setenv_unsafe(name, asset.get(), 1) != 0 ||
-        !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, asset.get(), true))
-        throw std::runtime_error(std::string("Cannot configure ") + name);
-}
 struct Bootstrap
 {
     std::unique_ptr<char, decltype(&SDL_free)> directory{nullptr, SDL_free};
-    StudioISO::Cache prepared;
-    unsigned short rootBuffer[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
-    MMStringValue root;
+    std::vector<MMIsoCacheSupplement> supplements;
     std::exception_ptr error;
-
-    explicit Bootstrap(unsigned unit) : root{rootBuffer, unit, nullptr, nullptr} {}
 
     template <class Operation> static int Run(void *context, Operation operation) noexcept
     {
@@ -68,40 +44,47 @@ struct Bootstrap
         return host.directory.get();
     }
 
-    static int Prepare(void *context, const char *image, const char *cache)
+    static int Supplements(void *context, const MMIsoCacheSupplement **files, std::size_t *count)
     {
         return Run(context, [&](auto &host) {
-            host.prepared = StudioISO::Prepare(image, cache, StudioISO::BundledMIDI());
+            host.supplements = StudioISO::BundledMIDI();
+            *files = host.supplements.data();
+            *count = host.supplements.size();
             return 1;
         });
     }
 
-    static int ReadRoot(void *context)
+    static void PrepareError(void *context, const MMNativeIsoCacheRequest *request,
+                             MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure *failure)
     {
-        return Run(context, [](auto &host) {
-            const auto result = mm_native_content_root_utf8(host.prepared.root.c_str(), &host.root);
-            if (result == MM_NATIVE_CONTENT_ROOT_ENCODING)
-                throw std::runtime_error("The ISO cache path is not representable by this build");
-            if (result != MM_NATIVE_CONTENT_ROOT_READY)
-                throw std::runtime_error("ISO cache path exceeds Studio's 255-character path limit; set THREEDMM_CACHE_DIR");
+        Run(context, [&](auto &) -> int {
+            StudioISO::FailPrepare(result, *failure, request->image, request->parent);
+        });
+    }
+
+    static void AssetError(void *context, const char *path, int error)
+    {
+        Run(context, [&](auto &) -> int { StudioISO::FailPathStatus(path, error); });
+    }
+
+    static int SetAsset(void *context, const char *variable, const char *path)
+    {
+        return Run(context, [&](auto &) {
+            // Font discovery reads the process environment; SDL MIDI reads SDL's copy.
+            if (SDL_setenv_unsafe(variable, path, 1) != 0 ||
+                !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), variable, path, true))
+                throw std::runtime_error(std::string("Cannot configure ") + variable);
             return 1;
         });
     }
 
-    static int ConfigureAsset(void *context, const char *variable, const char *relativePath)
+    static int Publish(void *context, const MMNativeIsoCachePrepared *prepared)
     {
-        return Run(context, [&](auto &host) {
-            ConfigureBundledPath(variable, host.prepared.root.c_str(), relativePath);
-            return 1;
-        });
-    }
-
-    static int Publish(void *context)
-    {
-        return Run(context, [](auto &host) {
-            status.image = std::move(host.prepared.source);
-            status.root = std::move(host.prepared.root);
-            status.reused = host.prepared.reused;
+        return Run(context, [&](auto &) {
+            std::string image(prepared->source), root(prepared->product);
+            status.image.swap(image);
+            status.root.swap(root);
+            status.reused = prepared->reused != 0;
             status.used = true;
             std::fprintf(stderr, "ISO content: %s (%s cache)\n", status.image.c_str(), status.reused ? "reused" : "created");
             return 1;
@@ -125,18 +108,17 @@ int PrepareISO(bool automaticDiscovery, const MMStringValue *root)
 {
     try
     {
-        Bootstrap host(root->unit);
-        const MMNativeIsoBootstrap services{&host, Environment, Bootstrap::Directory,
-            Bootstrap::Prepare, Bootstrap::ReadRoot, Bootstrap::ConfigureAsset,
+        Bootstrap host;
+        const MMNativeIsoBootstrap services{&host, Environment, Bootstrap::Directory, MM::ISOFileClock,
+            Bootstrap::Supplements, nullptr, Bootstrap::PrepareError, Bootstrap::SetAsset, Bootstrap::AssetError,
             Bootstrap::Publish};
         int nativeError;
         switch (mm_native_bootstrap_iso(requested.empty() ? nullptr : requested.c_str(), sizeof(Char),
-                                        automaticDiscovery, &services, &nativeError))
+                                        automaticDiscovery, &services, root, &nativeError))
         {
         case MM_NATIVE_ISO_BOOTSTRAP_NONE:
             return 0;
         case MM_NATIVE_ISO_BOOTSTRAP_READY:
-            mm_string_value_copy(root, host.root.buffer);
             return 1;
         case MM_NATIVE_ISO_BOOTSTRAP_ENCODING:
             throw std::system_error(MM::NativeFileError(nativeError), "Cannot encode the ISO path");
@@ -150,6 +132,10 @@ int PrepareISO(bool automaticDiscovery, const MMStringValue *root)
             throw std::runtime_error("THREEDMM_CACHE_DIR must be an absolute path");
         case MM_NATIVE_ISO_BOOTSTRAP_PREFERENCE_DIRECTORY:
             throw std::runtime_error("Cannot find a writable application cache directory");
+        case MM_NATIVE_ISO_BOOTSTRAP_ROOT_ENCODING:
+            throw std::runtime_error("The ISO cache path is not representable by this build");
+        case MM_NATIVE_ISO_BOOTSTRAP_ROOT_INVALID:
+            throw std::runtime_error("ISO cache path exceeds Studio's 255-character path limit; set THREEDMM_CACHE_DIR");
         case MM_NATIVE_ISO_BOOTSTRAP_MEMORY:
             throw std::bad_alloc();
         case MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR:

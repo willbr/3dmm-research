@@ -575,6 +575,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src" -isystem "${package_sqlite_SOURCE_DIR}"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_pack.c"
         "${PROJECT_SOURCE_DIR}/libraries/content/src/native_content.c"
+        "${PROJECT_SOURCE_DIR}/libraries/content/src/native_iso_bootstrap.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_preferences.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_runtime.c"
