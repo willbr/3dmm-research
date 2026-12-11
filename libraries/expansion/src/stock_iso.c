@@ -104,7 +104,7 @@ static MMStockIsoResult import_doraemon(const char *image, const char *output, M
 }
 
 static MMStockIsoResult reconstruct_nick(const char *output, MMNickFixupZip *zip, const MMNickFixupPlan *plan,
-    const MMNickSourceBytes *sources, const MMNickImportServices *host, MMStockIsoImportError *error)
+    const MMNickSourceBytes *sources, MMStockIsoImportError *error)
 {
     char *parent = mm_native_canonical_path_utf8(output, &error->native_error);
     MMNativeStage *stage;
@@ -117,13 +117,13 @@ static MMStockIsoResult reconstruct_nick(const char *output, MMNickFixupZip *zip
     if (!stage)
         return status == MM_NATIVE_STAGE_MEMORY ? MM_STOCK_ISO_MEMORY : MM_STOCK_ISO_WORKSPACE_CREATE_ERROR;
     error->reconstruction = mm_nick_import(plan, zip, sources, mm_native_stage_directory(stage), output,
-                                           host, &error->nick);
+                                           &error->nick);
     mm_native_stage_remove_tree(stage);
     return error->reconstruction == MM_NICK_IMPORT_OK ? MM_STOCK_ISO_OK : MM_STOCK_ISO_RECONSTRUCTION_ERROR;
 }
 
 static MMStockIsoResult import_nick_pack(const char *output, MMNickFixupZip *zip, const MMNickSourceBytes *sources,
-    const MMNickImportServices *host, MMStockIsoImportError *error)
+    MMStockIsoImportError *error)
 {
     MMNickFixupBuffer manifest = {NULL, 0};
     MMNickFixupPlan *plan;
@@ -138,13 +138,13 @@ static MMStockIsoResult import_nick_pack(const char *output, MMNickFixupZip *zip
     if (error->manifest != MM_NICK_FIXUP_OK)
         return MM_STOCK_ISO_MANIFEST_ERROR;
 
-    result = reconstruct_nick(output, zip, plan, sources, host, error);
+    result = reconstruct_nick(output, zip, plan, sources, error);
     mm_nick_fixup_plan_destroy(plan);
     return result;
 }
 
 static MMStockIsoResult import_nick_fixups(const char *fixups_path, const char *output,
-    const MMNickSourceBytes *sources, const MMNickImportServices *host, MMStockIsoImportError *error)
+    const MMNickSourceBytes *sources, MMStockIsoImportError *error)
 {
     MMNickFixupBuffer fixups;
     MMNickFixupZip *zip;
@@ -157,7 +157,7 @@ static MMStockIsoResult import_nick_fixups(const char *fixups_path, const char *
     result = MM_STOCK_ISO_ZIP_ERROR;
     if (error->zip == MM_NICK_ZIP_OK)
     {
-        result = import_nick_pack(output, zip, sources, host, error);
+        result = import_nick_pack(output, zip, sources, error);
         mm_nick_fixup_zip_close(zip);
     }
     free(fixups.data);
@@ -165,7 +165,7 @@ static MMStockIsoResult import_nick_fixups(const char *fixups_path, const char *
 }
 
 MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, const char *image, const char *base_image,
-    const char *fixups_path, const char *output, const MMNickImportServices *host, MMStockIsoImportError *error)
+    const char *fixups_path, const char *output, MMStockIsoImportError *error)
 {
     MMNickSourceBytes sources[MM_NICK_INPUT_COUNT] = {{NULL, 0}};
     MMStockIsoResult result;
@@ -180,7 +180,7 @@ MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, const char *image, c
         return MM_STOCK_ISO_NEEDS_SUPPORT;
     result = read_nick_sources(image, base_image, sources, error);
     if (result == MM_STOCK_ISO_OK)
-        result = import_nick_fixups(fixups_path, output, sources, host, error);
+        result = import_nick_fixups(fixups_path, output, sources, error);
     release_members(sources, MM_NICK_INPUT_COUNT);
     return result;
 }

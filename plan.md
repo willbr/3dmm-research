@@ -6500,9 +6500,15 @@ stock imports and the standalone Nickelodeon tools. The importer compares
 state before exporting images. After every export write succeeds, it checks
 the staged entry names and verifies the saved image hashes before publication.
 
-Next, move decoded image replacement and its pending fixup directory
-inventory into C89. Preserve fixup admission, error precedence and the
-standalone tool's diagnostics.
+Decoded image replacement now inventories the fixup directory in C89.
+It checks every entry before touching the input archives, then consumes
+matching names in archive order. The stock ISO importer links as C89
+from disc reads through archive publication. Studio and the standalone
+tools format the native errors.
+
+Next, call the native stock ISO importer directly from the managed pack
+workflow. Move the dispatch and error transfer into C89 so Marcus can
+enter the same importer without calling Studio's C++ import command.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

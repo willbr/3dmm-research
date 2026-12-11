@@ -638,7 +638,12 @@ exports decoded images. The importer checks the state first, then visits
 every staged entry after all image writes have completed. The import owns
 the fixup ZIP buffer and one predictor and residual pair at a time. It hashes
 the reopened saved images before moving the ten archives in catalogue order.
-Studio supplies image replacement and formats diagnostics.
+The native image replacement path inventories the fixup directory and
+rejects nonregular entries and symbolic links before opening the archives.
+It consumes each matching name once, reads the exact measured bytes and
+checks for unmatched names after all archives have been written.
+`mm-expansion-native` links the stock ISO import through publication as C.
+The C++ adapter supplies the standalone tool interface and diagnostics.
 `managed_stage.c` reserves the ISO import directory through the host, runs
 the stock import, and stages the imported archives through folder admission.
 It retires the known temporary files in catalogue order and preserves the

@@ -179,7 +179,9 @@ entry, including a zero-length file or a dangling link. It reports
 status and enumeration failures separately. The UTF-8 all-entry visitor
 also follows the directory path and reports each entry except `.` and `..`.
 It includes directories, empty files and dangling links. The Nickelodeon
-importer uses it to verify the staged image names after export. The archive
+importer uses it to verify the staged image names after export and to
+inventory the replacement input directory. The replacement operation
+tests each entry as a regular file and rejects symbolic links. The archive
 rename service preserves normal replacement behavior and reports the native
 error.
 ISO stage reservation uses ordinary directory permissions and treats a

@@ -2,6 +2,7 @@
 #include "nick_native_paths.h"
 #include "mm/native_archive_file.h"
 #include "mm/native_path.h"
+#include "mm/native_stdio.h"
 #include "stock_files.h"
 #include <stdlib.h>
 #include <string.h>
@@ -289,22 +290,28 @@ static int visit_image(void *context, const char *name)
     return validate_narrow_path(name, output->error) && output->visit(output->context, name);
 }
 
+static void capture_scan_error(const char *directory, MMNickNativeError *error, MMNativeScanOperation operation,
+                               int native_error)
+{
+    char *path;
+    if (operation == MM_NATIVE_SCAN_NAME)
+    {
+        set_error(error, MM_NICK_NATIVE_ENCODING, NULL, native_error);
+        return;
+    }
+    path = mm_stock_path_utf8("", directory);
+    if (!path)
+        set_error(error, MM_NICK_NATIVE_MEMORY, NULL, 0);
+    else
+        set_error(error, operation == MM_NATIVE_SCAN_NEXT ? MM_NICK_NATIVE_LIST_NEXT : MM_NICK_NATIVE_LIST_OPEN,
+                  path, native_error);
+}
+
 static void image_scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int native_error)
 {
     MMNickImageExport *output = context;
-    char *path;
     (void)leaf;
-    if (operation == MM_NATIVE_SCAN_NAME)
-    {
-        set_error(output->error, MM_NICK_NATIVE_ENCODING, NULL, native_error);
-        return;
-    }
-    path = mm_stock_path_utf8("", output->directory);
-    if (!path)
-        set_error(output->error, MM_NICK_NATIVE_MEMORY, NULL, 0);
-    else
-        set_error(output->error, operation == MM_NATIVE_SCAN_NEXT ? MM_NICK_NATIVE_LIST_NEXT : MM_NICK_NATIVE_LIST_OPEN,
-                  path, native_error);
+    capture_scan_error(output->directory, output->error, operation, native_error);
 }
 
 int mm_nick_native_export_images_utf8(const char *source, const char *output, MMNickImageVisitor visit,
@@ -335,4 +342,177 @@ int mm_nick_native_export_images_utf8(const char *source, const char *output, MM
     exported.error = error;
     result = mm_native_visit_entries_utf8(output, visit_image, image_scan_error, &exported);
     return error->result == MM_NICK_NATIVE_OK ? result : -1;
+}
+
+typedef struct MMNickFixupFile
+{
+    char *path;
+    const char *name;
+    int pending;
+} MMNickFixupFile;
+
+typedef struct MMNickFixupFiles
+{
+    const char *directory;
+    MMNickNativeError *error;
+    MMNickFixupFile *files;
+    size_t count, capacity, pending;
+    const char *current_path;
+} MMNickFixupFiles;
+
+static int admit_fixup_file(void *context, const char *name)
+{
+    MMNickFixupFiles *fixups = context;
+    MMNickFixupFile *file;
+    int status, native_error;
+    char *path = mm_stock_path_utf8(fixups->directory, name);
+    if (!path)
+    {
+        set_error(fixups->error, MM_NICK_NATIVE_MEMORY, NULL, 0);
+        return 0;
+    }
+    status = mm_native_path_is_regular_utf8(path, &native_error);
+    if (status < 0)
+    {
+        set_error(fixups->error, MM_NICK_NATIVE_FIXUP_STATUS, path, native_error);
+        return 0;
+    }
+    if (!status || mm_native_path_is_symlink_utf8(path))
+    {
+        free(path);
+        set_error(fixups->error, MM_NICK_NATIVE_RECONSTRUCTION, NULL, 0);
+        fixups->error->message = "Unexpected image fixup input";
+        return 0;
+    }
+    if (!validate_narrow_path(name, fixups->error))
+    {
+        free(path);
+        return 0;
+    }
+    if (fixups->count == fixups->capacity)
+    {
+        size_t capacity = fixups->capacity ? fixups->capacity * 2 : 64;
+        MMNickFixupFile *grown = capacity > fixups->capacity && capacity <= (size_t)-1 / sizeof(*grown) ?
+            realloc(fixups->files, capacity * sizeof(*grown)) : NULL;
+        if (!grown)
+        {
+            free(path);
+            set_error(fixups->error, MM_NICK_NATIVE_MEMORY, NULL, 0);
+            return 0;
+        }
+        fixups->files = grown;
+        fixups->capacity = capacity;
+    }
+    file = &fixups->files[fixups->count++];
+    file->path = path;
+    file->name = path + strlen(path) - strlen(name);
+    file->pending = 1;
+    return 1;
+}
+
+static void fixup_scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int native_error)
+{
+    MMNickFixupFiles *fixups = context;
+    (void)leaf;
+    capture_scan_error(fixups->directory, fixups->error, operation, native_error);
+}
+
+static int compare_fixup_files(const void *left, const void *right)
+{
+    const MMNickFixupFile *a = left, *b = right;
+    return strcmp(a->name, b->name);
+}
+
+static void index_fixup_files(MMNickFixupFiles *fixups)
+{
+    size_t read, written = 0;
+    if (fixups->count)
+        qsort(fixups->files, fixups->count, sizeof(*fixups->files), compare_fixup_files);
+    for (read = 0; read < fixups->count; ++read)
+    {
+        MMNickFixupFile *file = fixups->files + read;
+        if (written && !compare_fixup_files(file, fixups->files + written - 1))
+            free(file->path);
+        else
+            fixups->files[written++] = *file;
+    }
+    fixups->count = fixups->pending = written;
+}
+
+static int fixup_size(void *context, const char *name, MMU32 *length)
+{
+    MMNickFixupFiles *fixups = context;
+    MMNickFixupFile key, *file;
+    MMWide size;
+    int native_error;
+    key.name = name;
+    file = fixups->pending ?
+        bsearch(&key, fixups->files, fixups->count, sizeof(*fixups->files), compare_fixup_files) : NULL;
+    if (!file || !file->pending)
+        return 0;
+    file->pending = 0;
+    --fixups->pending;
+    native_error = mm_native_path_file_size_utf8(file->path, &size);
+    if (native_error)
+    {
+        set_error(fixups->error, MM_NICK_NATIVE_FIXUP_SIZE, file->path, native_error);
+        file->path = NULL;
+        return -1;
+    }
+    fixups->current_path = file->path;
+    *length = size.high ? (MMU32)-1 : size.low;
+    return 1;
+}
+
+static int read_fixup(void *context, const char *name, void *bytes, MMU32 length)
+{
+    const MMNickFixupFiles *fixups = context;
+    FILE *file = mm_native_stdio_open_input_utf8(fixups->current_path);
+    int complete;
+    (void)name;
+    if (!file)
+        return 0;
+    complete = !length || fread(bytes, 1, length, file) == length;
+    fclose(file);
+    return complete;
+}
+
+static int has_pending_fixups(void *context)
+{
+    const MMNickFixupFiles *fixups = context;
+    return fixups->pending != 0;
+}
+
+int mm_nick_native_replace_images_utf8(const char *source, const char *images, const char *output,
+                                      MMNickNativeError *error)
+{
+    MMNickNativePaths paths;
+    MMNickFixupFiles files = {0};
+    MMNickFixupHost fixups = {NULL, fixup_size, read_fixup, has_pending_fixups};
+    MMNickReconstructionHost host;
+    MMPrivateArchiveProfile profile;
+    MMNickReconstructionError issue;
+    size_t i;
+    int complete = 0;
+    init_paths(&paths, source, "", output, error);
+    if (!validate_narrow_path(output, error) ||
+        !check_output_directory(output, "Output must be an existing empty directory", error) ||
+        !validate_narrow_path(source, error) || !validate_narrow_path(images, error))
+        return 0;
+    files.directory = images;
+    files.error = error;
+    if (mm_native_visit_entries_utf8(images, admit_fixup_file, fixup_scan_error, &files) == 1)
+    {
+        index_fixup_files(&files);
+        fixups.context = &files;
+        host = mm_nick_native_host(&paths);
+        profile = mm_nick_native_profile();
+        complete = mm_nick_replace_images(&host, &profile, &fixups, &issue);
+        if (!complete)
+            mm_nick_native_capture_error(&paths, &issue);
+    }
+    for (i = 0; i < files.count; ++i)
+        free(files.files[i].path);
+    free(files.files);
+    return complete;
 }

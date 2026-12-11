@@ -50495,3 +50495,30 @@ Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-nick-native-verification`, including the checksums
 for the generated retail exports.
+
+### Replace Nickelodeon images through the C89 stock importer (11 December 2026)
+
+A C-only Windows executable imported the original Nickelodeon and base
+ISOs using the historical fixup ZIP. The importer verified the non-image
+state and reopened image hashes before publication. All ten published
+archive hashes matched the retained verified Windows import. The compressed
+scratch directory filled the volume on earlier attempts. The complete run
+used an uncompressed stage and left only the ten published archives.
+
+The Windows CLI matched `cc42cdec` on archive bytes and diagnostics for
+the full fixture, an empty fixup directory, an empty replacement image,
+unexpected entries, an unknown image key, and missing or occupied paths.
+The unknown key was reported after writing all ten archives.
+The C-only Linux x64 QEMU probe imported both synthetic ISOs, matched all
+eleven decoded images and the non-image state, and left an empty stage
+when the state digest was wrong. Image replacement accepted a linked fixup
+directory and rejected symbolic and dangling links inside it.
+
+Strict C89 compilation passed for Windows x86, Linux x64 and arm64 macOS.
+Both diagnostic adapters compiled for arm64 macOS. All 22 selected Windows
+x64 and 17 x86 CTests passed. SDL Studio and Marcus matched 32 retained
+retail frame positions and their prior VMM seek pixels. Studio matched four
+retail sound requests. Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-nick-native-replace`, including the checksums of
+the published retail archives.

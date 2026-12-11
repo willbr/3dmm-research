@@ -22,7 +22,6 @@ typedef enum MMNickImportArea
 
 typedef struct MMNickWorkspace
 {
-    const MMNickImportServices *host;
     MMNickFixupZip *zip;
     MMNickImportError *error;
     char *areas[MM_NICK_IMPORT_AREA_COUNT];
@@ -217,7 +216,6 @@ static MMNickImportResult publish_archive(const char *final_pack, const char *ou
 static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickSourceBytes *sources,
                                      MMNickWorkspace *workspace, const char *output, MMNickImportError *error)
 {
-    const MMNickImportServices *host = workspace->host;
     MMNickFixupIO fixups = {NULL, read_image, read_residual, write_image};
     static const MMNickImportArea directories[] = {MM_NICK_IMPORT_SOURCE, MM_NICK_IMPORT_BASELINE,
                                                    MM_NICK_IMPORT_CORRECTIONS, MM_NICK_IMPORT_FINAL};
@@ -252,9 +250,10 @@ static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickS
     release_fixup_buffers(workspace);
     if (error->fixup != MM_NICK_APPLY_OK)
         return workspace->file_result != MM_NICK_IMPORT_OK ? workspace->file_result : MM_NICK_IMPORT_FIXUP_ERROR;
-    if (host->replace_images(host->context, workspace->areas[MM_NICK_IMPORT_BASELINE],
-                             workspace->areas[MM_NICK_IMPORT_CORRECTIONS], workspace->areas[MM_NICK_IMPORT_FINAL]) <= 0)
-        return MM_NICK_IMPORT_IO;
+    if (!mm_nick_native_replace_images_utf8(workspace->areas[MM_NICK_IMPORT_BASELINE],
+                                           workspace->areas[MM_NICK_IMPORT_CORRECTIONS],
+                                           workspace->areas[MM_NICK_IMPORT_FINAL], &error->archive))
+        return MM_NICK_IMPORT_ARCHIVE_ERROR;
     checked = verify_pack(plan, workspace, MM_NICK_IMPORT_FINAL, MM_NICK_IMPORT_SAVED, error);
     if (checked != MM_NICK_IMPORT_OK)
         return checked;
@@ -273,14 +272,13 @@ static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickS
 
 MMNickImportResult mm_nick_import(const MMNickFixupPlan *plan, MMNickFixupZip *zip,
     const MMNickSourceBytes sources[MM_NICK_INPUT_COUNT], const char *directory, const char *output,
-    const MMNickImportServices *host, MMNickImportError *error)
+    MMNickImportError *error)
 {
     static const char *const areas[MM_NICK_IMPORT_AREA_COUNT] = {"source", "baseline", "corrections",
                                                                "final", "images", "saved"};
     MMNickWorkspace workspace = {0};
     MMNickImportResult result = MM_NICK_IMPORT_MEMORY;
     size_t i;
-    workspace.host = host;
     workspace.zip = zip;
     workspace.error = error;
     error->path = NULL;

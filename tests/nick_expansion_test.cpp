@@ -176,26 +176,25 @@ void CheckStockIsoImport(const fs::path &root)
     Check(fs::create_directory(stage));
     const auto output = stage.u8string();
     const auto missing = (root / "missing.iso").u8string();
-    const MMNickImportServices host{};
     MMStockIsoImportError error{};
-    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, missing.c_str(), nullptr, nullptr, output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, missing.c_str(), nullptr, nullptr, output.c_str(), &error) ==
           MM_STOCK_ISO_LOOSE_ONLY);
-    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "", "fixups.zip", output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "", "fixups.zip", output.c_str(), &error) ==
           MM_STOCK_ISO_NEEDS_SUPPORT);
-    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "base.iso", "", output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "base.iso", "", output.c_str(), &error) ==
           MM_STOCK_ISO_NEEDS_SUPPORT);
     const auto emptyFile = stage / "empty.file";
     std::ofstream(emptyFile).close();
-    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, missing.c_str(), nullptr, nullptr, output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_DORAEMON, missing.c_str(), nullptr, nullptr, output.c_str(), &error) ==
           MM_STOCK_ISO_STAGE_OCCUPIED);
     Check(fs::remove(emptyFile));
-    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "base.iso", "fixups.zip", output.c_str(), &host, &error) ==
+    Check(mm_stock_import_iso(MM_STOCK_NICK, missing.c_str(), "base.iso", "fixups.zip", output.c_str(), &error) ==
           MM_STOCK_ISO_DISC_ERROR);
     Check(error.disc == MM_STOCK_ISO_EXPANSION_DISC && error.native_error && !error.disc_member);
     const auto shortPath = root / "short.iso";
     std::ofstream(shortPath, std::ios::binary).put('X');
     Check(mm_stock_import_iso(MM_STOCK_DORAEMON, shortPath.u8string().c_str(), nullptr, nullptr, output.c_str(),
-                              &host, &error) == MM_STOCK_ISO_DISC_ERROR);
+                              &error) == MM_STOCK_ISO_DISC_ERROR);
     Check(error.disc == MM_STOCK_ISO_EXPANSION_DISC && error.disc_status == MM_ISO_SHORT_IMAGE && !error.native_error);
     Check(fs::is_empty(stage) && fs::remove(stage) && fs::remove(shortPath));
 }
@@ -441,6 +440,20 @@ void Fixtures(const fs::path &root)
     Check(
         MM::CompareNickExpansion((root / "restored").string(), (root / "reference").string(), comparison, error));
     Check(comparison.otherDifferences == 0 && comparison.imageDifferences == 0);
+    const auto invalidFixups = root / "invalid-fixups";
+    const auto rejected = root / "rejected-fixups-output";
+    Check(fs::create_directory(invalidFixups) && fs::create_directory(rejected));
+    const auto unexpected = invalidFixups / "unexpected";
+    Check(fs::create_directory(unexpected));
+    Check(!MM::ReplaceNickImages((root / "baseline").string(), invalidFixups.string(), rejected.string(), error));
+    Check(error == "Unexpected image fixup input" && fs::is_empty(rejected));
+    Check(fs::remove(unexpected));
+    std::ofstream(unexpected, std::ios::binary).close();
+    Check(!MM::ReplaceNickImages((root / "baseline").string(), invalidFixups.string(), rejected.string(), error));
+    Check(error == "Fixup does not identify an existing image chunk");
+    Check(fs::is_regular_file(rejected / "NICKTMPLS.3CN"));
+    fs::remove_all(invalidFixups);
+    fs::remove_all(rejected);
     auto extraKeys = Name(root / "restored/NICKACTOR.3TH");
     file = ChunkyFile::PcflOpen(&extraKeys, fcflWriteEnable);
     Check(file != nullptr);

@@ -553,18 +553,20 @@ set_target_properties(mm-managed-pack PROPERTIES C_STANDARD 90 C_STANDARD_REQUIR
 target_include_directories(mm-managed-pack PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json)
 
-add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp
+add_library(mm-expansion-native STATIC EXCLUDE_FROM_ALL
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
   libraries/expansion/src/nick_reconstruct.c libraries/expansion/src/nick_native.c
   libraries/expansion/src/nick_sources.c libraries/expansion/src/stock_files.c libraries/expansion/src/stock_iso.c
   libraries/expansion/src/nick_fixup_manifest.c libraries/expansion/src/nick_fixup_apply.c
   libraries/expansion/src/nick_import.c libraries/expansion/src/nick_fixup_zip.c libraries/expansion/src/nick_fixup_json.c)
-target_include_directories(mm-expansion PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
-target_compile_definitions(mm-expansion PRIVATE $<$<CONFIG:Debug>:DEBUG>)
-target_link_libraries(mm-expansion PUBLIC mm-engine-c89 mm-vfs
+target_include_directories(mm-expansion-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
+target_compile_definitions(mm-expansion-native PRIVATE $<$<CONFIG:Debug>:DEBUG>)
+target_link_libraries(mm-expansion-native PUBLIC mm-engine-c89 mm-vfs
   PRIVATE mm-native-archive-file mm-native-files mm-native-iso mm-native-movie-publish mm-zip mm-package-json)
+set_target_properties(mm-expansion-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+add_library(mm-expansion STATIC EXCLUDE_FROM_ALL libraries/expansion/src/nick_expansion.cpp)
+target_link_libraries(mm-expansion PUBLIC mm-expansion-native)
 target_compile_features(mm-expansion PUBLIC cxx_std_17)
-set_target_properties(mm-expansion PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(BUILD_TESTING AND ENGINE_C89_COMPILER)
   add_test(NAME managed-pack-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror

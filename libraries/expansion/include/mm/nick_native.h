@@ -12,7 +12,7 @@ typedef enum MMNickNativeResult
     MM_NICK_NATIVE_OK, MM_NICK_NATIVE_RECONSTRUCTION, MM_NICK_NATIVE_MEMORY,
     MM_NICK_NATIVE_STATUS, MM_NICK_NATIVE_ABSOLUTE, MM_NICK_NATIVE_ENCODING, MM_NICK_NATIVE_PATH_LIMIT,
     MM_NICK_NATIVE_OUTPUT_EXISTS, MM_NICK_NATIVE_STAGE_OCCUPIED, MM_NICK_NATIVE_STAGE_SCAN,
-    MM_NICK_NATIVE_LIST_OPEN, MM_NICK_NATIVE_LIST_NEXT
+    MM_NICK_NATIVE_LIST_OPEN, MM_NICK_NATIVE_LIST_NEXT, MM_NICK_NATIVE_FIXUP_STATUS, MM_NICK_NATIVE_FIXUP_SIZE
 } MMNickNativeResult;
 
 typedef struct MMNickNativeError
@@ -40,6 +40,12 @@ typedef int (*MMNickImageVisitor)(void *, const char *name);
 int mm_nick_native_stream_state_utf8(const char *source, MMNickStateSink, void *context, MMNickNativeError *);
 int mm_nick_native_export_images_utf8(const char *source, const char *output, MMNickImageVisitor, void *context,
                                      MMNickNativeError *);
+
+/* Inventory regular fixup files before replacing decoded images by name.
+ * All paths are UTF-8. Output must be an existing empty directory. The caller
+ * owns cleanup of partial output on failure and frees error->path with free(). */
+int mm_nick_native_replace_images_utf8(const char *source, const char *images, const char *output,
+                                      MMNickNativeError *);
 
 #ifdef __cplusplus
 }

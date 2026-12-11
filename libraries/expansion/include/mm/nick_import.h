@@ -14,7 +14,6 @@ extern "C"
     typedef enum MMNickImportResult
     {
         MM_NICK_IMPORT_OK,
-        MM_NICK_IMPORT_IO,
         MM_NICK_IMPORT_BASELINE_STATE,
         MM_NICK_IMPORT_BASELINE_IMAGES,
         MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES,
@@ -47,20 +46,12 @@ extern "C"
         char *path, *destination;
     } MMNickImportError;
 
-    typedef struct MMNickImportServices
-    {
-        void *context;
-        /* Filesystem arguments borrow UTF-8 paths for the call. Commands return
-         * positive on success. The host retains details of callback failures. */
-        int (*replace_images)(void *, const char *baseline, const char *corrections, const char *final_pack);
-    } MMNickImportServices;
-
     /* Uses verified sources and an admitted plan. Publication starts only
      * after both packs and the reopened images verify. The caller owns
      * cleanup of the staging and destination directories on failure. */
     MMNickImportResult mm_nick_import(const MMNickFixupPlan *, MMNickFixupZip *,
                                      const MMNickSourceBytes sources[MM_NICK_INPUT_COUNT], const char *workspace,
-                                     const char *output, const MMNickImportServices *, MMNickImportError *);
+                                     const char *output, MMNickImportError *);
 
 #ifdef __cplusplus
 }

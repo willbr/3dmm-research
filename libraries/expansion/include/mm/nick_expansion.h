@@ -21,7 +21,7 @@ struct NickConversionStats
 // on failure the caller owns cleanup. No reference pack/profile is read.
 // Produces an intermediate candidate using deterministic nearest-colour image
 // conversion. Historical pixel equivalence requires local image fixups, applied
-// by the host through ReplaceNickImages and verified after saving.
+// through ReplaceNickImages and verified after saving.
 bool ConvertNickExpansion(const std::string &source, const std::string &baseResources, const std::string &output,
                           NickConversionStats &stats, std::string &error);
 struct NickComparison

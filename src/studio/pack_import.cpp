@@ -5,7 +5,6 @@
 #include "mm/nick_expansion.h"
 #include "mm/stock_iso.h"
 #include <cstdlib>
-#include <exception>
 #include <memory>
 #include <stdexcept>
 namespace StudioPacks
@@ -90,29 +89,6 @@ void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
     }
 }
 
-struct IsoImport
-{
-    std::exception_ptr failure;
-
-    static int ReplaceImages(void *context, const char *baseline, const char *corrections, const char *finalPack)
-    {
-        auto &host = *static_cast<IsoImport *>(context);
-        try
-        {
-            std::string error;
-            if (!MM::ReplaceNickImages(fs::u8path(baseline).string(), fs::u8path(corrections).string(),
-                                        fs::u8path(finalPack).string(), error))
-                throw std::runtime_error(error);
-            return 1;
-        }
-        catch (...)
-        {
-            host.failure = std::current_exception();
-            return -1;
-        }
-    }
-};
-
 void CheckFixup(MMNickFixupApplyResult result)
 {
     switch (result)
@@ -147,14 +123,12 @@ void CheckFixup(MMNickFixupApplyResult result)
     throw fs::filesystem_error(operation, fs::u8path(failedPath.get()), MM::NativeFileError(nativeError));
 }
 
-void CheckReconstruction(MMStockIsoImportError &error, const std::exception_ptr &failure)
+void CheckReconstruction(MMStockIsoImportError &error)
 {
     switch (error.reconstruction)
     {
     case MM_NICK_IMPORT_OK:
         return;
-    case MM_NICK_IMPORT_IO:
-        std::rethrow_exception(failure);
     case MM_NICK_IMPORT_BASELINE_STATE:
         throw std::runtime_error("Chunk conversion changed non-image data or metadata");
     case MM_NICK_IMPORT_BASELINE_IMAGES:
@@ -208,12 +182,10 @@ void CheckReconstruction(MMStockIsoImportError &error, const std::exception_ptr 
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
-    IsoImport files{};
-    const MMNickImportServices host{&files, IsoImport::ReplaceImages};
     const auto fixupPath = fixups.u8string();
     MMStockIsoImportError error{};
     switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), iso.u8string().c_str(), baseISO.u8string().c_str(),
-                                fixupPath.c_str(), output.u8string().c_str(), &host, &error))
+                                fixupPath.c_str(), output.u8string().c_str(), &error))
     {
     case MM_STOCK_ISO_OK:
         return;
@@ -234,7 +206,7 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
         CheckManifest(error.manifest, error.field);
         return;
     case MM_STOCK_ISO_RECONSTRUCTION_ERROR:
-        CheckReconstruction(error, files.failure);
+        CheckReconstruction(error);
         return;
     case MM_STOCK_ISO_STAGE_OCCUPIED:
         throw std::runtime_error("ISO output must be empty staging");

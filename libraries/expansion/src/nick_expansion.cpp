@@ -6,9 +6,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <memory>
-#include <set>
 #include <stdexcept>
 
 namespace MM
@@ -25,7 +23,6 @@ struct ArchivePaths
     const std::string sourceName, secondaryName, outputName;
     MMNickNativeError nativeIssue{};
     MMNickNativePaths native;
-    std::exception_ptr failure;
 
     ArchivePaths(const fs::path &source, const fs::path &secondary, const fs::path &destination)
         : sourceName(source.u8string()), secondaryName(secondary.u8string()),
@@ -42,8 +39,6 @@ struct ArchivePaths
 
     void Check(bool ok, const MMNickReconstructionError &issue)
     {
-        if (failure)
-            std::rethrow_exception(failure);
         if (!ok)
         {
             mm_nick_native_capture_error(&native, &issue);
@@ -52,57 +47,6 @@ struct ArchivePaths
     }
 };
 
-struct FixupFiles
-{
-    ArchivePaths &paths;
-    fs::path directory;
-    std::set<std::string> pending;
-
-    static int Size(void *context, const char *name, MMU32 *length) noexcept
-    {
-        auto &files = *static_cast<FixupFiles *>(context);
-        try
-        {
-            if (!files.pending.erase(name))
-                return 0;
-            const auto bytes = fs::file_size(files.directory / name);
-            const auto limit = (std::numeric_limits<MMU32>::max)();
-            *length = bytes > limit ? limit : static_cast<MMU32>(bytes);
-            return 1;
-        }
-        catch (...)
-        {
-            files.paths.failure = std::current_exception();
-            return -1;
-        }
-    }
-
-    static int Read(void *context, const char *name, void *bytes, MMU32 length) noexcept
-    {
-        auto &files = *static_cast<FixupFiles *>(context);
-        try
-        {
-            std::ifstream stream(files.directory / name, std::ios::binary);
-            return bool(stream.read(static_cast<char *>(bytes), length));
-        }
-        catch (...)
-        {
-            files.paths.failure = std::current_exception();
-            return 0;
-        }
-    }
-
-    static int HasPending(void *context) noexcept
-    {
-        return !static_cast<FixupFiles *>(context)->pending.empty();
-    }
-};
-
-void EmptyDirectory(const fs::path &path)
-{
-    if (!fs::is_directory(path) || !fs::is_empty(path))
-        Fail("Output must be an existing empty directory");
-}
 } // namespace
 
 [[noreturn]] void ThrowNickNativeError(MMNickNativeError &error)
@@ -162,6 +106,18 @@ void EmptyDirectory(const fs::path &path)
                                    native);
 #else
         throw fs::filesystem_error("directory_iterator::operator++", native);
+#endif
+    case MM_NICK_NATIVE_FIXUP_STATUS:
+#ifdef _WIN32
+        throw fs::filesystem_error("directory_entry::status", fs::u8path(path.get()), native);
+#else
+        throw FileStatusError(fs::u8path(path.get()), error.native_error);
+#endif
+    case MM_NICK_NATIVE_FIXUP_SIZE:
+#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error("in file_size", fs::u8path(path.get()), native);
+#else
+        throw FileMetadataError(fs::u8path(path.get()), true, error.native_error);
 #endif
     case MM_NICK_NATIVE_OK:
         break;
@@ -244,20 +200,11 @@ bool ReplaceNickImages(const std::string &source, const std::string &images, con
     error.clear();
     try
     {
-        EmptyDirectory(output);
-        ArchivePaths paths{source, {}, output};
-        FixupFiles files{paths, images, {}};
-        for (const auto &entry : fs::directory_iterator(files.directory))
-        {
-            if (!entry.is_regular_file() || entry.is_symlink())
-                Fail("Unexpected image fixup input");
-            files.pending.insert(entry.path().filename().string());
-        }
-        const auto host = paths.Host();
-        const auto profile = mm_nick_native_profile();
-        const MMNickFixupHost fixups{&files, FixupFiles::Size, FixupFiles::Read, FixupFiles::HasPending};
-        MMNickReconstructionError issue;
-        paths.Check(mm_nick_replace_images(&host, &profile, &fixups, &issue), issue);
+        MMNickNativeError issue;
+        if (!mm_nick_native_replace_images_utf8(fs::path(source).u8string().c_str(),
+                                               fs::path(images).u8string().c_str(),
+                                               fs::path(output).u8string().c_str(), &issue))
+            ThrowNickNativeError(issue);
         return true;
     }
     catch (const std::exception &failure)

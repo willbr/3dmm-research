@@ -45,7 +45,7 @@ typedef struct MMStockIsoImportError
  * paths are required for Nickelodeon. The caller owns stage cleanup on
  * failure. Read error details only for their corresponding result category. */
 MMStockIsoResult mm_stock_import_iso(MMStockExpansion, const char *image, const char *base_image,
-    const char *fixups_path, const char *output, const MMNickImportServices *, MMStockIsoImportError *);
+    const char *fixups_path, const char *output, MMStockIsoImportError *);
 
 #ifdef __cplusplus
 }
