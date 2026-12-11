@@ -1,7 +1,50 @@
 /* Licensed under the MIT License. */
 #include "mm/native_content.h"
+#include <string.h>
 #define NOMINMAX
 #include <windows.h>
+
+MMStockStatus mm_native_configured_content_root(void *path, size_t capacity, unsigned unit, size_t *length,
+                                                int *native_error)
+{
+    enum { RootCapacity = MM_STOCK_CONTENT_ROOT_LIMIT + 1 };
+    union
+    {
+        char ansi[RootCapacity];
+        WCHAR wide[RootCapacity];
+    } root;
+    const void *value;
+    DWORD count, error;
+    if (native_error)
+        *native_error = 0;
+    if (!path || !length || (unit != 1 && unit != sizeof(WCHAR)))
+        return MM_STOCK_INVALID;
+    SetLastError(ERROR_SUCCESS);
+    if (unit == 1)
+    {
+        count = GetEnvironmentVariableA("THREEDMM_CONTENT_ROOT", root.ansi, RootCapacity);
+        value = root.ansi;
+    }
+    else
+    {
+        count = GetEnvironmentVariableW(L"THREEDMM_CONTENT_ROOT", root.wide, RootCapacity);
+        value = root.wide;
+    }
+    if (!count)
+    {
+        error = GetLastError();
+        if (error == ERROR_ENVVAR_NOT_FOUND || error == ERROR_SUCCESS)
+            return MM_STOCK_MISSING;
+        if (native_error)
+            *native_error = (int)error;
+        return MM_STOCK_ERROR;
+    }
+    if (count >= RootCapacity || count >= capacity || !mm_stock_content_root_valid(value, count, unit, 1))
+        return MM_STOCK_INVALID;
+    memcpy(path, value, (count + 1) * unit);
+    *length = count;
+    return MM_STOCK_READY;
+}
 
 typedef struct ProductRegistry
 {

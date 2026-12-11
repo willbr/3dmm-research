@@ -4455,9 +4455,9 @@ handles the base and portable fallback products. Validation precedes
 publication, with distinct results for duplicate source IDs and misuse
 of reserved source 6. The registry and TSV readers store counted, terminated
 fields in a native snapshot and discard partial input on failure.
-`native_products_posix.c` checks the content root and the open manifest
+`native_content_posix.c` checks the content root and the open manifest
 handle, then reads and parses the optional file within its byte limit.
-`native_products_win.c` opens the retail key in the 32-bit registry view
+`native_content_win.c` opens the retail key in the 32-bit registry view
 and supplies ANSI or UTF-16 rows to the same snapshot owner. Pack
 inspection reads that snapshot before the pack runtime publishes the final
 catalogue after stock mounting. Startup reads the final snapshot in
@@ -4473,6 +4473,8 @@ the filesystem probes.
 with the shared filename path and case services. It retains the first
 existing directory, checks either the fixed startup marker or the long
 and short chunk names, and supplies the attempted path for error reporting.
+The native content adapters read `THREEDMM_CONTENT_ROOT` in the platform's
+native character units and validate its syntax before discovery probes it.
 `source_discovery.c` also orders Studio's content-root candidates. Its
 media callbacks supply explicit ISO, configured or automatically detected
 paths. C89 searches loose trees and installed parents with the shared

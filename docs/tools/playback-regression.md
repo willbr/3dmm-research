@@ -51273,3 +51273,23 @@ checks. All seven Studio Options workflows passed. Retail comparison
 matched eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and
 Marcus matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-windows-product-registry`.
+
+### Native content-root environment lookup
+
+The Studio content test exercised unset and empty overrides, absolute and
+relative paths, the 255-unit boundary, and native non-ASCII characters. It
+checked that invalid input and a short destination preserve the previous
+buffer. A Windows fixture forced an environment read error and verified
+that the native diagnostic was preserved.
+
+Headless Studio opened a movie from the extracted root named by
+`THREEDMM_CONTENT_ROOT`, rejected malformed and incomplete roots with
+distinct diagnostics, and used the explicit ISO when one was supplied.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. The Unicode
+Studio content test and the Linux content fixture passed. Strict C89 checks
+passed for Windows x86, Linux x64, and macOS arm64. The seven Studio Options
+workflows, managed stock admission, and the embedded VMM round trip passed.
+Retail comparison matched eight Doraemon archives and 11,082 Nickelodeon
+chunks. Studio and Marcus matched three seeks and 240 playback positions
+on Text Acid. Evidence is in `tmp/c89-native-content-root`.

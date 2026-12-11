@@ -37,6 +37,14 @@ int mm_vfs_mount_retail_utf8(MMVfs *, const char *root, MMStockRetailLayout, MMN
 int mm_stock_inspect_external_utf8(const char *root, const MMStockExpansionDefinition *, MMStockStatus *, char **path,
                                    MMNativeContentError, void *diagnostics);
 
+/* Read THREEDMM_CONTENT_ROOT without touching the filesystem. unit is 1 on
+ * POSIX and 1 for ANSI or 2 for UTF-16 on Windows. Capacity and length are
+ * in native units. READY copies a terminated root and publishes its length.
+ * MISSING means unset or empty. Other results leave path and length intact.
+ * native_error receives the host diagnostic on error and zero otherwise. */
+MMStockStatus mm_native_configured_content_root(void *path, size_t capacity, unsigned unit, size_t *length,
+                                                 int *native_error);
+
 #ifdef _WIN32
 /* Read the 32-bit registry view of a product key. unit is the width of the
  * native key and result fields (1 for ANSI, 2 for UTF-16). machine selects

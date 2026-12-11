@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_content.h"
 #include "studio_missing_content.h"
+#include "mm/native_content.h"
 #ifdef _WINDOWS_
 #error Studio content API must not include the Windows SDK
 #endif
@@ -9,7 +10,6 @@
 #include <cstring>
 #include <string>
 #ifdef _WIN32
-#include "mm/native_content.h"
 #define NOMINMAX
 #include <windows.h>
 #else
@@ -194,27 +194,46 @@ static bool Platform()
 }
 static bool Environment()
 {
-    const auto name = TEXT("THREEDMM_CONTENT_ROOT");
-    const DWORD length = GetEnvironmentVariable(name, nullptr, 0);
-    std::basic_string<NativeChar> saved(length, NativeChar(0));
-    if (length)
-        GetEnvironmentVariable(name, &saved[0], length);
+    const auto name = L"THREEDMM_CONTENT_ROOT";
+    SetLastError(ERROR_SUCCESS);
+    const DWORD savedLength = GetEnvironmentVariableW(name, nullptr, 0);
+    const bool present = savedLength || GetLastError() != ERROR_ENVVAR_NOT_FOUND;
+    std::wstring saved(savedLength, L'\0');
+    if (savedLength)
+        GetEnvironmentVariableW(name, &saved[0], savedLength);
     struct Restore
     {
-        const NativeChar *name, *value;
+        const wchar_t *name, *value;
         ~Restore()
         {
-            SetEnvironmentVariable(name, value);
+            SetEnvironmentVariableW(name, value);
         }
-    } restore{name, length ? saved.c_str() : nullptr};
-    Check(SetEnvironmentVariable(name, nullptr));
+    } restore{name, present ? saved.c_str() : nullptr};
+    Check(SetEnvironmentVariableW(name, nullptr));
     Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
-    Check(SetEnvironmentVariable(name, TEXT("C:\\Content with spaces")));
+    Check(SetEnvironmentVariableW(name, L""));
+    Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
+    Check(SetEnvironmentVariableW(name, L"C:\\Content with spaces"));
     Check(ConfiguredRoot().path == T("C:\\Content with spaces"));
-    Check(SetEnvironmentVariable(name, TEXT("relative")));
+    const auto bounded = std::wstring(L"C:\\") + std::wstring(MM_STOCK_CONTENT_ROOT_LIMIT - 3, L'a');
+    Check(SetEnvironmentVariableW(name, bounded.c_str()));
+    Check(ConfiguredRoot().path.length() == MM_STOCK_CONTENT_ROOT_LIMIT);
+    Check(SetEnvironmentVariableW(name, (bounded + L'a').c_str()));
     Check(ConfiguredRoot().status == Status::Invalid);
-    Check(SetEnvironmentVariable(name, N(Text(256, Char('a')))));
+
+    const wchar_t wideRoot[] = L"C:\\\u6f22";
+    wchar_t path[MM_STOCK_CONTENT_ROOT_LIMIT + 1]{};
+    std::size_t length = 0;
+    int error = -1;
+    Check(SetEnvironmentVariableW(name, wideRoot));
+    Check(mm_native_configured_content_root(path, sizeof(path) / sizeof(*path), sizeof(wchar_t), &length, &error) ==
+          MM_STOCK_READY && !error && length == 4 && !std::memcmp(path, wideRoot, sizeof(wideRoot)));
+    Check(mm_native_configured_content_root(path, length, sizeof(wchar_t), &length, &error) == MM_STOCK_INVALID &&
+          !error && length == 4 && !std::memcmp(path, wideRoot, sizeof(wideRoot)));
+    Check(SetEnvironmentVariableW(name, L"relative"));
     Check(ConfiguredRoot().status == Status::Invalid);
+    Check(mm_native_configured_content_root(path, sizeof(path) / sizeof(*path), sizeof(wchar_t), &length, &error) ==
+          MM_STOCK_INVALID && !error && length == 4 && !std::memcmp(path, wideRoot, sizeof(wideRoot)));
     return true;
 }
 #else
@@ -299,12 +318,27 @@ static bool Environment()
     } restore{previous != nullptr, saved};
     Check(unsetenv("THREEDMM_CONTENT_ROOT") == 0);
     Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
+    Check(setenv("THREEDMM_CONTENT_ROOT", "", 1) == 0);
+    Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
     Check(setenv("THREEDMM_CONTENT_ROOT", "/content with spaces", 1) == 0);
     Check(ConfiguredRoot().path == "/content with spaces");
     Check(setenv("THREEDMM_CONTENT_ROOT", "relative", 1) == 0);
     Check(ConfiguredRoot().status == Status::Invalid);
-    Check(setenv("THREEDMM_CONTENT_ROOT", std::string(256, '/').c_str(), 1) == 0);
+    const std::string bounded = "/" + std::string(MM_STOCK_CONTENT_ROOT_LIMIT - 1, 'a');
+    Check(setenv("THREEDMM_CONTENT_ROOT", bounded.c_str(), 1) == 0);
+    Check(ConfiguredRoot().path == bounded);
+    Check(setenv("THREEDMM_CONTENT_ROOT", (bounded + 'a').c_str(), 1) == 0);
     Check(ConfiguredRoot().status == Status::Invalid);
+
+    const char nativeRoot[] = "/content-\xe9";
+    char path[MM_STOCK_CONTENT_ROOT_LIMIT + 1]{};
+    std::size_t length = 0;
+    int error = -1;
+    Check(setenv("THREEDMM_CONTENT_ROOT", nativeRoot, 1) == 0);
+    Check(mm_native_configured_content_root(path, sizeof(path), 1, &length, &error) == MM_STOCK_READY &&
+          !error && length == sizeof(nativeRoot) - 1 && !std::memcmp(path, nativeRoot, sizeof(nativeRoot)));
+    Check(mm_native_configured_content_root(path, length, 1, &length, &error) == MM_STOCK_INVALID &&
+          !error && length == sizeof(nativeRoot) - 1 && !std::memcmp(path, nativeRoot, sizeof(nativeRoot)));
     return true;
 }
 #endif

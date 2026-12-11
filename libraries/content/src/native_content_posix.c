@@ -13,6 +13,26 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+MMStockStatus mm_native_configured_content_root(void *path, size_t capacity, unsigned unit, size_t *length,
+                                                int *native_error)
+{
+    const char *value;
+    size_t count;
+    if (native_error)
+        *native_error = 0;
+    if (!path || !length || unit != 1)
+        return MM_STOCK_INVALID;
+    value = getenv("THREEDMM_CONTENT_ROOT");
+    if (!value || !*value)
+        return MM_STOCK_MISSING;
+    count = strlen(value);
+    if (count >= capacity || !mm_stock_content_root_valid(value, count, unit, 0))
+        return MM_STOCK_INVALID;
+    memcpy(path, value, count + 1);
+    *length = count;
+    return MM_STOCK_READY;
+}
+
 static MMStockStatus manifest_error(int *native_error, int error)
 {
     *native_error = error;

@@ -6707,8 +6707,13 @@ The C89 Windows adapter now opens and enumerates the retail product key in
 the 32-bit registry view. It uses the caller's ANSI or UTF-16 width, closes
 the key after enumeration and forwards native failures to Studio.
 
-Next, move content-root environment lookup into the native content services
-while preserving the empty, invalid and native error outcomes on both hosts.
+The Windows and POSIX native content services now read and validate
+`THREEDMM_CONTENT_ROOT`. They preserve the native character units, return
+no override for unset or empty values, and distinguish invalid paths from
+native read errors.
+
+Next, pass configured and ISO content roots to the source discovery service
+as native counted paths, removing the extra Studio string conversion.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

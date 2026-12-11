@@ -1,21 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_content.h"
 #include "mm/native_content.h"
-#include <cerrno>
-#include <cstdlib>
 static_assert(sizeof(StudioContent::Char) == 1, "POSIX content uses native byte paths");
-StudioContent::Root StudioContent::ConfiguredRoot()
-{
-    try
-    {
-        const char *path = std::getenv("THREEDMM_CONTENT_ROOT");
-        return ValidateRoot(path ? path : "", false);
-    }
-    catch (...)
-    {
-        return {Status::Error, {}, ENOMEM};
-    }
-}
 StudioContent::Products StudioContent::ReadProducts(const Char *root)
 {
     MMStockProductSnapshot *rows = nullptr;
