@@ -6672,8 +6672,14 @@ through the native filename adapter. A portable source binds directly from
 the active catalogue. Archive probes and failed bindings leave the caller's
 filename intact, and indices keep the existing VFS order.
 
-Next, share the mounted product enumeration for Studio's archive lookup and
-stock-library availability, and move the availability scan into C89.
+Studio now supplies the same published product reader to the C89 archive
+lookup and stock-library scan. Bundle admission and loose-movie defaults use
+the availability mask from that scan. A failed product read leaves the mask
+intact.
+
+Next, move the managed and portable tag source directory dispatch into C89,
+using the shared filename adapter for managed paths and preserving the legacy
+fallback.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

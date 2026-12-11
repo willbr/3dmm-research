@@ -1,7 +1,6 @@
 #include "mm/movie_content_resolver.h"
 #include "mm/collections.h"
 #include "mm/resource_lookup.h"
-#include "mm/vmm_dependencies.h"
 #include "movie_session_internal.h"
 #include <stdlib.h>
 #include <string.h>
@@ -54,6 +53,21 @@ void mm_movie_content_close(MMMovieContent *content)
         free(archive);
     }
     free(content);
+}
+
+int mm_movie_content_stock_libraries(const MMI32 *sources, MMMovieContentProductAt *product_at, void *context,
+                                     MMVmmStockLibraries *available)
+{
+    MMMovieContentProduct product;
+    MMVmmStockLibraries stock = 0;
+    size_t row = 0;
+    int status;
+    while ((status = product_at(context, row++, &product)) > 0)
+        stock |= mm_vmm_stock_product_libraries(sources, product.id, product.id_length);
+    if (status < 0)
+        return status;
+    *available = stock;
+    return 1;
 }
 
 int mm_movie_content_find_archive(const MMVfs *vfs, MMI32 source, const char *extension, MMI32 index,

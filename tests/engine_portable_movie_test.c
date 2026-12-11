@@ -1019,17 +1019,17 @@ static void package_defaults(void)
 typedef struct MountedProducts
 {
     MMMovieContentProduct rows[3];
-    size_t reads;
-    int failed;
+    size_t count, reads, fail_index;
+    int error;
 } MountedProducts;
 
 static int mounted_product_at(void *context, size_t index, MMMovieContentProduct *output)
 {
     MountedProducts *products = context;
     ++products->reads;
-    if (products->failed)
-        return -1;
-    if (index >= sizeof(products->rows) / sizeof(products->rows[0]))
+    if (products->error && index == products->fail_index)
+        return products->error;
+    if (index >= products->count)
         return 0;
     *output = products->rows[index];
     return 1;
@@ -1042,7 +1042,7 @@ static void mounted_archive_lookup(void)
     static const MMVfsMount older = {"Older.3cn", "older"};
     static const MMVfsMount portable = {"Portable.3cn", "portable"};
     MountedProducts products = {{{"023", "Older", 3}, {"23", "Localized title/DORAEMON", 2},
-        {"23", "Older", 2}}, 0, 0};
+        {"23", "Older", 2}}, 3, 0, 0, 0};
     MMVfs *vfs = mm_vfs_create(NULL);
     const char *location = NULL, *before;
     assert(vfs && mm_vfs_mount(vfs, "Doraemon Character Kit", stock, 3, 0) == MM_VFS_OK);
@@ -1064,10 +1064,33 @@ static void mounted_archive_lookup(void)
     products.rows[1].title = "Unavailable";
     assert(!mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) &&
         location == before);
-    products.failed = 1;
+    products.error = -1;
     assert(mm_movie_content_find_archive(vfs, 23, ".3cn", 0, mounted_product_at, &products, &location) == -1 &&
         location == before);
     mm_vfs_destroy(vfs);
+}
+
+static void mounted_stock_libraries(void)
+{
+    static const MMI32 sources[] = {23, 23, 17};
+    MountedProducts products = {{{"017", "Expansion Pack", 3}, {"23", "Unavailable", 2}, {"23", "", 2}},
+        3, 0, 0, 0};
+    MMVmmStockLibraries stock = 0, before;
+    assert(mm_movie_content_stock_libraries(sources, mounted_product_at, &products, &stock) == 1 && products.reads == 4);
+    assert(mm_vmm_stock_library_available(stock, MM_VMM_NICKELODEON));
+    assert(mm_vmm_stock_library_available(stock, MM_VMM_DORAEMON));
+    assert(!mm_vmm_stock_library_available(stock, MM_VMM_EXPANSION_PACK));
+    before = stock;
+    products.rows[0].id = "17";
+    products.rows[0].id_length = 2;
+    products.fail_index = 2;
+    products.error = -7;
+    assert(mm_movie_content_stock_libraries(sources, mounted_product_at, &products, &stock) == -7 && stock == before);
+    products.error = 0;
+    assert(mm_movie_content_stock_libraries(sources, mounted_product_at, &products, &stock) == 1 &&
+        (stock & before) == before && mm_vmm_stock_library_available(stock, MM_VMM_EXPANSION_PACK));
+    products.count = 0;
+    assert(mm_movie_content_stock_libraries(sources, mounted_product_at, &products, &stock) == 1 && !stock);
 }
 
 int main(void)
@@ -1085,6 +1108,7 @@ int main(void)
     package_publication();
     package_defaults();
     mounted_archive_lookup();
+    mounted_stock_libraries();
     puts("Portable movie source and background wire edits and link replacement passed.");
     return 0;
 }

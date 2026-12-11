@@ -39,6 +39,44 @@ void Report(const std::exception &error)
     }
     PushErc(ercSocBadFile);
 }
+struct ProductRows
+{
+    std::optional<StudioContent::Products> products;
+    std::string id, title;
+    std::exception_ptr error;
+
+    static int Read(void *context, std::size_t reverseIndex, MMMovieContentProduct *output) noexcept
+    {
+        auto &rows = *static_cast<ProductRows *>(context);
+        try
+        {
+            if (!rows.products)
+                rows.products.emplace(StudioPacks::Products());
+            const auto &entries = rows.products->entries;
+            if (reverseIndex >= entries.size())
+                return 0;
+            const auto &product = entries[entries.size() - 1 - reverseIndex];
+            rows.id.assign(product.sourceId.begin(), product.sourceId.end());
+            rows.title.assign(product.title.begin(), product.title.end());
+            *output = {rows.id.data(), rows.title.c_str(), rows.id.size()};
+            return 1;
+        }
+        catch (...)
+        {
+            rows.error = std::current_exception();
+            return -1;
+        }
+    }
+
+    void CheckResult(int status) const
+    {
+        if (error)
+            std::rethrow_exception(error);
+        if (status < 0)
+            throw std::bad_alloc();
+    }
+};
+
 MMVmmStockLibraries AvailableStock()
 {
     const auto &preferences = StudioPacks::ActivePreferences();
@@ -46,12 +84,9 @@ MMVmmStockLibraries AvailableStock()
     static_assert(std::tuple_size<decltype(sources)>::value == std::tuple_size<StudioPacks::Preferences>::value);
     for (std::size_t i = 0; i < sources.size(); ++i)
         sources[i] = preferences[i].sourceId;
+    ProductRows rows;
     MMVmmStockLibraries stock = 0;
-    for (const auto &product : StudioPacks::Products().entries)
-    {
-        const std::string id(product.sourceId.begin(), product.sourceId.end());
-        stock |= mm_vmm_stock_product_libraries(sources.data(), id.data(), id.size());
-    }
+    rows.CheckResult(mm_movie_content_stock_libraries(sources.data(), ProductRows::Read, &rows, &stock));
     return stock;
 }
 
@@ -158,35 +193,10 @@ bool SourceRoot(const MMFilenameValue *path)
 }
 bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path)
 {
-    struct ProductRows
-    {
-        std::optional<StudioContent::Products> products;
-        std::string id, title;
-        std::exception_ptr error;
-    } rows;
-    const auto productAt = [](void *context, std::size_t reverseIndex, MMMovieContentProduct *output) noexcept -> int {
-        auto &rows = *static_cast<ProductRows *>(context);
-        try
-        {
-            if (!rows.products)
-                rows.products.emplace(StudioPacks::Products());
-            const auto &entries = rows.products->entries;
-            if (reverseIndex >= entries.size())
-                return 0;
-            const auto &product = entries[entries.size() - 1 - reverseIndex];
-            rows.id.assign(product.sourceId.begin(), product.sourceId.end());
-            rows.title.assign(product.title.begin(), product.title.end());
-            *output = {rows.id.data(), rows.title.c_str(), rows.id.size()};
-            return 1;
-        }
-        catch (...) { rows.error = std::current_exception(); return -1; }
-    };
+    ProductRows rows;
     const int found = mm_vxp_movie_archive_filename(StudioPacks::Filesystem().Handle(), sid,
-        type == kftgContent ? ".3cn" : ".3th", index, productAt, &rows, path);
-    if (rows.error)
-        std::rethrow_exception(rows.error);
-    if (found < 0)
-        throw std::bad_alloc();
+        type == kftgContent ? ".3cn" : ".3th", index, ProductRows::Read, &rows, path);
+    rows.CheckResult(found);
     return found != 0;
 }
 } // namespace StudioV3dmm

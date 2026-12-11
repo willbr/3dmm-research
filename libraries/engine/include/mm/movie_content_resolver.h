@@ -3,6 +3,7 @@
 
 #include "movie_session.h"
 #include "movie_source_ids.h"
+#include "vmm_dependencies.h"
 #include "mm/content_vfs.h"
 
 #ifdef __cplusplus
@@ -37,6 +38,11 @@ typedef struct MMMovieContentProduct
 /* Read from last to first in published order. Borrow the row until the
  * next read. Return one for a row, zero at the end or a negative error. */
 typedef int MMMovieContentProductAt(void *, size_t reverse_index, MMMovieContentProduct *);
+
+/* Match the configured expansion source IDs in library order, starting with
+ * Nickelodeon, against the published product IDs. Return one and publish the
+ * availability mask when the scan finishes. A read error leaves it untouched. */
+int mm_movie_content_stock_libraries(const MMI32 *sources, MMMovieContentProductAt *, void *, MMVmmStockLibraries *);
 
 /* Source 6 uses the portable VFS mount directly. Other IDs use the last
  * matching published product, even if its archive is missing. An index
@@ -90,17 +96,16 @@ typedef struct MMMovieGeneratedMount
 MMMovieMountResult mm_movie_content_mount_generated(MMMovieSourceIds *, MMI32 source, void *file,
                                                      const MMMovieGeneratedSources *, const MMMovieGeneratedMount *);
 
-struct MMVmmDependencyList;
 /* Append default dependencies and publish their mounts on success. The
  * caller rolls back appended dependencies on failure. */
-typedef int MMMovieLoadDefaults(void *, struct MMVmmDependencyList *);
+typedef int MMMovieLoadDefaults(void *, MMVmmDependencyList *);
 
 /* A bundled movie keeps its own declarations and package selection.
  * For a plain movie, record canonical stock names once in encounter order
  * and load the catalogue's defaults on the first portable source. Commit
  * defaults_loaded only after the host publishes the mounts and declarations. */
 int mm_movie_content_prepare_source(const char *name, size_t bytes, int bundled, int *defaults_loaded,
-                                    struct MMVmmDependencyList *, MMMovieLoadDefaults *, void *context);
+                                    MMVmmDependencyList *, MMMovieLoadDefaults *, void *context);
 
 #ifdef __cplusplus
 }
