@@ -255,25 +255,14 @@ template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack,
     }
 }
 
-void CopyPath(char *output, std::size_t capacity, const std::string &value)
-{
-    Require(value.size() < capacity, "A Marcus media path is too long");
-    SDL_strlcpy(output, value.c_str(), capacity);
-}
-
-struct MediaOutput
-{
-    char *resources, *content, *description;
-    std::size_t resourcesSize, contentSize, descriptionSize;
-};
-
 struct MediaHost
 {
     fs::path beside, workspace;
-    MediaOutput output;
     std::array<fs::path, MARCUS_MEDIA_SOURCE_COUNT> paths{};
-    fs::path root{};
-    std::string identityPath{}, identitySize{}, identityModified{};
+    std::array<std::string, MARCUS_MEDIA_SOURCE_COUNT> encodedPaths{};
+    fs::path root{}, product{};
+    std::ofstream marker{};
+    std::string identitySize{}, identityModified{}, productPath{};
     std::exception_ptr failure{};
 
     const fs::path &Path(MarcusMediaSource source) const
@@ -303,10 +292,11 @@ struct MediaHost
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &path = host.Path(source);
-            host.identityPath = path.u8string();
+            auto &encoded = host.encodedPaths[source];
+            encoded = path.u8string();
             host.identitySize = std::to_string(fs::file_size(path));
             host.identityModified = std::to_string(fs::last_write_time(path).time_since_epoch().count());
-            *identity = {host.identityPath.c_str(), host.identitySize.c_str(), host.identityModified.c_str()};
+            *identity = {encoded.c_str(), host.identitySize.c_str(), host.identityModified.c_str()};
             return 1;
         });
     }
@@ -346,21 +336,31 @@ struct MediaHost
         });
     }
 
-    static int Finish(void *context)
+    static int MarkMedia(void *context, const char *product, const char *marker)
     {
-        return Attempt<MediaHost>(context, 0, [](MediaHost &host) {
-            const auto product = host.root / "3D Movie Maker";
-            std::ofstream marker(product / ".marcus-media", std::ios::app);
-            Require(bool(marker), "Cannot mark the VFS media root");
-            const auto &output = host.output;
-            if (output.resources)
-                CopyPath(output.resources, output.resourcesSize, (product / "3dmovie.chk").u8string());
-            CopyPath(output.content, output.contentSize, product.u8string());
-            auto summary = host.Path(MARCUS_MEDIA_BASE).u8string();
-            for (std::size_t i = MARCUS_MEDIA_DORAEMON; i < host.paths.size(); ++i)
-                if (!host.paths[i].empty())
-                    summary += "\n" + host.paths[i].u8string();
-            CopyPath(output.description, output.descriptionSize, summary);
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
+            host.product = host.root / product;
+            host.marker.open(host.product / marker, std::ios::app);
+            Require(bool(host.marker), "Cannot mark the VFS media root");
+            return 1;
+        });
+    }
+
+    static int ProductPath(void *context, const char *leaf, const char **path)
+    {
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
+            host.productPath = leaf ? (host.product / leaf).u8string() : host.product.u8string();
+            *path = host.productPath.c_str();
+            return 1;
+        });
+    }
+
+    static int SourcePath(void *context, MarcusMediaSource source, const char **path)
+    {
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
+            auto &encoded = host.encodedPaths[source];
+            encoded = host.Path(source).u8string();
+            *path = encoded.c_str();
             return 1;
         });
     }
@@ -373,11 +373,12 @@ extern "C" int marcus_prepare_media(const MarcusMediaOptions *options, const cha
 try
 {
     const auto executable = SDL_GetBasePath();
-    MediaHost host{fs::u8path(executable ? executable : ""), fs::u8path(workspace),
-                   {resources, content, description, resourcesSize, contentSize, descriptionSize}};
+    MediaHost host{fs::u8path(executable ? executable : ""), fs::u8path(workspace)};
+    const MarcusMediaOutput output{resources, content, description, resourcesSize, contentSize, descriptionSize};
     const MarcusMediaServices services{&host, MediaHost::Resolve, MediaHost::Identity, MediaHost::PrepareBase,
-                                        MediaHost::PrepareIsoPack, MediaHost::PrepareCommunityPack, MediaHost::Finish};
-    switch (marcus_prepare_media_inputs(options, &services))
+                                        MediaHost::PrepareIsoPack, MediaHost::PrepareCommunityPack, MediaHost::MarkMedia,
+                                        MediaHost::ProductPath, MediaHost::SourcePath};
+    switch (marcus_prepare_media_inputs(options, &output, &services))
     {
     case MARCUS_MEDIA_READY:
     case MARCUS_MEDIA_SKIPPED:
@@ -388,6 +389,8 @@ try
         throw std::runtime_error("Select a base game with --iso");
     case MARCUS_MEDIA_HOST_ERROR:
         std::rethrow_exception(host.failure);
+    case MARCUS_MEDIA_PATH_LIMIT:
+        throw std::runtime_error("A Marcus media path is too long");
     }
     return 0;
 }

@@ -25,6 +25,12 @@ typedef struct MarcusMediaIdentity
     const char *path, *size, *modified;
 } MarcusMediaIdentity;
 
+typedef struct MarcusMediaOutput
+{
+    char *resources, *content, *description;
+    size_t resources_size, content_size, description_size;
+} MarcusMediaOutput;
+
 typedef struct MarcusMediaServices
 {
     void *context;
@@ -38,16 +44,22 @@ typedef struct MarcusMediaServices
     int (*prepare_iso_pack)(void *, MMStockExpansion, MarcusMediaSource image, MarcusMediaSource base,
                             MarcusMediaSource fixups);
     int (*prepare_community_pack)(void *, MMStockExpansion, MarcusMediaSource, const char *installer);
-    int (*finish)(void *);
+    int (*mark_media)(void *, const char *product, const char *marker);
+    /* Resolve a child of the marked product, or the product itself for a NULL
+     * leaf. Lend the UTF-8 path through the next host call. */
+    int (*product_path)(void *, const char *leaf, const char **path);
+    /* Lend the canonical input path until preparation returns. */
+    int (*source_path)(void *, MarcusMediaSource, const char **path);
 } MarcusMediaServices;
 
 typedef enum MarcusMediaResult
 {
     MARCUS_MEDIA_READY, MARCUS_MEDIA_SKIPPED, MARCUS_MEDIA_OPTION_CONFLICT, MARCUS_MEDIA_NEEDS_BASE,
-    MARCUS_MEDIA_HOST_ERROR
+    MARCUS_MEDIA_HOST_ERROR, MARCUS_MEDIA_PATH_LIMIT
 } MarcusMediaResult;
 
-MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *, const MarcusMediaServices *);
+MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *, const MarcusMediaOutput *,
+                                               const MarcusMediaServices *);
 
 #ifdef __cplusplus
 }

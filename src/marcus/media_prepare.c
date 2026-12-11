@@ -75,7 +75,78 @@ static int prepare_packs(const MarcusMediaServices *host, const int selected[MAR
     return 1;
 }
 
-MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options, const MarcusMediaServices *host)
+static int copy_path(char *output, size_t capacity, const char *path)
+{
+    const size_t length = strlen(path);
+    if (!output || length >= capacity)
+        return 0;
+    memcpy(output, path, length + 1);
+    return 1;
+}
+
+static MarcusMediaResult describe_media(const MarcusMediaOutput *output, const MarcusMediaServices *host,
+                                        const int selected[MARCUS_MEDIA_SOURCE_COUNT])
+{
+    const char *paths[MARCUS_MEDIA_SOURCE_COUNT];
+    size_t lengths[MARCUS_MEDIA_SOURCE_COUNT], remaining = output->description_size;
+    char *description = output->description;
+    int fits = description && remaining;
+    int i;
+    if (fits)
+        --remaining;
+    for (i = MARCUS_MEDIA_BASE; i < MARCUS_MEDIA_SOURCE_COUNT; ++i)
+    {
+        size_t separator;
+        if (!selected[i])
+            continue;
+        if (!host->source_path(host->context, (MarcusMediaSource)i, &paths[i]))
+            return MARCUS_MEDIA_HOST_ERROR;
+        lengths[i] = strlen(paths[i]);
+        separator = i != MARCUS_MEDIA_BASE;
+        if (fits && lengths[i] <= remaining && separator <= remaining - lengths[i])
+            remaining -= lengths[i] + separator;
+        else
+            fits = 0;
+    }
+    if (!fits)
+        return MARCUS_MEDIA_PATH_LIMIT;
+
+    for (i = MARCUS_MEDIA_BASE; i < MARCUS_MEDIA_SOURCE_COUNT; ++i)
+    {
+        if (!selected[i])
+            continue;
+        if (i != MARCUS_MEDIA_BASE)
+            *description++ = '\n';
+        memcpy(description, paths[i], lengths[i]);
+        description += lengths[i];
+    }
+    *description = '\0';
+    return MARCUS_MEDIA_READY;
+}
+
+static MarcusMediaResult publish_media(const MarcusMediaOutput *output, const MarcusMediaServices *host,
+                                       const int selected[MARCUS_MEDIA_SOURCE_COUNT])
+{
+    void *context = host->context;
+    const char *path;
+    if (!host->mark_media(context, "3D Movie Maker", ".marcus-media"))
+        return MARCUS_MEDIA_HOST_ERROR;
+    if (output->resources)
+    {
+        if (!host->product_path(context, "3dmovie.chk", &path))
+            return MARCUS_MEDIA_HOST_ERROR;
+        if (!copy_path(output->resources, output->resources_size, path))
+            return MARCUS_MEDIA_PATH_LIMIT;
+    }
+    if (!host->product_path(context, NULL, &path))
+        return MARCUS_MEDIA_HOST_ERROR;
+    if (!copy_path(output->content, output->content_size, path))
+        return MARCUS_MEDIA_PATH_LIMIT;
+    return describe_media(output, host, selected);
+}
+
+MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options, const MarcusMediaOutput *output,
+                                               const MarcusMediaServices *host)
 {
     const int use_fixups = options->nick_iso || options->nick_fixups;
     int selected[MARCUS_MEDIA_SOURCE_COUNT] = {0};
@@ -107,8 +178,7 @@ MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options,
             return MARCUS_MEDIA_HOST_ERROR;
     }
     selected[MARCUS_MEDIA_FRANKIE] = resolve_media(host, MARCUS_MEDIA_FRANKIE, options->frankie_zip);
-    if (selected[MARCUS_MEDIA_FRANKIE] < 0 || !prepare_base(host, selected) || !prepare_packs(host, selected) ||
-        !host->finish(host->context))
+    if (selected[MARCUS_MEDIA_FRANKIE] < 0 || !prepare_base(host, selected) || !prepare_packs(host, selected))
         return MARCUS_MEDIA_HOST_ERROR;
-    return MARCUS_MEDIA_READY;
+    return publish_media(output, host, selected);
 }

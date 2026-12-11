@@ -49806,3 +49806,25 @@ Both hosts matched the prior storyboard VMM seek pixels and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 Marcus was relaunched after an x64 relink without debug symbols. Evidence
 is in `tmp/c89-marcus-installer-command`.
+
+### Publish Marcus media outputs in C89 (11 December 2026)
+
+The headless media test checked exact byte capacity, omitted resources,
+write ordering, a marker failure and a later source conversion failure.
+It verified that a short output leaves that buffer untouched and preserves
+earlier writes. The tests passed on Windows x64 and x86 and on Linux x64
+under QEMU. The new C code compiled in strict C89 mode for arm64 macOS.
+
+Native probes from `a3abca4a` and the rebuilt importer matched outputs,
+diagnostics and marker behavior across ten cases. The fixture selected
+Doraemon and both Nickelodeon ISO inputs and used a UTF-8 base filename.
+The cases covered exact-fit, one-byte-short and zero capacities, omitted
+resources, no selected media and a failed marker creation.
+
+Sixteen selected x64 CTests and thirteen x86 CTests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports matched dependency names, order and archive hashes.
+Both hosts matched the prior storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+Marcus was relaunched after an x64 relink without debug symbols. Evidence
+is in `tmp/c89-marcus-media-output`.

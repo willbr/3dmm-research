@@ -6335,10 +6335,16 @@ only after a launch failure. Marcus supplies native path encoding and SDL
 process services. SDL background waits still report exit status zero, and
 the pack cache checks that the required archives were produced.
 
-Next, move Marcus's final media output formatting into C89. Preserve the
-bounded resource and content paths, the description order and the existing
-capacity diagnostics. Marcus supplies native path conversion and the media
-marker write.
+C89 now publishes Marcus's final media outputs after the marker is created.
+It writes the optional resource path, the content path and the description
+in order. Each output needs space for the complete UTF-8 string and its
+terminator. An undersized buffer remains untouched, and earlier writes stay
+in place. Marcus supplies native path conversion and the marker write.
+
+Next, move the community installer read and write bindings onto the shared
+C89 native file services. Preserve the ZIP snapshot, native filesystem
+diagnostics and the existing distinction between read, extract and close
+failures.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
