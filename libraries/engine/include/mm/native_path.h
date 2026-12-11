@@ -12,6 +12,10 @@ extern "C" {
 char *mm_native_absolute_path_utf8(const char *path);
 /* As above, with a native error code on failure and zero on success. */
 char *mm_native_absolute_path_utf8_result(const char *path, int *error);
+/* Convert a terminated native path to UTF-8. Windows accepts ANSI bytes
+ * or UTF-16 units. POSIX copies native path bytes. Free the returned path
+ * with free(). The optional error receives zero or a native error code. */
+char *mm_native_path_to_utf8(const void *path, unsigned unit, int *error);
 /* Convert a UTF-8 path to the legacy narrow path encoding without replacing
  * characters that cannot be represented. Free with free(). */
 char *mm_native_legacy_path_utf8(const char *path, int *error);

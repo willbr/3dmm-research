@@ -65,7 +65,7 @@ struct MediaHost
                           const MMNativeIsoCachePrepareFailure *failure)
     {
         Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
-            StudioISO::FailPrepare(result, *failure, fs::u8path(request->image), fs::u8path(request->parent));
+            StudioISO::FailPrepare(result, *failure, request->image, request->parent);
         });
     }
 

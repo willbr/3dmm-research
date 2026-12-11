@@ -72,11 +72,7 @@ namespace fs = std::filesystem;
     switch (failure.operation)
     {
     case MM_NATIVE_ISO_CACHE_EXISTS:
-#ifdef _WIN32
-        throw fs::filesystem_error("exists", fs::u8path(failure.path), error);
-#else
-        throw MM::FileStatusError(fs::u8path(failure.path), failure.native_error);
-#endif
+        FailPathStatus(failure.path, failure.native_error);
     case MM_NATIVE_ISO_CACHE_CREATE_PARENT:
 #if defined(__GLIBCXX__) && !defined(_WIN32)
         if (failure.occupied_leaf)
@@ -172,15 +168,14 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
     return result;
 }
 
-Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,
+Cache Prepare(const char *image, const char *cacheDirectory, const std::vector<Supplement> &supplements,
               ProductNames names)
 {
-    const auto sourcePath = image.u8string(), parent = cacheDirectory.u8string();
     std::vector<MMIsoCacheSupplement> inputs;
     inputs.reserve(supplements.size());
     for (const auto &supplement : supplements)
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
-    const MMNativeIsoCacheRequest request{sourcePath.c_str(), parent.c_str(), inputs.data(),
+    const MMNativeIsoCacheRequest request{image, cacheDirectory, inputs.data(),
                                           inputs.size(), MM::ISOFileClock, names == ProductNames::Lowercase,
                                           MM::ISOFileClock == MM_FILE_CLOCK_GNU_NANOSECONDS};
     MMNativeIsoCachePrepareFailure failure;
@@ -190,11 +185,11 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
         source(prepared.source, std::free), failedSource(failure.source, std::free), failedPath(failure.output.path, std::free);
     if (result != MM_NATIVE_ISO_CACHE_PREPARED)
         FailPrepare(result, failure, image, cacheDirectory);
-    return {fs::u8path(product.get()), source.get(), prepared.reused != 0};
+    return {product.get(), source.get(), prepared.reused != 0};
 }
 
 [[noreturn]] void FailPrepare(MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure &failure,
-                             const fs::path &image, const fs::path &parent)
+                             const char *image, const char *parent)
 {
     switch (result)
     {
@@ -203,10 +198,10 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
     case MM_NATIVE_ISO_CACHE_PREPARE_MEMORY:
         throw std::bad_alloc();
     case MM_NATIVE_ISO_CACHE_PREPARE_SOURCE:
-        throw MM::CanonicalFileError(image, failure.native_error);
+        throw MM::CanonicalFileError(fs::u8path(image), failure.native_error);
     case MM_NATIVE_ISO_CACHE_PREPARE_PARENT:
         if (failure.native_error)
-            throw fs::filesystem_error("absolute", parent, MM::NativeFileError(failure.native_error));
+            throw fs::filesystem_error("absolute", fs::u8path(parent), MM::NativeFileError(failure.native_error));
         break;
     case MM_NATIVE_ISO_CACHE_PREPARE_DECODE:
         MM::ThrowIsoDecodeError(failure.scan.directory);
@@ -222,5 +217,14 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
         FailPublication(failure.publication, failure.output);
     }
     Fail("Cannot prepare ISO cache");
+}
+
+[[noreturn]] void FailPathStatus(const char *path, int error)
+{
+#ifdef _WIN32
+    throw fs::filesystem_error("exists", fs::u8path(path), MM::NativeFileError(error));
+#else
+    throw MM::FileStatusError(fs::u8path(path), error);
+#endif
 }
 } // namespace StudioISO

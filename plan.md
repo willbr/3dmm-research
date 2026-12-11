@@ -6733,8 +6733,12 @@ preparation. C89 resolves bundled font and SoundFont paths from the cache
 generation and checks that their targets exist. The host binds them to the
 process and SDL environments.
 
-Next, carry the selected ISO and cache paths as UTF-8 through Studio startup
-and prepare the cache without converting through C++ filesystem paths.
+Studio carries the selected ISO, cache directory, and prepared product path
+as UTF-8. The native command-line conversion uses Windows ANSI or UTF-16
+units and preserves POSIX path bytes.
+
+Next, move selected-image and cache-directory ownership into the C89
+startup coordinator. SDL supplies the application and working directories.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

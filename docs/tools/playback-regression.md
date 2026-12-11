@@ -51388,3 +51388,27 @@ all seven Options workflows, managed stock admission, and the embedded
 VMM round trip. Retail comparison matched eight Doraemon archives and
 11,082 Nickelodeon chunks. Studio and Marcus matched three seeks and 240
 playback positions on Text Acid. Evidence is in `tmp/c89-native-iso-cache-status`.
+
+### UTF-8 ISO startup paths
+
+Studio opened a relative CP1252 command-line path with a conflicting
+environment override, then opened a relative UTF-8 environment path with
+a supplementary character on cold and warm caches. Automatic discovery
+found the same ISO in a working directory with a non-ASCII name. Studio
+reused caches created by the previous build and reported the same source
+paths. The first parallel smoke run opened the ISO and reported a
+file-enumerator error. The isolated comparison and cold-cache rerun passed
+without that error.
+
+The Windows ANSI and UTF-16 native path fixtures passed, including
+supplementary characters and rejection of an unpaired surrogate. The Linux
+runtime fixture preserved an opaque POSIX byte in a path. The Windows
+groups passed 54 tests on x64 and 27 on x86, and strict C89 compilation
+covered Windows x86, Linux x64, and macOS arm64.
+
+Studio passed bundled MIDI, scene authoring, and save and reopen from the
+isolated retail ISO. It passed all seven Options workflows and the managed
+stock and embedded VMM checks. Retail comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-native-iso-utf8`.

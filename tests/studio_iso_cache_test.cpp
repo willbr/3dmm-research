@@ -540,6 +540,13 @@ static void CheckBundledAssets(const fs::path &product)
     CHECK(path == previous && !error);
 }
 
+static StudioISO::Cache PrepareFixture(const fs::path &image, const fs::path &cache,
+                                       const std::vector<StudioISO::Supplement> &supplements = {},
+                                       StudioISO::ProductNames names = StudioISO::ProductNames::Disc)
+{
+    return StudioISO::Prepare(image.u8string().c_str(), cache.u8string().c_str(), supplements, names);
+}
+
 int main(int argc, char **argv)
 {
     try
@@ -553,7 +560,7 @@ int main(int argc, char **argv)
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
         CheckDiscovery(root / "discovery");
-        const auto image = root / "retail image.iso", cache = root / "cache";
+        const auto image = root / fs::u8path(u8"r\u00e9tail image.iso"), cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());
         const auto stageRoot = fs::canonical(root);
@@ -637,24 +644,26 @@ int main(int argc, char **argv)
         const unsigned char bank[] = {2, 4, 6, 8};
         const std::vector<StudioISO::Supplement> supplements = {{"assets/empty.chk", nullptr, 0},
                                                                  {"assets/bank.sf2", bank, sizeof(bank)}};
-        const auto first = StudioISO::Prepare(image, cache, supplements);
+        const auto first = PrepareFixture(image, cache, supplements);
         CHECK(!first.reused && first.source == fs::canonical(image).u8string());
-        CheckBundledAssets(first.root);
+        const auto firstRoot = fs::u8path(first.root);
+        CheckBundledAssets(firstRoot);
         const auto relativeRoot = root.lexically_relative(fs::current_path());
         const auto equivalent = (relativeRoot.empty() ? root : relativeRoot) / "absent" / ".." / "cache" / ".";
-        const auto warm = StudioISO::Prepare(image.parent_path() / "." / image.filename(), equivalent, supplements);
+        const auto warm = PrepareFixture(image.parent_path() / "." / image.filename(), equivalent, supplements);
         CHECK(warm.reused && warm.root == first.root && warm.source == first.source && !fs::exists(root / "absent"));
-        CHECK(Read(first.root / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
-        CHECK(Read(first.root / "Users/Melanie/BONGO.3MM") == "sample");
-        CHECK(Read(first.root.parent_path() / "fonts/COMIC.TTF") == "font");
-        CHECK(Read(first.root.parent_path() / "assets/bank.sf2") ==
+        CHECK(Read(firstRoot / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
+        CHECK(Read(firstRoot / "Users/Melanie/BONGO.3MM") == "sample");
+        CHECK(Read(firstRoot.parent_path() / "fonts/COMIC.TTF") == "font");
+        CHECK(Read(firstRoot.parent_path() / "assets/bank.sf2") ==
               std::string(reinterpret_cast<const char *>(bank), 4));
-        CHECK(Read(first.root.parent_path() / "assets/empty.chk").empty());
-        CHECK(Read(first.root / "3D Movie Maker/.EXE") == "hidden");
-        CHECK(Read(first.root / "3D Movie Maker/3Dmm.TXT") == "support");
-        CHECK(!fs::exists(first.root / "3D Movie Maker/OTHER.TXT"));
-        CHECK(!fs::exists(first.root / "3D Movie Maker/3DMOVIE.EXE"));
-        const auto lowercase = StudioISO::Prepare(image, cache, supplements, StudioISO::ProductNames::Lowercase);
+        CHECK(Read(firstRoot.parent_path() / "assets/empty.chk").empty());
+        CHECK(Read(firstRoot / "3D Movie Maker/.EXE") == "hidden");
+        CHECK(Read(firstRoot / "3D Movie Maker/3Dmm.TXT") == "support");
+        CHECK(!fs::exists(firstRoot / "3D Movie Maker/OTHER.TXT"));
+        CHECK(!fs::exists(firstRoot / "3D Movie Maker/3DMOVIE.EXE"));
+        const auto lowercase = PrepareFixture(image, cache, supplements, StudioISO::ProductNames::Lowercase);
+        const auto lowercaseRoot = fs::u8path(lowercase.root);
         CHECK(!lowercase.reused && lowercase.root != first.root);
         const auto canonical = fs::canonical(image);
         const auto path = canonical.u8string();
@@ -669,11 +678,11 @@ int main(int argc, char **argv)
             CHECK(legacy && mm_iso_cache_finish(legacy.get(), path.c_str(), size.c_str(), modified.c_str(),
                                                legacyInputs, 2) == MM_ISO_CACHE_OK);
             const auto expected = std::string("retail-v1-") + mm_iso_cache_key(legacy.get());
-            CHECK((lower ? lowercase : first).root.parent_path().filename() == expected);
+            CHECK((lower ? lowercaseRoot : firstRoot).parent_path().filename() == expected);
         }
-        CHECK(Read(lowercase.root / "3D Movie Maker/bldgdata.chk") == "ISO BLDGDATA.CHK");
-        const auto manifest = Read(lowercase.root.parent_path() / ".complete-v1");
-        const auto markerPath = (lowercase.root.parent_path() / ".complete-v1").u8string();
+        CHECK(Read(lowercaseRoot / "3D Movie Maker/bldgdata.chk") == "ISO BLDGDATA.CHK");
+        const auto manifest = Read(lowercaseRoot.parent_path() / ".complete-v1");
+        const auto markerPath = (lowercaseRoot.parent_path() / ".complete-v1").u8string();
         std::size_t markerSize = 0;
         int markerLink = -1;
         CHECK(mm_native_iso_cache_file_info(markerPath.c_str(), &markerSize, &markerLink));
@@ -686,43 +695,43 @@ int main(int argc, char **argv)
         CHECK(manifest.find("assets/bank.sf2\t4\nassets/empty.chk\t0\n") != std::string::npos);
         CHECK(manifest.find("Microsoft Kids/3D Movie Maker/3dmm.hlp\t4\nMicrosoft Kids/3D Movie Maker/3Dmm.TXT\t7\n") !=
               std::string::npos);
-        CHECK(StudioISO::Prepare(image, cache, supplements, StudioISO::ProductNames::Lowercase).reused);
-        const auto stamp = fs::last_write_time(first.root / "3D Movie Maker/BLDGDATA.CHK");
-        const auto second = StudioISO::Prepare(image, cache, supplements);
+        CHECK(PrepareFixture(image, cache, supplements, StudioISO::ProductNames::Lowercase).reused);
+        const auto stamp = fs::last_write_time(firstRoot / "3D Movie Maker/BLDGDATA.CHK");
+        const auto second = PrepareFixture(image, cache, supplements);
         CHECK(second.reused && second.root == first.root);
-        CHECK(fs::last_write_time(first.root / "3D Movie Maker/BLDGDATA.CHK") == stamp);
-        Write(first.root / "3D Movie Maker/BKGDS.3CN", "", 0);
-        const auto repaired = StudioISO::Prepare(image, cache, supplements);
+        CHECK(fs::last_write_time(firstRoot / "3D Movie Maker/BLDGDATA.CHK") == stamp);
+        Write(firstRoot / "3D Movie Maker/BKGDS.3CN", "", 0);
+        const auto repaired = PrepareFixture(image, cache, supplements);
         CHECK(!repaired.reused && repaired.root != first.root);
-        CHECK(Read(repaired.root / "3D Movie Maker/BKGDS.3CN") == "ISO BKGDS.3CN");
-        CHECK(fs::exists(first.root)); // Existing caches and user changes are preserved.
-        CHECK(StudioISO::Prepare(image, cache, supplements).root == repaired.root);
-        CHECK(StudioISO::Prepare(image, cache).root !=
+        CHECK(Read(fs::u8path(repaired.root) / "3D Movie Maker/BKGDS.3CN") == "ISO BKGDS.3CN");
+        CHECK(fs::exists(firstRoot)); // Existing caches and user changes are preserved.
+        CHECK(PrepareFixture(image, cache, supplements).root == repaired.root);
+        CHECK(PrepareFixture(image, cache).root !=
               repaired.root); // Changed supplemental resources invalidate cache.
-        Reject([&] { StudioISO::Prepare(image, cache, {{"../escape", bank, sizeof(bank)}}); });
-        Reject([&] { StudioISO::Prepare(image, cache, {{std::string("assets/a\0b", 10), bank, 4}}); },
+        Reject([&] { PrepareFixture(image, cache, {{"../escape", bank, sizeof(bank)}}); });
+        Reject([&] { PrepareFixture(image, cache, {{std::string("assets/a\0b", 10), bank, 4}}); },
                "Invalid supplemental cache file");
-        Reject([&] { StudioISO::Prepare(image, cache, {{"microsoft kids/3D movie maker/bldgdata.chk", bank, 4}}); },
+        Reject([&] { PrepareFixture(image, cache, {{"microsoft kids/3D movie maker/bldgdata.chk", bank, 4}}); },
                "Supplement would replace an ISO asset");
         const auto original = Read(image);
         for (const auto malformed : {Fixture(true), Fixture(false, true), std::vector<unsigned char>(512)})
         {
             const auto invalid = root / "invalid.iso";
             Write(invalid, malformed.data(), malformed.size());
-            Reject([&] { StudioISO::Prepare(invalid, cache); });
+            Reject([&] { PrepareFixture(invalid, cache); });
         }
         bytes[16 * 2048 + 1] = 'X';
         const auto invalid = root / "bad-signature.iso";
         Write(invalid, bytes.data(), bytes.size());
-        Reject([&] { StudioISO::Prepare(invalid, cache); });
+        Reject([&] { PrepareFixture(invalid, cache); });
         bytes = Fixture();
         bytes.resize(bytes.size() - 2048);
         Write(invalid, bytes.data(), bytes.size());
-        Reject([&] { StudioISO::Prepare(invalid, cache); }, "ISO image is truncated");
+        Reject([&] { PrepareFixture(invalid, cache); }, "ISO image is truncated");
         bytes = Fixture();
         std::memcpy(bytes.data() + 22 * MM_ISO_SECTOR_BYTES + 33, "3Dmm.HLP", 8);
         Write(invalid, bytes.data(), bytes.size());
-        Reject([&] { StudioISO::Prepare(invalid, cache); }, "Duplicate retail file in ISO");
+        Reject([&] { PrepareFixture(invalid, cache); }, "Duplicate retail file in ISO");
 
         bytes = Fixture();
         auto descriptor = bytes.data() + 16 * MM_ISO_SECTOR_BYTES;
@@ -737,11 +746,11 @@ int main(int argc, char **argv)
         std::copy_n(directory + 68, MM_ISO_SECTOR_BYTES - 68, padded + MM_ISO_SECTOR_BYTES);
         const auto split = root / "split-directory.iso";
         Write(split, bytes.data(), bytes.size());
-        const auto extracted = StudioISO::Prepare(split, cache);
-        CHECK(Read(extracted.root / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
+        const auto extracted = PrepareFixture(split, cache);
+        CHECK(Read(fs::u8path(extracted.root) / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
         const auto rejectImage = [&](const char *message) {
             Write(invalid, bytes.data(), bytes.size());
-            Reject([&] { StudioISO::Prepare(invalid, cache); }, message);
+            Reject([&] { PrepareFixture(invalid, cache); }, message);
         };
         descriptor[0] = 255;
         rejectImage("ISO primary volume descriptor is missing");
@@ -763,7 +772,7 @@ int main(int argc, char **argv)
         padded[2047] = 34;
         rejectImage("Unsupported or corrupt ISO directory record");
         const auto concurrent = root / "concurrent-cache";
-        auto task = [&] { return StudioISO::Prepare(image, concurrent); };
+        auto task = [&] { return PrepareFixture(image, concurrent); };
         auto left = std::async(std::launch::async, task), right = std::async(std::launch::async, task);
         const auto a = left.get(), b = right.get();
         CHECK(a.root == b.root && a.reused != b.reused);

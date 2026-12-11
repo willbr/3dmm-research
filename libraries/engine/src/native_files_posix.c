@@ -138,11 +138,23 @@ char *mm_native_absolute_path_utf8(const char *path)
     return mm_native_absolute_path_utf8_result(path, NULL);
 }
 
+char *mm_native_path_to_utf8(const void *path, unsigned unit, int *error)
+{
+    char *result = NULL;
+    int code = EINVAL;
+    if (path && unit == 1)
+    {
+        result = join(path, strlen(path), "", 0);
+        code = result ? 0 : ENOMEM;
+    }
+    if (error)
+        *error = code;
+    return result;
+}
+
 char *mm_native_legacy_path_utf8(const char *path, int *error)
 {
-    char *result = join(path, strlen(path), "", 0);
-    *error = result ? 0 : ENOMEM;
-    return result;
+    return mm_native_path_to_utf8(path, 1, error);
 }
 
 char *mm_native_temp_directory_utf8(void)

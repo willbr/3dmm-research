@@ -628,6 +628,9 @@ chooses bundled asset defaults, and commits the public ISO status. Studio
 supplies native paths, file operations and the environment binding.
 The native path service checks whether the override is absolute and appends
 the cache leaf to the preference directory supplied by SDL.
+Studio passes UTF-8 input and cache paths through preparation and publishes
+the UTF-8 result. The native path service converts Windows command-line
+units and preserves POSIX path bytes.
 The ISO cache plan in `iso_cache_plan.c` owns the root and selected
 directory indexes during traversal. It visits them in disc order, checks
 the required retail files, and publishes the completed plan to Studio's

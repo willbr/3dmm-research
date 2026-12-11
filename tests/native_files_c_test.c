@@ -75,6 +75,31 @@ static void check_path_syntax(void)
     CHECK(!strcmp(normalized, expected));
 }
 
+static void check_native_path_encoding(void)
+{
+#ifdef _WIN32
+    static const unsigned short wide[] = {'C', ':', '\\', 0xd83c, 0xdfac, 0};
+    static const unsigned short malformed[] = {0xd83c, 0};
+#else
+    static const char bytes[] = "raw-\xff.iso";
+#endif
+    int error = -1;
+    char *path = mm_native_path_to_utf8("disc image.iso", 1, &error);
+    CHECK(path && !error && !strcmp(path, "disc image.iso"));
+    free(path);
+    CHECK(!mm_native_path_to_utf8(NULL, 1, &error) && error);
+    CHECK(!mm_native_path_to_utf8("", 0, &error) && error);
+#ifdef _WIN32
+    path = mm_native_path_to_utf8(wide, 2, &error);
+    CHECK(path && !error && !strcmp(path, "C:\\\xf0\x9f\x8e\xac"));
+    CHECK(!mm_native_path_to_utf8(malformed, 2, &error) && error);
+#else
+    path = mm_native_path_to_utf8(bytes, 1, &error);
+    CHECK(path && !error && !strcmp(path, bytes));
+#endif
+    free(path);
+}
+
 static void check_utf8_file(void)
 {
     const char path[] = "archive-\xf0\x9f\x8e\xac.3mm";
@@ -578,6 +603,7 @@ int main(void)
     CHECK(mm_native_current_directory(saved,2048));
     CHECK(mm_native_change_directory(root,&error)&&!error&&mm_native_current_directory(output,2048)&&mm_native_paths_equal(output,root));
     check_path_syntax();
+    check_native_path_encoding();
     check_utf8_file();
     check_file_identity();
     check_temporary_file();

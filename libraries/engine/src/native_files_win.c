@@ -292,10 +292,48 @@ char *mm_native_absolute_path_utf8(const char *path)
     return mm_native_absolute_path_utf8_result(path, NULL);
 }
 
+static UINT legacy_path_code_page(void)
+{
+#ifdef _MSC_VER
+    if (___lc_codepage_func() == CP_UTF8)
+        return CP_UTF8;
+#endif
+    return AreFileApisANSI() ? GetACP() : GetOEMCP();
+}
+
+char *mm_native_path_to_utf8(const void *path, unsigned unit, int *error)
+{
+    DWORD code = ERROR_INVALID_PARAMETER;
+    char *result = NULL;
+    if (path && unit == sizeof(WCHAR))
+        result = utf8_path_result(path, &code);
+    else if (path && unit == 1)
+    {
+        const UINT page = legacy_path_code_page();
+        const int count = MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, path, -1, NULL, 0);
+        WCHAR *wide;
+        if (!count)
+            code = GetLastError();
+        else if ((wide = malloc((size_t)count * sizeof(*wide))) == NULL)
+            code = ERROR_NOT_ENOUGH_MEMORY;
+        else
+        {
+            if (MultiByteToWideChar(page, MB_ERR_INVALID_CHARS, path, -1, wide, count) == count)
+                result = utf8_path_result(wide, &code);
+            else
+                code = GetLastError();
+            free(wide);
+        }
+    }
+    if (error)
+        *error = (int)code;
+    return result;
+}
+
 char *mm_native_legacy_path_utf8(const char *path, int *error)
 {
     int status, count;
-    UINT page = AreFileApisANSI() ? GetACP() : GetOEMCP();
+    const UINT page = legacy_path_code_page();
     DWORD flags, code;
     WCHAR *wide = wide_path(path, &status);
     BOOL replaced = FALSE, *used;
@@ -305,10 +343,6 @@ char *mm_native_legacy_path_utf8(const char *path, int *error)
         *error = (int)wide_path_error(status);
         return NULL;
     }
-#ifdef _MSC_VER
-    if (___lc_codepage_func() == CP_UTF8)
-        page = CP_UTF8;
-#endif
     flags = page == CP_UTF8 || page == 54936 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
     used = flags == WC_NO_BEST_FIT_CHARS ? &replaced : NULL;
     count = WideCharToMultiByte(page, flags, wide, -1, NULL, 0, NULL, used);
