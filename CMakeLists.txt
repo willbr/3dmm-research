@@ -67,7 +67,7 @@ add_library(studio-content STATIC src/studio/content.cpp
   $<$<PLATFORM_ID:Windows>:${PROJECT_SOURCE_DIR}/src/studio/content_win.cpp>
   $<$<NOT:$<PLATFORM_ID:Windows>>:${PROJECT_SOURCE_DIR}/src/studio/content_posix.cpp>)
 target_include_directories(studio-content PUBLIC "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/kauai/src")
-target_link_libraries(studio-content PRIVATE mm-vfs)
+target_link_libraries(studio-content PUBLIC mm-vfs)
 add_library(studio-mcp-io STATIC src/studio/mcp_io.cpp src/studio/mcp_png.cpp)
 target_include_directories(studio-mcp-io PUBLIC "${PROJECT_SOURCE_DIR}/src/studio")
 target_link_libraries(studio-mcp-io PUBLIC Threads::Threads)

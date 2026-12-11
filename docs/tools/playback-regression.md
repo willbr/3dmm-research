@@ -51216,3 +51216,25 @@ a separate VMM round trip.
 Retail pack validation matched all eight Doraemon archives and 11,082
 Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-product-snapshot`.
+
+### Native ownership of imported legacy product rows
+
+The content VFS test checked that registry rows survive changes to the
+enumerator's scratch data, that a failing enumeration leaves the previous
+output intact, and that a TSV snapshot survives input replacement. The TSV
+case crossed two row-capacity growth points, verified byte widening and
+rollback on a malformed row, and published directly from the legacy
+snapshot before releasing it.
+
+The Studio content test passed with x86 and x64 Windows builds and with a
+separate Unicode MSVC build against an isolated test registry key. The
+Linux fixture ran the same Studio test against real TSV files, including a
+missing manifest, malformed contents, and a non-blocking FIFO rejection.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89 checks
+passed for Windows x86, Linux x64, and macOS arm64. Studio passed the seven
+Options workflows and the VMM checks for managed stock admission and
+embedded-archive round trips. Retail comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-legacy-product-rows`.

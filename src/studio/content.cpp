@@ -12,30 +12,10 @@ Root ValidateRoot(Text path, bool windows)
 }
 Products ParseProducts(const std::string &bytes)
 {
-    Products result;
-    const auto status = mm_stock_parse_products_tsv(bytes.data(), bytes.size(),
-        [](void *context, const MMStockProduct *row) noexcept -> int {
-            const auto field = [](const void *span, std::size_t length) {
-                const auto *data = static_cast<const unsigned char *>(span);
-                Text value;
-                value.reserve(length);
-                for (std::size_t i = 0; i < length; ++i)
-                    value += Char(data[i]);
-                return value;
-            };
-            try
-            {
-                auto &products = *static_cast<Products *>(context);
-                products.entries.push_back({field(row->id, row->id_length), field(row->title, row->title_length)});
-                return 1;
-            }
-            catch (...)
-            {
-                return 0;
-            }
-        }, &result);
+    MMStockProductSnapshot *rows = nullptr;
+    const auto status = mm_stock_product_snapshot_parse_tsv(bytes.data(), bytes.size(), sizeof(Char), &rows);
     if (status == MM_STOCK_TSV_OK)
-        return result;
+        return {Status::Ready, ProductRows(rows), 0};
     return {status == MM_STOCK_TSV_INVALID ? Status::Invalid : Status::Error, {}, 0};
 }
 } // namespace StudioContent

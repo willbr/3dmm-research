@@ -191,12 +191,21 @@ MMStockProductsResult mm_stock_publish_products(const MMStockProduct *, size_t,
     const MMStockExpansionProduct *, MMStockProductVisit *, void *);
 
 typedef struct MMStockProductSnapshot MMStockProductSnapshot;
+/* Retain the legacy rows independently of registry buffers or TSV input.
+ * unit selects the native width and must be 1 or 2. TSV bytes widen to native
+ * units when requested. Output is untouched on read, parse or copy failure. */
+int mm_stock_product_snapshot_read_registry(unsigned unit, MMStockRegistryRead *, void *, MMStockProductSnapshot **);
+MMStockTsvResult mm_stock_product_snapshot_parse_tsv(const char *, size_t, unsigned unit, MMStockProductSnapshot **);
 /* Own a validated publication in a single native character width. Copy
  * counted fields and terminate them for legacy readers. Inputs may use the
  * requested width or one-byte fields that can be widened. Legacy fields may
  * contain up to MM_STOCK_PRODUCT_FIELD_LIMIT units. Leave the output untouched
  * on failure. Borrowed rows remain valid until close. */
 MMStockProductsResult mm_stock_product_snapshot_create(const MMStockProduct *, size_t,
+    const MMStockExpansionProduct *, unsigned unit, MMStockProductSnapshot **);
+/* Apply the publication rules to an owned legacy snapshot. A null legacy
+ * snapshot means no legacy rows. Both snapshots own their fields. */
+MMStockProductsResult mm_stock_product_snapshot_publish(const MMStockProductSnapshot *,
     const MMStockExpansionProduct *, unsigned unit, MMStockProductSnapshot **);
 void mm_stock_product_snapshot_close(MMStockProductSnapshot *);
 size_t mm_stock_product_snapshot_count(const MMStockProductSnapshot *);

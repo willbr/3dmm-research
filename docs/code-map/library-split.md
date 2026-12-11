@@ -4453,11 +4453,12 @@ rows and managed or external pack state. It retains the native character
 units of unchanged rows, adds eligible expansion rows in stock order and
 handles the base and portable fallback products. Validation precedes
 publication, with distinct results for duplicate source IDs and misuse
-of reserved source 6. The Studio pack runtime creates a native snapshot of
-that publication after stock mounting. The snapshot owns terminated IDs
-and titles in Studio's native character width. Startup reads them in
-publication order, and the archive and stock resolvers borrow the same
-rows in reverse order.
+of reserved source 6. The registry and TSV readers store counted, terminated
+fields in a native snapshot and discard partial input on failure. Pack
+inspection reads that snapshot before the pack runtime publishes the final
+catalogue after stock mounting. Startup reads the final snapshot in
+publication order, and the archive and stock resolvers borrow the same rows
+in reverse order.
 `source_names.c` publishes Studio's startup catalogue from those rows.
 It uses the legacy numeric parser, supplies the retail fallback when no
 IDs parse and keeps the first source name per ID. The native directory

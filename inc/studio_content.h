@@ -1,9 +1,10 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef STUDIO_CONTENT_H
 #define STUDIO_CONTENT_H
+#include "mm/stock_content.h"
 #include "platform_files.h"
+#include <memory>
 #include <string>
-#include <vector>
 namespace StudioContent
 {
 using Char = KauaiFiles::PathChar;
@@ -14,14 +15,15 @@ enum class Status
     Invalid,
     Error
 };
-struct Product
+struct ProductRowsDeleter
 {
-    Text sourceId, title; // Title retains the legacy long-name/short-name spelling.
+    void operator()(MMStockProductSnapshot *rows) const noexcept { mm_stock_product_snapshot_close(rows); }
 };
+using ProductRows = std::unique_ptr<MMStockProductSnapshot, ProductRowsDeleter>;
 struct Products
 {
     Status status = Status::Ready;
-    std::vector<Product> entries;
+    ProductRows rows;
     std::uint32_t error = 0; // Native diagnostic code on I/O failure.
 };
 struct Root

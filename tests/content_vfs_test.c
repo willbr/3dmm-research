@@ -501,6 +501,8 @@ static int stock_registry_products(void)
     static const MMStockProduct wide_expected[] = {
         {wide_name, wide_title, 2, 2, 2}, {wide_name, limit, 2, MM_STOCK_PRODUCT_FIELD_LIMIT, 2}};
     RegistryProducts test = {{expected, 3, 0}, values, sizeof(values) / sizeof(values[0]), 0, 1, ULONG_MAX};
+    MMStockProductSnapshot *snapshot = NULL, *saved;
+    const MMStockProduct *row;
     size_t i;
     CHECK(!mm_stock_read_registry_products(3, registry_product, registry_publication, &test) && !test.reads);
     CHECK(mm_stock_read_registry_products(1, registry_product, registry_publication, &test));
@@ -525,6 +527,20 @@ static int stock_registry_products(void)
     test.publication.count = sizeof(wide_expected) / sizeof(wide_expected[0]);
     CHECK(mm_stock_read_registry_products(2, registry_product, registry_publication, &test));
     CHECK(test.reads == test.count + 1 && test.publication.seen == test.publication.count);
+    test.reads = 0;
+    CHECK(mm_stock_product_snapshot_read_registry(2, registry_product, &test, &snapshot));
+    CHECK(mm_stock_product_snapshot_count(snapshot) == 2);
+    row = mm_stock_product_snapshot_at(snapshot, 1);
+    limit[0] = 'x';
+    CHECK(row && row->unit == 2 && row->title_length == MM_STOCK_PRODUCT_FIELD_LIMIT &&
+          ((const unsigned short *)row->title)[0] == 0x0100 &&
+          !((const unsigned short *)row->title)[MM_STOCK_PRODUCT_FIELD_LIMIT]);
+    saved = snapshot;
+    test.reads = 0;
+    test.failure = 1;
+    CHECK(!mm_stock_product_snapshot_read_registry(2, registry_product, &test, &snapshot) &&
+          test.reads == 2 && snapshot == saved && mm_stock_product_snapshot_at(snapshot, 1) == row);
+    mm_stock_product_snapshot_close(snapshot);
     return 0;
 }
 
@@ -572,9 +588,15 @@ static int stock_products_tsv(void)
     static const char nul_in_comment[] = "001\tFirst\n# ignore\0this\n";
     static const MMStockProduct expected[] = {
         {"001", "First", 3, 5, 1}, {"+2", "Caf\xe9/CAFE", 2, 9, 1}, {"001", "Last", 3, 4, 1}};
+    static const MMStockExpansionProduct packs[MM_STOCK_EXPANSION_COUNT] = {{0}};
+    static const char line[] = "11\tCaf\xe9/CAFE\n";
     ProductPublication test = {expected, sizeof(expected) / sizeof(expected[0]), 0};
+    MMStockProductSnapshot *snapshot = NULL, *saved, *published = NULL;
+    const MMStockProduct *row;
+    char manifest[17 * (sizeof(line) - 1)];
     char *padded;
     MMStockTsvResult exact, oversized;
+    size_t i;
     CHECK(mm_stock_parse_products_tsv(NULL, 0, published_product, &test) == MM_STOCK_TSV_OK && !test.seen);
     CHECK(mm_stock_parse_products_tsv(valid, sizeof(valid) - 1, published_product, &test) == MM_STOCK_TSV_OK);
     CHECK(test.seen == test.count);
@@ -596,6 +618,25 @@ static int stock_products_tsv(void)
     oversized = mm_stock_parse_products_tsv(padded, MM_STOCK_PRODUCTS_TSV_LIMIT + 1, published_product, &test);
     free(padded);
     CHECK(exact == MM_STOCK_TSV_OK && oversized == MM_STOCK_TSV_INVALID && !test.seen);
+
+    for (i = 0; i < 17; ++i)
+        memcpy(manifest + i * (sizeof(line) - 1), line, sizeof(line) - 1);
+    manifest[0] = '2';
+    CHECK(mm_stock_product_snapshot_parse_tsv(manifest, sizeof(manifest), 2, &snapshot) == MM_STOCK_TSV_OK);
+    memset(manifest, 0, sizeof(manifest));
+    CHECK(mm_stock_product_snapshot_count(snapshot) == 17);
+    row = mm_stock_product_snapshot_at(snapshot, 16);
+    CHECK(row && row->unit == 2 && row->title_length == 9 && ((const unsigned short *)row->title)[3] == 0xe9 &&
+          !((const unsigned short *)row->title)[9]);
+    saved = snapshot;
+    CHECK(mm_stock_product_snapshot_parse_tsv(invalid, sizeof(invalid) - 1, 2, &snapshot) == MM_STOCK_TSV_INVALID &&
+          snapshot == saved && mm_stock_product_snapshot_at(snapshot, 16) == row);
+    CHECK(mm_stock_product_snapshot_publish(snapshot, packs, 2, &published) == MM_STOCK_PRODUCTS_OK);
+    mm_stock_product_snapshot_close(snapshot);
+    CHECK(mm_stock_product_snapshot_count(published) == 19);
+    row = mm_stock_product_snapshot_at(published, 0);
+    CHECK(row && ((const unsigned short *)row->id)[0] == '2' && ((const unsigned short *)row->title)[3] == 0xe9);
+    mm_stock_product_snapshot_close(published);
     return 0;
 }
 

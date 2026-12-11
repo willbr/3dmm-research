@@ -6693,9 +6693,14 @@ publication order. Archive lookup and stock-library checks borrow the same
 rows in reverse order. The snapshot owns its fields independently of the
 legacy product reader.
 
-Next, move ownership of the legacy product rows into C89 too, so startup
-pack inspection and publication can reuse the results of the registry or
-TSV reader without assembling C++ strings and vectors.
+Both the registry and TSV adapters now return C89-owned legacy product rows.
+Pack inspection borrows that snapshot, and publication builds the final
+catalogue directly from it. A partial read or malformed manifest leaves the
+caller's previous output intact.
+
+Next, move the POSIX manifest open, regular-file check and bounded read into
+the native content services, keeping the existing optional-file and error
+behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

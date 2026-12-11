@@ -33,14 +33,28 @@ static Text T(const char *text)
         value += Char(static_cast<unsigned char>(*text++));
     return value;
 }
+static std::size_t Count(const Products &products)
+{
+    return mm_stock_product_snapshot_count(products.rows.get());
+}
+static Text Id(const MMStockProduct *row)
+{
+    return Text(static_cast<const Char *>(row->id), row->id_length);
+}
+static Text Title(const MMStockProduct *row)
+{
+    return Text(static_cast<const Char *>(row->title), row->title_length);
+}
 static bool Policy()
 {
     auto products = ParseProducts("# installed source IDs must match the movies\r\n\r\n1\t3D Movie "
                                   "Maker/3DMovie\r\n002\tExpansion/EXP\n0x3\tThird/3\n");
-    Check(products.status == Status::Ready && products.entries.size() == 3);
-    Check(products.entries[0].sourceId == T("1") && products.entries[0].title == T("3D Movie Maker/3DMovie"));
-    Check(products.entries[1].sourceId == T("002") && products.entries[2].sourceId == T("0x3"));
-    Check(ParseProducts("").status == Status::Ready && ParseProducts("# empty").entries.empty());
+    Check(products.status == Status::Ready && Count(products) == 3);
+    const auto *base = mm_stock_product_snapshot_at(products.rows.get(), 0);
+    Check(base && base->unit == sizeof(Char) && Id(base) == T("1") && Title(base) == T("3D Movie Maker/3DMovie"));
+    Check(Id(mm_stock_product_snapshot_at(products.rows.get(), 1)) == T("002") &&
+          Id(mm_stock_product_snapshot_at(products.rows.get(), 2)) == T("0x3"));
+    Check(ParseProducts("").status == Status::Ready && Count(ParseProducts("# empty")) == 0);
     Check(ParseProducts("1\t" + std::string(255, 'A')).status == Status::Ready);
     Check(ParseProducts(std::string(255, '1') + "\tA").status == Status::Ready);
     const std::string invalid[] = {"1 Title",
@@ -55,12 +69,13 @@ static bool Policy()
     for (const auto &text : invalid)
     {
         products = ParseProducts("1\tValid first row\n" + text);
-        Check(products.status == Status::Invalid && products.entries.empty());
+        Check(products.status == Status::Invalid && Count(products) == 0);
     }
     // Titles and source IDs remain opaque; the application retains the original
     // String::FGetLw conversion (including legacy base/sign rules).
     products = ParseProducts("+1\tCaf\xe9/CAFE");
-    Check(products.entries[0].title == T("Caf\xe9/CAFE"));
+    Check(products.status == Status::Ready && Count(products) == 1 &&
+          Title(mm_stock_product_snapshot_at(products.rows.get(), 0)) == T("Caf\xe9/CAFE"));
     Check(ValidateRoot({}, false).status == Status::Ready);
     Check(ValidateRoot(T("/content with spaces"), false).status == Status::Ready);
     Check(ValidateRoot(T("relative"), false).status == Status::Invalid);
@@ -110,7 +125,7 @@ static bool Platform()
     fixture.owned = disposition == REG_CREATED_NEW_KEY;
     Check(fixture.owned);
     auto products = ReadRegistryProducts(key.c_str(), false);
-    Check(products.status == Status::Ready && products.entries.empty());
+    Check(products.status == Status::Ready && Count(products) == 0);
     const auto put = [&](const Text &name, const Text &title, DWORD type, bool nul) {
         return RegSetValueEx(fixture.handle, N(name), 0, type, reinterpret_cast<const BYTE *>(title.c_str()),
                              static_cast<DWORD>((title.length() + (nul ? 1 : 0)) * sizeof(Char))) == ERROR_SUCCESS;
@@ -125,24 +140,27 @@ static bool Platform()
     Check(put(T("7"), T("Not a string"), REG_BINARY, true));
     Check(put(T("8"), T("Still returned after bad values"), REG_SZ, true));
     products = ReadRegistryProducts(key.c_str(), false);
-    Check(products.status == Status::Ready && products.entries.size() == 6);
+    Check(products.status == Status::Ready && Count(products) == 6);
     bool base = false, second = false, unterminated = false, maximum = false, last = false;
-    for (const auto &product : products.entries)
+    for (std::size_t i = 0; i < Count(products); ++i)
     {
-        if (product.sourceId == T("1"))
-            base = product.title == T("Base/B");
-        if (product.sourceId == T("000002"))
-            second = product.title == T("Longer title after short or invalid ID/SECOND");
-        if (product.sourceId == T("3"))
-            unterminated = product.title == T("Unterminated/U");
-        if (product.sourceId == T("4"))
-            maximum = product.title == Text(255, Char('X'));
-        if (product.sourceId == T("8"))
-            last = product.title == T("Still returned after bad values");
+        const auto *row = mm_stock_product_snapshot_at(products.rows.get(), i);
+        const auto id = Id(row);
+        if (id == T("1"))
+            base = Title(row) == T("Base/B");
+        if (id == T("000002"))
+            second = Title(row) == T("Longer title after short or invalid ID/SECOND");
+        if (id == T("3"))
+            unterminated = Title(row) == T("Unterminated/U") &&
+                           static_cast<const Char *>(row->title)[row->title_length] == 0;
+        if (id == T("4"))
+            maximum = Title(row) == Text(255, Char('X'));
+        if (id == T("8"))
+            last = Title(row) == T("Still returned after bad values");
     }
     Check(base && second && unterminated && maximum && last);
     products = ReadRegistryProducts((key + T("\\missing")).c_str(), false);
-    Check(products.status == Status::Error && products.error == ERROR_FILE_NOT_FOUND && products.entries.empty());
+    Check(products.status == Status::Error && products.error == ERROR_FILE_NOT_FOUND && Count(products) == 0);
     Check(ReadRegistryProducts(nullptr, false).status == Status::Invalid);
     return true;
 }
@@ -188,7 +206,7 @@ static bool Platform()
         }
     } cleanup{root, path};
     auto products = ReadProducts(root.c_str());
-    Check(products.status == Status::Ready && products.entries.empty());
+    Check(products.status == Status::Ready && Count(products) == 0);
     const auto write = [&](const std::string &text) {
         FILE *file = std::fopen(path.c_str(), "wb");
         if (!file)
@@ -198,11 +216,12 @@ static bool Platform()
     };
     Check(write("1\t3D Movie Maker/3DMovie\n2\tExpansion/EXP\n"));
     products = ReadProducts(root.c_str());
-    Check(products.status == Status::Ready && products.entries.size() == 2);
-    Check(products.entries[1].sourceId == "2" && products.entries[1].title == "Expansion/EXP");
+    Check(products.status == Status::Ready && Count(products) == 2);
+    const auto *expansion = mm_stock_product_snapshot_at(products.rows.get(), 1);
+    Check(Id(expansion) == "2" && Title(expansion) == "Expansion/EXP");
     Check(write("1\tValid\n2 malformed"));
     products = ReadProducts(root.c_str());
-    Check(products.status == Status::Invalid && products.entries.empty());
+    Check(products.status == Status::Invalid && Count(products) == 0);
     Check(write(std::string(1024 * 1024 + 1, '#')));
     Check(ReadProducts(root.c_str()).status == Status::Invalid);
     Check(unlink(path.c_str()) == 0 && mkdir(path.c_str(), 0700) == 0);

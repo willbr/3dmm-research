@@ -63,11 +63,6 @@ std::string Settings(bool write, const std::string &input = {})
     }
     return result;
 }
-MMStockProduct ProductView(const StudioContent::Product &product) noexcept
-{
-    return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
-            sizeof(StudioContent::Char)};
-}
 MMStockStatus StockStatus(const Info &info)
 {
     if (info.valid)
@@ -173,7 +168,7 @@ struct StartupPacks
 
     static void ReadProduct(void *context, std::size_t index, MMStockProduct *row) noexcept
     {
-        *row = ProductView(static_cast<StartupPacks *>(context)->legacy.entries[index]);
+        *row = *mm_stock_product_snapshot_at(static_cast<StartupPacks *>(context)->legacy.rows.get(), index);
     }
 };
 
@@ -181,18 +176,14 @@ MMStockProductSnapshot *MakeProductSnapshot(const StudioContent::Products &legac
 {
     if (legacy.status != StudioContent::Status::Ready)
         return nullptr;
-    std::vector<MMStockProduct> products;
-    products.reserve(legacy.entries.size());
-    for (const auto &product : legacy.entries)
-        products.push_back(ProductView(product));
     std::array<MMStockExpansionProduct, MM_STOCK_EXPANSION_COUNT> packs;
     static_assert(std::tuple_size<decltype(packs)>::value == std::tuple_size<Preferences>::value);
     for (std::size_t i = 0; i < packs.size(); ++i)
         packs[i] = {active[i].sourceId, infos[i].valid, external[i].valid, active[i].enabled, active[i].remove};
 
     MMStockProductSnapshot *snapshot = nullptr;
-    const auto status = mm_stock_product_snapshot_create(products.data(), products.size(), packs.data(),
-                                                         sizeof(StudioContent::Char), &snapshot);
+    const auto status = mm_stock_product_snapshot_publish(legacy.rows.get(), packs.data(),
+                                                          sizeof(StudioContent::Char), &snapshot);
     switch (status)
     {
     case MM_STOCK_PRODUCTS_OK: return snapshot;
@@ -244,7 +235,7 @@ void Initialize(const StudioContent::Text &contentRoot)
     StartupPacks startup{legacy, {}, {}, {}};
     const MMManagedStartupServices services{&startup, StartupPacks::DirectoryError, StartupPacks::ExternalError,
         StartupPacks::Removed,
-        StartupPacks::Project, StartupPacks::Save, legacy.status == StudioContent::Status::Ready ? legacy.entries.size() : 0,
+        StartupPacks::Project, StartupPacks::Save, mm_stock_product_snapshot_count(legacy.rows.get()),
         StartupPacks::ReadProduct};
     if (!mm_managed_startup(store->Root().u8string().c_str(), contentPath.u8string().c_str(), packs, text.empty(),
                             &services))

@@ -303,7 +303,8 @@ MMStockExpansion mm_stock_product_source_id(const MMStockProduct *product, int *
     return expansion;
 }
 
-int mm_stock_read_registry_products(unsigned unit, MMStockRegistryRead *read, MMStockProductVisit *visit, void *context)
+static int read_registry_products(unsigned unit, MMStockRegistryRead *read, void *source,
+                                  MMStockProductVisit *visit, void *destination)
 {
     unsigned long index;
     if (unit != 1 && unit != 2)
@@ -314,7 +315,7 @@ int mm_stock_read_registry_products(unsigned unit, MMStockRegistryRead *read, MM
         MMStockProduct product;
         const unsigned char *title;
         size_t length = 0;
-        const MMStockRegistryReadResult result = read(context, index, &value);
+        const MMStockRegistryReadResult result = read(source, index, &value);
         if (result == MM_STOCK_REGISTRY_DONE)
             return 1;
         if (result == MM_STOCK_REGISTRY_OVERSIZED)
@@ -334,9 +335,14 @@ int mm_stock_read_registry_products(unsigned unit, MMStockRegistryRead *read, MM
         product.title = value.data;
         product.title_length = length / unit;
         product.unit = unit;
-        if (!visit(context, &product))
+        if (!visit(destination, &product))
             return 0;
     }
+}
+
+int mm_stock_read_registry_products(unsigned unit, MMStockRegistryRead *read, MMStockProductVisit *visit, void *context)
+{
+    return read_registry_products(unit, read, context, visit, context);
 }
 
 MMStockTsvResult mm_stock_parse_products_tsv(const char *bytes, size_t length, MMStockProductVisit *visit, void *context)
@@ -483,9 +489,17 @@ struct MMStockProductSnapshot
 {
     /* Each row owns a single allocation starting at its ID. */
     MMStockProduct *rows;
-    size_t count;
+    size_t count, capacity;
     unsigned unit;
 };
+
+static MMStockProductSnapshot *new_product_snapshot(unsigned unit)
+{
+    MMStockProductSnapshot *snapshot = calloc(1, sizeof(*snapshot));
+    if (snapshot)
+        snapshot->unit = unit;
+    return snapshot;
+}
 
 void mm_stock_product_snapshot_close(MMStockProductSnapshot *snapshot)
 {
@@ -530,12 +544,32 @@ static void copy_product_field(void *out, unsigned unit, const void *text, size_
             ((unsigned short *)out)[i] = ((const unsigned char *)text)[i];
 }
 
+static int reserve_product_row(MMStockProductSnapshot *snapshot)
+{
+    size_t capacity;
+    MMStockProduct *rows;
+    if (snapshot->count < snapshot->capacity)
+        return 1;
+    capacity = snapshot->capacity ? snapshot->capacity * 2 : 8;
+    if (capacity <= snapshot->capacity || capacity > (size_t)-1 / sizeof(*rows))
+        return 0;
+    rows = realloc(snapshot->rows, capacity * sizeof(*rows));
+    if (!rows)
+        return 0;
+    snapshot->rows = rows;
+    snapshot->capacity = capacity;
+    return 1;
+}
+
 static int keep_product(void *context, const MMStockProduct *row)
 {
     MMStockProductSnapshot *snapshot = context;
     const size_t title_offset = (row->id_length + 1) * snapshot->unit;
-    unsigned char *fields = calloc(row->id_length + row->title_length + 2, snapshot->unit);
+    unsigned char *fields;
     MMStockProduct *copy;
+    if (!reserve_product_row(snapshot))
+        return 0;
+    fields = calloc(row->id_length + row->title_length + 2, snapshot->unit);
     if (!fields)
         return 0;
     copy_product_field(fields, snapshot->unit, row->id, row->id_length, row->unit);
@@ -546,6 +580,44 @@ static int keep_product(void *context, const MMStockProduct *row)
     copy->title = fields + title_offset;
     copy->unit = snapshot->unit;
     return 1;
+}
+
+int mm_stock_product_snapshot_read_registry(unsigned unit, MMStockRegistryRead *read, void *context,
+                                             MMStockProductSnapshot **out)
+{
+    MMStockProductSnapshot *snapshot;
+    if ((unit != 1 && unit != 2) || !read || !out)
+        return 0;
+    snapshot = new_product_snapshot(unit);
+    if (!snapshot)
+        return 0;
+    if (!read_registry_products(unit, read, context, keep_product, snapshot))
+    {
+        mm_stock_product_snapshot_close(snapshot);
+        return 0;
+    }
+    *out = snapshot;
+    return 1;
+}
+
+MMStockTsvResult mm_stock_product_snapshot_parse_tsv(const char *bytes, size_t length, unsigned unit,
+                                                     MMStockProductSnapshot **out)
+{
+    MMStockProductSnapshot *snapshot;
+    MMStockTsvResult result;
+    if ((unit != 1 && unit != 2) || (length && !bytes) || !out)
+        return MM_STOCK_TSV_INVALID;
+    snapshot = new_product_snapshot(unit);
+    if (!snapshot)
+        return MM_STOCK_TSV_VISITOR;
+    result = mm_stock_parse_products_tsv(bytes, length, keep_product, snapshot);
+    if (result != MM_STOCK_TSV_OK)
+    {
+        mm_stock_product_snapshot_close(snapshot);
+        return result;
+    }
+    *out = snapshot;
+    return MM_STOCK_TSV_OK;
 }
 
 MMStockProductsResult mm_stock_product_snapshot_create(const MMStockProduct *legacy, size_t count,
@@ -566,11 +638,11 @@ MMStockProductsResult mm_stock_product_snapshot_create(const MMStockProduct *leg
             (row->title_length && !row->title))
             return MM_STOCK_PRODUCTS_INVALID;
     }
-    snapshot = calloc(1, sizeof(*snapshot));
+    snapshot = new_product_snapshot(unit);
     if (!snapshot)
         return MM_STOCK_PRODUCTS_MEMORY;
-    snapshot->unit = unit;
-    snapshot->rows = malloc((count + MM_STOCK_EXPANSION_COUNT + 2) * sizeof(*snapshot->rows));
+    snapshot->capacity = count + MM_STOCK_EXPANSION_COUNT + 2;
+    snapshot->rows = malloc(snapshot->capacity * sizeof(*snapshot->rows));
     if (!snapshot->rows)
     {
         mm_stock_product_snapshot_close(snapshot);
@@ -584,4 +656,11 @@ MMStockProductsResult mm_stock_product_snapshot_create(const MMStockProduct *leg
     }
     *out = snapshot;
     return MM_STOCK_PRODUCTS_OK;
+}
+
+MMStockProductsResult mm_stock_product_snapshot_publish(const MMStockProductSnapshot *legacy,
+    const MMStockExpansionProduct *expansions, unsigned unit, MMStockProductSnapshot **out)
+{
+    return mm_stock_product_snapshot_create(legacy ? legacy->rows : NULL, mm_stock_product_snapshot_count(legacy),
+                                            expansions, unit, out);
 }

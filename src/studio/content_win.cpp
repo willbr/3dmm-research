@@ -58,16 +58,15 @@ StudioContent::Products StudioContent::ReadRegistryProducts(const Char *key, boo
                      KEY_READ | KEY_WOW64_32KEY, &opened.handle);
     if (status != ERROR_SUCCESS)
         return {Status::Error, {}, static_cast<std::uint32_t>(status)};
-    Products result;
     struct Catalogue
     {
         HKEY key;
-        Products &products;
         std::uint32_t error = 0;
         NativeChar name[MM_STOCK_PRODUCT_FIELD_LIMIT + 1] = {};
         NativeChar title[MM_STOCK_PRODUCT_FIELD_LIMIT + 1] = {};
-    } catalogue{opened.handle, result};
-    if (!mm_stock_read_registry_products(sizeof(NativeChar),
+    } catalogue{opened.handle};
+    MMStockProductSnapshot *rows = nullptr;
+    if (!mm_stock_product_snapshot_read_registry(sizeof(NativeChar),
             [](void *context, unsigned long index, MMStockRegistryValue *value) noexcept -> MMStockRegistryReadResult {
                 auto &host = *static_cast<Catalogue *>(context);
                 DWORD nameCount = MM_STOCK_PRODUCT_FIELD_LIMIT + 1, bytes = sizeof(host.title), type = 0;
@@ -84,23 +83,9 @@ StudioContent::Products StudioContent::ReadRegistryProducts(const Char *key, boo
                 }
                 *value = {host.name, host.title, nameCount, bytes, type == REG_SZ};
                 return MM_STOCK_REGISTRY_VALUE;
-            },
-            [](void *context, const MMStockProduct *row) noexcept -> int {
-                auto &host = *static_cast<Catalogue *>(context);
-                try
-                {
-                    host.products.entries.push_back({NativeText(static_cast<const NativeChar *>(row->id), row->id_length),
-                                                    NativeText(static_cast<const NativeChar *>(row->title), row->title_length)});
-                    return 1;
-                }
-                catch (...)
-                {
-                    host.error = ERROR_NOT_ENOUGH_MEMORY;
-                    return 0;
-                }
-            }, &catalogue))
-        return {Status::Error, {}, catalogue.error};
-    return result;
+            }, &catalogue, &rows))
+        return {Status::Error, {}, catalogue.error ? catalogue.error : ERROR_NOT_ENOUGH_MEMORY};
+    return {Status::Ready, ProductRows(rows), 0};
 }
 StudioContent::Products StudioContent::ReadProducts(const Char *)
 {
