@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
 #include "mm/iso_cache_publish.h"
+#include "mm/native_iso.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error ISO cache interfaces must not import Windows SDK headers
 #endif
@@ -471,6 +472,21 @@ int main(int argc, char **argv)
         const auto image = root / "retail image.iso", cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());
+        const auto mutableImage = root / "mutable image.iso";
+        Write(mutableImage, bytes.data(), bytes.size());
+        MMNativeIsoImage openImage{};
+        int sizeError;
+        const auto mutablePath = mutableImage.u8string();
+        CHECK(mm_native_iso_open(&openImage, mutablePath.c_str(), &sizeError) == MM_ISO_OK && !sizeError);
+        unsigned char prefix[8];
+        CHECK(mm_native_iso_read_extent(&openImage, 16, 0, prefix, sizeof(prefix)) == MM_ISO_OK);
+        CHECK(!std::memcmp(prefix + 1, "CD001", 5));
+        CHECK(mm_native_iso_read_extent(&openImage, 0xffffffffUL, 0, prefix, sizeof(prefix)) == MM_ISO_EXTENT);
+        fs::resize_file(mutableImage, 16 * MM_ISO_SECTOR_BYTES + 3);
+        CHECK(mm_native_iso_read_extent(&openImage, 16, 0, prefix, sizeof(prefix)) == MM_ISO_READ_FAILED);
+        mm_native_iso_close(&openImage);
+        CHECK(mm_native_iso_open(&openImage, mutablePath.c_str(), &sizeError) == MM_ISO_SHORT_IMAGE && !sizeError);
+        CHECK(!openImage.input.file);
         const auto requested = StudioISO::ReadFiles(image, "3dMoViE", {"bldgdata.chk", "BLDGDATA.CHK", "bldgdata.chk"});
         CHECK(requested.size() == 2 && requested.at("bldgdata.chk") == requested.at("BLDGDATA.CHK"));
         const auto &member = requested.at("bldgdata.chk");

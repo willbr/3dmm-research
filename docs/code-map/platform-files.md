@@ -139,6 +139,10 @@ size and modification-time queries. Windows returns two-word sizes
 and FILETIME ticks. POSIX returns two-word sizes and Unix seconds with
 fractional nanoseconds. The shared `mm-file-identity` library formats
 the values for existing Marcus expansion and retail ISO cache keys.
+The shared native ISO input retains one measured handle through volume
+admission, member reads and cache extraction. It uses bounded positional
+reads for the descriptor and file extents. A failed open retains the
+path size diagnostic when that lookup also fails.
 
 ## POSIX backend
 

@@ -613,7 +613,8 @@ supplies native paths, file operations and the environment binding.
 The ISO cache plan in `iso_cache_plan.c` owns the root and selected
 directory indexes during traversal. It visits them in disc order, checks
 the required retail files, and publishes the completed plan to Studio's
-cache writer. Studio supplies the image reader and reports the first error.
+cache writer. The native ISO owner holds the image and serves exact
+positional reads. The adapter reports the first error.
 `iso9660.c` also drives expansion ISO member requests. It owns the
 directory indexes and applies member admission and byte reads in request
 order. Studio supplies the request names and result buffers and publishes
@@ -4358,8 +4359,9 @@ the image, including offsets above 4 GiB. The decoder also normalizes
 ISO names and skips padding and self/parent records. It admits directories
 in disc order and rejects case-insensitive duplicate names before returning
 the index. Expansion imports resolve the requested member from that index
-with the same filename and byte limits. The host supplies positional reads
-and stores the returned bytes. `iso_cache_plan.c` selects retail and
+with the same filename and byte limits. The shared native ISO owner
+supplies positional reads and the host stores the returned bytes.
+`iso_cache_plan.c` selects retail and
 supplemental output files, checks required assets and destination clashes,
 and owns the ordered extraction list and v1 completion manifest for
 Studio and Marcus.
@@ -4368,8 +4370,8 @@ reservation, extraction, marker writes, rename retries and cleanup.
 `mm-file-identity` resolves the ISO source path and encodes its size
 and modification time through the same native services as the Marcus
 expansion cache. The adapter specifies the historical file-clock
-representation and formats lookup errors. Studio supplies the image
-stream and performs the cache filesystem operations.
+representation and formats lookup errors. Studio performs the cache
+filesystem operations.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

@@ -6399,10 +6399,15 @@ preparation shares the lookup and formatting code. The retail ISO
 cache retains its directory keys and manifest bytes, including the
 original signed 64-bit timestamp encoding for libc++ builds.
 
-Next, move the positional ISO image stream used by `StudioISO::Prepare`
-and `StudioISO::ReadFiles` onto the shared C89 native file services.
-Preserve the input size and offset limits and the ordering of open,
-read and ISO decode diagnostics.
+The shared C89 native ISO owner opens and measures the image handle for
+`StudioISO::Prepare` and `StudioISO::ReadFiles`. The decoder and cache
+extractor use bounded positional reads through that handle, including
+member offsets above 4 GiB. A failed open still checks for the path
+size error before reporting that the image could not be read.
+
+Next, move ISO cache asset output onto the shared C89 file services.
+Preserve the extracted bytes, stage permissions, and create, write and
+close diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

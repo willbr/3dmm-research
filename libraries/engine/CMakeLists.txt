@@ -132,7 +132,7 @@ if(WIN32)
   target_link_libraries(mm-file-font-host-wide PUBLIC mm-native-files-wide mm-engine-c89)
   set_target_properties(mm-file-font-host-wide PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 endif()
-add_library(mm-native-input STATIC src/native_input.c)
+add_library(mm-native-input STATIC src/native_input.c src/native_iso.c)
 target_link_libraries(mm-native-input PUBLIC mm-native-files mm-engine-c89)
 set_target_properties(mm-native-input PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 add_library(mm-native-movie-publish STATIC src/native_movie_publish.c src/native_stage.c src/native_movie_save.c)
@@ -1757,6 +1757,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/source_names.c" "${CMAKE_CURRENT_SOURCE_DIR}/src/movie_source_ids.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/source_discovery.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso9660.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_iso.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_plan.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_publish.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/file_identity.c"

@@ -2,6 +2,7 @@
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
 #include "mm/iso_cache_publish.h"
+#include "mm/native_iso.h"
 #ifndef _WIN32
 #include "mm/native_files.h"
 #include <cerrno>
@@ -85,65 +86,44 @@ void CheckPlan(MMIsoCacheResult result)
     }
 }
 
-std::uint64_t SectorOffset(MMU32 sector)
-{
-    return std::uint64_t(sector) * MM_ISO_SECTOR_BYTES;
-}
-
 using CachePlan = std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)>;
 
 class Disc
 {
-    std::ifstream file;
-    std::uint64_t bytes;
-    MMWide imageBytes;
-    MMIsoRecord root;
-    bool ReadAt(std::uint64_t offset, void *destination, std::size_t count)
-    {
-        file.clear();
-        file.seekg(static_cast<std::streamoff>(offset));
-        return bool(file.read(static_cast<char *>(destination), static_cast<std::streamsize>(count)));
-    }
-    static int ReadSector(void *context, MMU32 sector, unsigned char *destination)
-    {
-        return static_cast<Disc *>(context)->ReadAt(SectorOffset(sector), destination, MM_ISO_SECTOR_BYTES);
-    }
-    static int ReadExtent(void *context, MMWide offset, void *destination, std::size_t count)
-    {
-        const auto position = (std::uint64_t(offset.high) << 32) | offset.low;
-        return static_cast<Disc *>(context)->ReadAt(position, destination, count);
-    }
+    MMNativeIsoImage image{};
 
   public:
-    explicit Disc(const fs::path &path) : file(path, std::ios::binary)
+    explicit Disc(const fs::path &path)
     {
-        const auto length = MM::ReadFileSize(path);
-        bytes = (std::uint64_t(MMU32(length.high)) << 32) | length.low;
-        if (!file)
-            Fail("Cannot read ISO image");
-        // A 32-bit ISO sector plus a 32-bit byte count always fits below INT64_MAX.
-        const auto limit = (std::min)(bytes, std::uint64_t(INT64_MAX));
-        imageBytes = {MMU32(limit), MMI32(limit >> 32)};
-        const auto result = mm_iso_read_root(imageBytes, ReadSector, this, &root);
+        int sizeError;
+        const auto result = mm_native_iso_open(&image, path.u8string().c_str(), &sizeError);
+        if (sizeError)
+            throw MM::FileMetadataError(path, true, sizeError);
         if (result != MM_ISO_OK)
             FailDecode(result);
     }
-    void Read(std::uint64_t offset, void *destination, std::size_t count)
+    ~Disc() { mm_native_iso_close(&image); }
+    Disc(const Disc &) = delete;
+    Disc &operator=(const Disc &) = delete;
+
+    void Read(MMU32 sector, MMU32 offset, void *destination, MMU32 count)
     {
-        if (offset > bytes || count > bytes - offset)
+        const auto result = mm_native_iso_read_extent(&image, sector, offset, destination, count);
+        if (result == MM_ISO_EXTENT)
             Fail("ISO read extends beyond the image");
-        if (!ReadAt(offset, destination, count))
-            Fail("Cannot read ISO contents");
+        if (result != MM_ISO_OK)
+            FailDecode(result);
     }
     MMIsoResult ReadMembers(const MMIsoMemberRequests &requests, std::size_t &failed)
     {
-        return mm_iso_read_members(imageBytes, ReadExtent, this, &root, &requests, &failed);
+        return mm_iso_read_members(image.range.length, mm_native_input_read_at, &image.range, &image.root,
+                                   &requests, &failed);
     }
     CachePlan ScanCache(ProductNames names)
     {
         MMIsoCachePlan *plan;
-        const auto result = mm_iso_cache_scan_disc(names == ProductNames::Lowercase, imageBytes, ReadExtent, this,
-                                                  &root, &plan);
+        const auto result = mm_iso_cache_scan_disc(names == ProductNames::Lowercase, image.range.length,
+                                                   mm_native_input_read_at, &image.range, &image.root, &plan);
         if (result.directory != MM_ISO_OK)
             FailDecode(result.directory);
         CheckPlan(result.cache);
@@ -246,7 +226,7 @@ class CacheFiles
                     output.write(reinterpret_cast<const char *>(file->data + offset), count);
                 else
                 {
-                    self.disc.Read(SectorOffset(file->sector) + offset, buffer.data(), count);
+                    self.disc.Read(file->sector, static_cast<MMU32>(offset), buffer.data(), static_cast<MMU32>(count));
                     output.write(buffer.data(), count);
                 }
                 if (!output)

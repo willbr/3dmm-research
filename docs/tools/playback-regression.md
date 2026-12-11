@@ -50052,3 +50052,27 @@ their storyboard VMM seek pixels. Studio matched all four retail sound
 requests. Marcus was relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-identity`.
+
+### Read retail ISO images through a native C89 handle (11 December 2026)
+
+The Windows probe matched `fb8d20de` when reading and extracting
+1,048,581 bytes at offset 4,294,969,344 in a sparse ISO. The member
+bytes, cache directory name and completion manifest matched. The
+probe also compared diagnostics for a truncated image, a missing
+path, a directory, an empty path and an exclusively locked source.
+The six smaller cache identity cases, cross-build cache reuse and
+all 22 Marcus startup cases matched the previous build.
+
+The Linux x64 headless probe read the same sparse layout under QEMU.
+It read the original handle after renaming the file and detected a
+short read after truncating it. The Windows ISO cache test also checks
+that reads beyond the measured image return an extent error and an
+in-range short read returns an I/O error. Strict C89 compilation
+covered Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. Both
+hosts matched 32 retained retail frame positions and reproduced
+their storyboard VMM seek pixels. Studio matched four retail sound
+requests. Marcus was relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-stream`.

@@ -51,6 +51,7 @@ extern "C"
 
     int mm_iso_leaf(const char *name, size_t length);
     int mm_iso_compare_names(const char *left, const char *right);
+    MMWide mm_iso_sector_offset(MMU32 sector);
     MMIsoResult mm_iso_read_root(MMWide image_bytes, MMIsoReadSector read_sector, void *context, MMIsoRecord *root);
 
     /* Start position at zero in the complete directory extent. Advances past a

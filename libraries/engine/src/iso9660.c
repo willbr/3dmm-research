@@ -17,7 +17,7 @@ struct MMIsoDirectory
     unsigned short ordered[MM_ISO_DIRECTORY_MAX_ENTRIES];
 };
 
-static MMWide sector_offset(MMU32 sector)
+MMWide mm_iso_sector_offset(MMU32 sector)
 {
     MMWide offset;
     offset.low = sector << 11;
@@ -30,7 +30,7 @@ static int extent_fits(MMWide image_bytes, MMU32 sector, MMU32 bytes)
     MMWide size;
     size.low = bytes;
     size.high = 0;
-    return mm_wide_compare(mm_wide_add(sector_offset(sector), size), image_bytes) <= 0;
+    return mm_wide_compare(mm_wide_add(mm_iso_sector_offset(sector), size), image_bytes) <= 0;
 }
 
 static int both32(const unsigned char *p, MMU32 *value)
@@ -111,9 +111,9 @@ MMIsoResult mm_iso_read_root(MMWide image_bytes, MMIsoReadSector read_sector, vo
 {
     unsigned char descriptor[MM_ISO_SECTOR_BYTES];
     MMU32 sector;
-    if (mm_wide_compare(sector_offset(17), image_bytes) > 0)
+    if (mm_wide_compare(mm_iso_sector_offset(17), image_bytes) > 0)
         return MM_ISO_SHORT_IMAGE;
-    for (sector = 16; sector < 80 && mm_wide_compare(sector_offset(sector + 1), image_bytes) <= 0; ++sector)
+    for (sector = 16; sector < 80 && mm_wide_compare(mm_iso_sector_offset(sector + 1), image_bytes) <= 0; ++sector)
     {
         MMU32 volume_sectors;
         MMIsoRecord record = {0};
@@ -130,7 +130,7 @@ MMIsoResult mm_iso_read_root(MMWide image_bytes, MMIsoReadSector read_sector, vo
             return MM_ISO_SECTOR_SIZE;
         if (!both32(descriptor + 80, &volume_sectors))
             return MM_ISO_ENDIAN;
-        if (mm_wide_compare(sector_offset(volume_sectors), image_bytes) > 0)
+        if (mm_wide_compare(mm_iso_sector_offset(volume_sectors), image_bytes) > 0)
             return MM_ISO_TRUNCATED;
         result = decode_record(image_bytes, descriptor + 156, sizeof(descriptor) - 156, &record);
         if (result != MM_ISO_OK)
@@ -234,7 +234,7 @@ MMIsoResult mm_iso_read_directory(MMWide image_bytes, MMIsoReadAt read_at, void 
         data = (unsigned char *)malloc(record->bytes);
         if (!data)
             result = MM_ISO_MEMORY;
-        else if (!read_at(context, sector_offset(record->sector), data, record->bytes))
+        else if (!read_at(context, mm_iso_sector_offset(record->sector), data, record->bytes))
             result = MM_ISO_READ_FAILED;
     }
     while (result == MM_ISO_OK)
@@ -334,7 +334,7 @@ MMIsoResult mm_iso_read_members(MMWide image_bytes, MMIsoReadAt read_at, void *c
             void *buffer = requests->buffer_at(requests->context, index, file->bytes);
             if (!buffer)
                 result = MM_ISO_MEMORY;
-            else if (!read_at(context, sector_offset(file->sector), buffer, file->bytes))
+            else if (!read_at(context, mm_iso_sector_offset(file->sector), buffer, file->bytes))
                 result = MM_ISO_READ_FAILED;
         }
         if (result != MM_ISO_OK)
