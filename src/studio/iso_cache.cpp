@@ -136,21 +136,6 @@ namespace fs = std::filesystem;
 }
 
 } // namespace
-const char *CacheParent::Resolve(void *context) noexcept
-{
-    auto &parent = *static_cast<CacheParent *>(context);
-    try
-    {
-        parent.path = fs::absolute(parent.directory).lexically_normal().u8string();
-        return parent.path.c_str();
-    }
-    catch (...)
-    {
-        parent.error = std::current_exception();
-        return nullptr;
-    }
-}
-
 std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &image, const std::string &directory,
                                                             const std::vector<std::string> &names)
 {
@@ -190,13 +175,12 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
 Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,
               ProductNames names)
 {
-    CacheParent parent{cacheDirectory, {}, {}};
-    const auto sourcePath = image.u8string();
+    const auto sourcePath = image.u8string(), parent = cacheDirectory.u8string();
     std::vector<MMIsoCacheSupplement> inputs;
     inputs.reserve(supplements.size());
     for (const auto &supplement : supplements)
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
-    const MMNativeIsoCacheRequest request{sourcePath.c_str(), nullptr, CacheParent::Resolve, &parent, inputs.data(),
+    const MMNativeIsoCacheRequest request{sourcePath.c_str(), parent.c_str(), inputs.data(),
                                           inputs.size(), MM::ISOFileClock, names == ProductNames::Lowercase,
                                           MM::ISOFileClock == MM_FILE_CLOCK_GNU_NANOSECONDS};
     MMNativeIsoCachePrepareFailure failure;
@@ -206,12 +190,12 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
     const std::unique_ptr<char, decltype(&std::free)> product(root, std::free), source(failure.source, std::free),
         failedPath(failure.output.path, std::free);
     if (result != MM_NATIVE_ISO_CACHE_PREPARED)
-        FailPrepare(result, failure, image, parent.error);
+        FailPrepare(result, failure, image, cacheDirectory);
     return {fs::u8path(product.get()), reused != 0};
 }
 
 [[noreturn]] void FailPrepare(MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure &failure,
-                              const fs::path &image, const std::exception_ptr &parentError)
+                             const fs::path &image, const fs::path &parent)
 {
     switch (result)
     {
@@ -222,8 +206,8 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
     case MM_NATIVE_ISO_CACHE_PREPARE_SOURCE:
         throw MM::CanonicalFileError(image, failure.native_error);
     case MM_NATIVE_ISO_CACHE_PREPARE_PARENT:
-        if (parentError)
-            std::rethrow_exception(parentError);
+        if (failure.native_error)
+            throw fs::filesystem_error("absolute", parent, MM::NativeFileError(failure.native_error));
         break;
     case MM_NATIVE_ISO_CACHE_PREPARE_DECODE:
         MM::ThrowIsoDecodeError(failure.scan.directory);

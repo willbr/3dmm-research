@@ -36,6 +36,13 @@ static unsigned process_id(void)
 }
 static void check_path_syntax(void)
 {
+#ifdef _WIN32
+    char normalized[] = "\\\\?\\C:\\one\\..\\cache\\.";
+    const char expected[] = "\\\\?\\C:\\cache\\";
+#else
+    char normalized[] = "/../absent/../cache/.";
+    const char expected[] = "/cache/";
+#endif
     char *joined;
     CHECK(!mm_native_path_is_absolute_utf8(NULL));
     CHECK(!mm_native_path_is_absolute_utf8(""));
@@ -64,6 +71,8 @@ static void check_path_syntax(void)
     CHECK(joined && !strcmp(joined, "/donn\xc3\xa9" "es/iso-cache"));
 #endif
     free(joined);
+    mm_native_lexical_normalize_utf8(normalized);
+    CHECK(!strcmp(normalized, expected));
 }
 
 static void check_utf8_file(void)

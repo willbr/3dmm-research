@@ -500,24 +500,23 @@ static void CheckPublication()
 
 static void CheckPreparationOrder(const fs::path &shortImage, const fs::path &missing)
 {
-    unsigned parentCalls = 0;
     const auto missingPath = missing.u8string();
     const auto imagePath = shortImage.u8string();
     MMNativeIsoCacheRequest request{};
     request.image = missingPath.c_str();
-    request.parent_context = &parentCalls;
-    request.resolve_parent = [](void *context) -> const char * {
-        ++*static_cast<unsigned *>(context);
-        return nullptr;
-    };
+#ifdef _WIN32
+    request.parent = "invalid-\xf0\x9f";
+#else
+    request.parent = "";
+#endif
     MMNativeIsoCachePrepareFailure failure;
     char *product = nullptr;
     int reused = -1;
     CHECK(mm_native_iso_cache_prepare(&request, &product, &reused, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_SOURCE);
-    CHECK(!parentCalls && failure.native_error && !failure.source && !failure.output.path);
+    CHECK(failure.native_error && !failure.source && !failure.output.path);
     request.image = imagePath.c_str();
     CHECK(mm_native_iso_cache_prepare(&request, &product, &reused, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_PARENT);
-    CHECK(parentCalls == 1 && !failure.native_error && !failure.source && !failure.output.path);
+    CHECK(failure.native_error && !failure.source && !failure.output.path);
     CHECK(!product && reused == -1);
 }
 
@@ -620,6 +619,10 @@ int main(int argc, char **argv)
                                                                  {"assets/bank.sf2", bank, sizeof(bank)}};
         const auto first = StudioISO::Prepare(image, cache, supplements);
         CHECK(!first.reused);
+        const auto relativeRoot = root.lexically_relative(fs::current_path());
+        const auto equivalent = (relativeRoot.empty() ? root : relativeRoot) / "absent" / ".." / "cache" / ".";
+        const auto warm = StudioISO::Prepare(image, equivalent, supplements);
+        CHECK(warm.reused && warm.root == first.root && !fs::exists(root / "absent"));
         CHECK(Read(first.root / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
         CHECK(Read(first.root / "Users/Melanie/BONGO.3MM") == "sample");
         CHECK(Read(first.root.parent_path() / "fonts/COMIC.TTF") == "font");

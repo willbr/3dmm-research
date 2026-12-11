@@ -51347,3 +51347,24 @@ embedded VMM round trip, and all seven Options workflows. Retail comparison
 matched eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and
 Marcus matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-native-iso-cache-path`.
+
+### Native ISO cache parent resolution
+
+Studio reused a cache created by the previous build when the override used
+forward slashes and parent traversal. The ISO cache fixture also reopened a
+cache through an equivalent relative path and checked that a missing image
+is diagnosed before a parent resolution failure. Marcus opened the retail
+ISO and rendered a frame while preserving the existing cache generation
+and its asset timestamps.
+
+The Windows path comparison matched C++ normalization for relative, drive,
+UNC, and device cache parents. The Linux runtime fixture checked POSIX root,
+parent traversal, and trailing separator handling. The Windows groups
+passed 54 tests on x64 and 27 on x86. Strict C89 compilation covered
+Windows x86, Linux x64, and macOS arm64.
+
+Studio passed configured and automatic ISO startup, managed stock
+admission, the embedded VMM round trip, and all seven Options workflows.
+Retail comparison matched eight Doraemon archives and 11,082 Nickelodeon
+chunks. Studio and Marcus matched three seeks and 240 playback positions
+on Text Acid. Evidence is in `tmp/c89-native-iso-cache-parent`.

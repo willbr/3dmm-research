@@ -6724,8 +6724,12 @@ Studio now checks the syntax of ISO cache overrides with the native C89
 path service. The same service joins the cache leaf to SDL's application
 preference directory.
 
-Next, move cache parent resolution and normalization from the shared C++
-adapter into the native ISO preparation path used by Studio and Marcus.
+Native ISO preparation now resolves and normalizes the cache parent for
+Studio and Marcus. Marcus joins its media cache directory and key in C89
+after SDL supplies the preference directory.
+
+Next, use the native preparation result for Studio's published ISO source
+identity and bundled asset paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

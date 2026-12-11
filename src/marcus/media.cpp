@@ -15,12 +15,6 @@ namespace
 {
 namespace fs = std::filesystem;
 
-void Require(bool ok, const char *message)
-{
-    if (!ok)
-        throw std::runtime_error(message);
-}
-
 template<class Host, class Operation> int Attempt(void *context, int error, Operation operation)
 {
     auto &host = *static_cast<Host *>(context);
@@ -35,7 +29,7 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
 
 struct MediaHost
 {
-    StudioISO::CacheParent cacheParent{};
+    std::unique_ptr<char, decltype(&SDL_free)> preferences{nullptr, SDL_free};
     std::exception_ptr failure{};
 
     static void FileError(void *context, MarcusMediaFileError operation, const char *candidate, int error)
@@ -56,23 +50,22 @@ struct MediaHost
         });
     }
 
-    static int BaseRequest(void *context, const char *directory, const char *key, MMNativeIsoCacheRequest *request)
+    static const char *PreferenceDirectory(void *context)
     {
-        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
-            const std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Marcus"), SDL_free);
-            Require(bool(preferences), "Cannot find the private Marcus media cache");
-            host.cacheParent.directory = fs::u8path(preferences.get()) / directory / key;
-            request->resolve_parent = StudioISO::CacheParent::Resolve;
-            request->parent_context = &host.cacheParent;
-            return 1;
-        });
+        auto &host = *static_cast<MediaHost *>(context);
+        host.preferences.reset(SDL_GetPrefPath("3DMMForever", "Marcus"));
+        if (!host.preferences)
+            Attempt<MediaHost>(context, 0, [](MediaHost &) -> int {
+                throw std::runtime_error("Cannot find the private Marcus media cache");
+            });
+        return host.preferences.get();
     }
 
-    static void BaseError(void *context, const char *image, MMNativeIsoCachePrepareResult result,
+    static void BaseError(void *context, const MMNativeIsoCacheRequest *request, MMNativeIsoCachePrepareResult result,
                           const MMNativeIsoCachePrepareFailure *failure)
     {
-        Attempt<MediaHost>(context, 0, [&](MediaHost &host) -> int {
-            StudioISO::FailPrepare(result, *failure, fs::u8path(image), host.cacheParent.error);
+        Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
+            StudioISO::FailPrepare(result, *failure, fs::u8path(request->image), fs::u8path(request->parent));
         });
     }
 
@@ -180,8 +173,9 @@ try
                                      }, MediaHost::ImportIsoError, marcus_install_community_pack_sdl,
                                      MediaHost::InstallerError, SDL_Delay, MediaHost::PathError};
     const MarcusMediaServices services{&host, executable ? executable : "", workspace, MM::CacheFileClock,
-                                        MM::ISOFileClock, nullptr, nullptr, MediaHost::FileError, MediaHost::BaseRequest,
-                                        mm_native_iso_cache_prepare, MediaHost::BaseError, &packs, marcus_prepare_media_pack_files,
+                                        MM::ISOFileClock, nullptr, nullptr, MediaHost::FileError,
+                                        MediaHost::PreferenceDirectory, nullptr, MediaHost::BaseError, &packs,
+                                        marcus_prepare_media_pack_files,
                                         MediaHost::PackError, nullptr};
     switch (marcus_prepare_media_inputs(options, &output, &services))
     {

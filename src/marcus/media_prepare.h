@@ -43,12 +43,14 @@ typedef struct MarcusMediaServices
     MMFileMetadataResult (*read_metadata)(void *, MarcusMediaSource, const char *path, MMFileClock,
                                            MMFileMetadata *, int *error);
     void (*file_error)(void *, MarcusMediaFileError, const char *path, int error);
-    /* Supply the cache parent or its resolver. The ISO service transfers the
-     * root to the coordinator, which lends diagnostics to base_error. */
-    int (*base_request)(void *, const char *cache_directory, const char *cache_key, MMNativeIsoCacheRequest *);
-    MMNativeIsoCachePrepareResult (*prepare_base)(const MMNativeIsoCacheRequest *, char **root, int *reused,
+    /* Borrow the preference directory until media preparation returns. The
+     * ISO service defaults to native preparation and transfers the root to
+     * the coordinator. The request and diagnostics are borrowed by base_error. */
+    const char *(*preference_directory)(void *);
+    MMNativeIsoCachePrepareResult (*prepare_base)(void *, const MMNativeIsoCacheRequest *, char **root, int *reused,
                                                   MMNativeIsoCachePrepareFailure *);
-    void (*base_error)(void *, const char *image, MMNativeIsoCachePrepareResult, const MMNativeIsoCachePrepareFailure *);
+    void (*base_error)(void *, const MMNativeIsoCacheRequest *, MMNativeIsoCachePrepareResult,
+                       const MMNativeIsoCachePrepareFailure *);
     const MarcusMediaPackFiles *pack_files;
     MarcusMediaPackResult (*prepare_pack)(const MMStockExpansionDefinition *, const char *root, const char *target,
                                           const MarcusMediaPackInput *, const MarcusMediaPackFiles *, int *publish_error);

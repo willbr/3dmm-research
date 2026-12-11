@@ -1,35 +1,12 @@
 #include "media_prepare.h"
 #include "mm/native_files.h"
+#include "mm/native_path.h"
 #include "mm/sha256.h"
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 
 enum { MARCUS_MEDIA_CACHE_KEY_LENGTH = 24 };
-
-static char *media_child(const char *parent, const char *leaf)
-{
-    const size_t prefix = strlen(parent), suffix = strlen(leaf);
-    size_t start = prefix;
-    char *path;
-    int separator = prefix && !mm_native_is_separator(parent[prefix - 1]);
-    if (suffix > (size_t)-1 - 2 || prefix > (size_t)-1 - suffix - 2)
-        return NULL;
-    path = malloc(prefix + suffix + 2);
-    if (!path)
-        return NULL;
-    memcpy(path, parent, prefix);
-#ifdef _WIN32
-    /* A drive name alone retains drive-relative lookup. */
-    if (prefix == 2 && parent[1] == ':' &&
-        ((parent[0] >= 'A' && parent[0] <= 'Z') || (parent[0] >= 'a' && parent[0] <= 'z')))
-        separator = 0;
-#endif
-    if (separator)
-        path[start++] = (char)mm_native_separator();
-    memcpy(path + start, leaf, suffix + 1);
-    return path;
-}
 
 static MarcusMediaResult resolve_candidate(const MarcusMediaServices *host, MarcusMediaSource source,
                                             MarcusMediaLocation location, const char *leaf, char **path)
@@ -43,7 +20,7 @@ static MarcusMediaResult resolve_candidate(const MarcusMediaServices *host, Marc
     if (!specified)
     {
         const char *parent = location == MARCUS_MEDIA_BESIDE_EXECUTABLE ? host->beside : host->workspace;
-        joined = media_child(parent, leaf);
+        joined = mm_native_child_path_utf8(parent, leaf);
         if (!joined)
             return MARCUS_MEDIA_MEMORY;
         candidate = joined;
@@ -118,13 +95,16 @@ static int hash_source(MMSha256 *hash, const MarcusMediaServices *host, MarcusMe
     return 1;
 }
 
-static int prepare_base(const MarcusMediaServices *host, char *const paths[MARCUS_MEDIA_SOURCE_COUNT], char **root)
+static MarcusMediaResult prepare_base(const MarcusMediaServices *host, char *const paths[MARCUS_MEDIA_SOURCE_COUNT],
+                                      char **root)
 {
     MMSha256 hash;
     MMNativeIsoCacheRequest request = {0};
     MMNativeIsoCachePrepareFailure failure;
     MMNativeIsoCachePrepareResult result;
     char digest[MM_SHA256_TEXT_BYTES];
+    const char *preferences;
+    char *directory, *parent;
     int i, reused;
     mm_sha256_init(&hash);
     for (i = MARCUS_MEDIA_DORAEMON; i < MARCUS_MEDIA_SOURCE_COUNT; ++i)
@@ -132,29 +112,40 @@ static int prepare_base(const MarcusMediaServices *host, char *const paths[MARCU
         if (!paths[i])
             mm_sha256_update(&hash, "\n", 1);
         else if (!hash_source(&hash, host, (MarcusMediaSource)i, paths[i]))
-            return 0;
+            return MARCUS_MEDIA_HOST_ERROR;
     }
     mm_sha256_digest(&hash, digest);
     digest[MARCUS_MEDIA_CACHE_KEY_LENGTH] = '\0';
-    if (!host->base_request(host->context, "media-cache-v1", digest, &request))
-        return 0;
+    preferences = host->preference_directory(host->context);
+    if (!preferences)
+        return MARCUS_MEDIA_HOST_ERROR;
+    directory = mm_native_child_path_utf8(preferences, "media-cache-v1");
+    if (!directory)
+        return MARCUS_MEDIA_MEMORY;
+    parent = mm_native_child_path_utf8(directory, digest);
+    free(directory);
+    if (!parent)
+        return MARCUS_MEDIA_MEMORY;
     request.image = paths[MARCUS_MEDIA_BASE];
+    request.parent = parent;
     request.file_clock = host->iso_clock;
     request.lowercase_product = 1;
     request.reject_empty_image = host->iso_clock == MM_FILE_CLOCK_GNU_NANOSECONDS;
-    result = host->prepare_base(&request, root, &reused, &failure);
+    result = host->prepare_base ? host->prepare_base(host->context, &request, root, &reused, &failure)
+                                : mm_native_iso_cache_prepare(&request, root, &reused, &failure);
     if (result != MM_NATIVE_ISO_CACHE_PREPARED)
-        host->base_error(host->context, request.image, result, &failure);
+        host->base_error(host->context, &request, result, &failure);
+    free(parent);
     free(failure.source);
     free(failure.output.path);
-    return result == MM_NATIVE_ISO_CACHE_PREPARED;
+    return result == MM_NATIVE_ISO_CACHE_PREPARED ? MARCUS_MEDIA_READY : MARCUS_MEDIA_HOST_ERROR;
 }
 
 static MarcusMediaResult prepare_pack(const MarcusMediaServices *host, const char *root,
                                       const MarcusMediaPackInput *input)
 {
     const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(input->id);
-    char *target = media_child(root, definition->source_title);
+    char *target = mm_native_child_path_utf8(root, definition->source_title);
     MarcusMediaPackResult result;
     int error = 0;
     if (!target)
@@ -254,8 +245,8 @@ static MarcusMediaResult publish_media(const MarcusMediaOutput *output, const Ma
                                        char *const paths[MARCUS_MEDIA_SOURCE_COUNT])
 {
     MarcusMediaResult result = MARCUS_MEDIA_MEMORY;
-    char *product = media_child(root, "3D Movie Maker");
-    char *path = product ? media_child(product, ".marcus-media") : NULL;
+    char *product = mm_native_child_path_utf8(root, "3D Movie Maker");
+    char *path = product ? mm_native_child_path_utf8(product, ".marcus-media") : NULL;
     void *marker = NULL;
     if (!path)
         goto done;
@@ -279,7 +270,7 @@ static MarcusMediaResult publish_media(const MarcusMediaOutput *output, const Ma
     if (output->resources)
     {
         free(path);
-        path = media_child(product, "3dmovie.chk");
+        path = mm_native_child_path_utf8(product, "3dmovie.chk");
         if (!path)
             goto done;
         if (!copy_path(output->resources, output->resources_size, path))
@@ -337,11 +328,9 @@ MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options,
     result = resolve_media(host, MARCUS_MEDIA_FRANKIE, options->frankie_zip, &paths[MARCUS_MEDIA_FRANKIE]);
     if (result != MARCUS_MEDIA_READY)
         goto done;
-    if (!prepare_base(host, paths, &root))
-    {
-        result = MARCUS_MEDIA_HOST_ERROR;
+    result = prepare_base(host, paths, &root);
+    if (result != MARCUS_MEDIA_READY)
         goto done;
-    }
     result = prepare_packs(host, root, paths);
     if (result == MARCUS_MEDIA_READY)
         result = publish_media(output, host, root, paths);

@@ -396,7 +396,7 @@ MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCache
     MMNativeIsoImage image = {0};
     MMIsoCachePlan *plan = NULL;
     char *source = NULL;
-    const char *parent;
+    char *parent = NULL;
     MMFilePathResult path_status;
     MMFileMetadata metadata;
     MMFileMetadataResult metadata_status;
@@ -412,12 +412,28 @@ MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCache
         return MM_NATIVE_ISO_CACHE_PREPARE_MEMORY;
     if (path_status != MM_FILE_PATH_FOUND)
         return MM_NATIVE_ISO_CACHE_PREPARE_SOURCE;
-    parent = request->resolve_parent ? request->resolve_parent(request->parent_context) : request->parent;
+#ifdef _WIN32
+    /* The Windows adapter historically passed an empty absolute result
+     * onward to publication, which reports the invalid cache directory. */
+    if (request->parent && !*request->parent)
+    {
+        parent = mm_native_child_path_utf8("", "");
+        if (!parent)
+        {
+            result = MM_NATIVE_ISO_CACHE_PREPARE_MEMORY;
+            goto done;
+        }
+    }
+    else
+#endif
+    if (request->parent)
+        parent = mm_native_absolute_path_utf8_result(request->parent, &failure->native_error);
     if (!parent)
     {
         result = MM_NATIVE_ISO_CACHE_PREPARE_PARENT;
         goto done;
     }
+    mm_native_lexical_normalize_utf8(parent);
     failure->scan.directory = mm_native_iso_open(&image, source, &failure->native_error);
     if (failure->native_error)
     {
@@ -465,6 +481,7 @@ MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCache
         result = MM_NATIVE_ISO_CACHE_PREPARE_PUBLICATION;
 
 done:
+    free(parent);
     mm_iso_cache_plan_destroy(plan);
     mm_native_iso_close(&image);
     if (result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE || result == MM_NATIVE_ISO_CACHE_PREPARE_TIME)

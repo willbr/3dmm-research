@@ -113,18 +113,19 @@ static void file_error(void *context, MarcusMediaFileError operation, const char
     test->native_error = error;
 }
 
-static int base_request(void *context, const char *directory, const char *key, MMNativeIsoCacheRequest *request)
+static const char *preference_directory(void *context)
 {
-    Fixture *test = (Fixture *)context;
-    CHECK(!strcmp(directory, "media-cache-v1") && test->cache_key && !strcmp(key, test->cache_key));
-    request->parent_context = test;
-    return record(test, "prepare", "base");
+    return record(context, "prepare", "base") ? "preferences" MEDIA_SEPARATOR : NULL;
 }
 
-static MMNativeIsoCachePrepareResult prepare_base(const MMNativeIsoCacheRequest *request, char **root, int *reused,
+static MMNativeIsoCachePrepareResult prepare_base(void *context, const MMNativeIsoCacheRequest *request,
+                                                  char **root, int *reused,
                                                   MMNativeIsoCachePrepareFailure *failure)
 {
-    const Fixture *test = request->parent_context;
+    static const char prefix[] = "preferences" MEDIA_SEPARATOR "media-cache-v1" MEDIA_SEPARATOR;
+    const Fixture *test = context;
+    CHECK(test->cache_key && !strncmp(request->parent, prefix, sizeof(prefix) - 1) &&
+          !strcmp(request->parent + sizeof(prefix) - 1, test->cache_key));
     CHECK(request->lowercase_product && !request->supplement_count &&
           request->file_clock == MM_FILE_CLOCK_UNIX_NANOSECONDS_64 &&
           !strcmp(request->image, test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE]));
@@ -138,12 +139,12 @@ static MMNativeIsoCachePrepareResult prepare_base(const MMNativeIsoCacheRequest 
     return MM_NATIVE_ISO_CACHE_PREPARED;
 }
 
-static void base_error(void *context, const char *image, MMNativeIsoCachePrepareResult result,
+static void base_error(void *context, const MMNativeIsoCacheRequest *request, MMNativeIsoCachePrepareResult result,
                        const MMNativeIsoCachePrepareFailure *failure)
 {
     Fixture *test = context;
     CHECK(result == MM_NATIVE_ISO_CACHE_PREPARE_DECODE && !failure->source && !failure->output.path);
-    CHECK(!strcmp(image, test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE]));
+    CHECK(!strcmp(request->image, test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE]));
     record(test, "scan", "base");
 }
 
@@ -195,7 +196,7 @@ static void expect_output(Fixture *test, const MarcusMediaOptions *options, cons
 {
     MarcusMediaPackFiles packs = {0};
     MarcusMediaServices host = {NULL, "beside" MEDIA_SEPARATOR, "workspace", MM_FILE_CLOCK_UNIX_NANOSECONDS,
-                                MM_FILE_CLOCK_UNIX_NANOSECONDS_64, resolve, metadata, file_error, base_request,
+                                MM_FILE_CLOCK_UNIX_NANOSECONDS_64, resolve, metadata, file_error, preference_directory,
                                 prepare_base, base_error, NULL, prepare_pack, pack_error, mark_media};
     host.context = test;
     host.pack_files = &packs;

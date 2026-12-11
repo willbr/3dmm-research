@@ -77,8 +77,6 @@ typedef struct MMNativeIsoCacheRequest
 {
     const char *image;
     const char *parent;
-    const char *(*resolve_parent)(void *context);
-    void *parent_context;
     const MMIsoCacheSupplement *supplements;
     size_t supplement_count;
     MMFileClock file_clock;
@@ -111,10 +109,9 @@ typedef struct MMNativeIsoCachePrepareFailure
 
 /* Resolve the image, read its retail directory, assemble the plan, and
  * publish through the native cache. Borrow request strings and supplements.
- * Supply a normalized absolute UTF-8 parent directly, or use resolve_parent
- * to obtain it after image path resolution and before opening the image.
- * A resolver returns a borrowed path or NULL on failure. A successful
- * result owns product. On failure product and reused remain untouched.
+ * Resolve and normalize the UTF-8 parent after resolving the image path
+ * and before opening the image. A successful result owns product. On
+ * failure product and reused remain untouched.
  * Diagnostics are initialized on every call. Free failure.source and
  * failure.output.path with free(). The missing filename is static. */
 MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *, char **product,

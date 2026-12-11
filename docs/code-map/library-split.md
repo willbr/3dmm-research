@@ -4527,16 +4527,17 @@ Cache reuse follows manifest links, requires exact bytes and EOF, and
 checks each asset's regular-file size. A symbolic link at the
 generation or asset leaf prevents reuse. Windows junctions retain
 their distinct type.
-`mm_native_iso_cache_prepare` resolves the source, opens and scans the
-disc, collects its size and modification time, finishes the plan, and
-publishes it. The C89 owner releases the image and plan before returning.
+`mm_native_iso_cache_prepare` resolves the source, normalizes the cache
+parent, opens and scans the disc, collects its size and modification time,
+finishes the plan, and publishes it. The C89 owner releases the image,
+normalized path, and plan before returning.
 `mm-file-identity` supplies the same native source and metadata services
-used by the Marcus expansion cache. The ISO adapter supplies the
-historical file-clock representation and resolves the cache parent
-when requested, preserving the order and formatting of path diagnostics.
-C callers may pass an absolute, normalized parent directly. The member
-reader also opens and closes the image in C and borrows output buffers.
-Marcus's C media coordinator calls native preparation and owns the
+used by the Marcus expansion cache. The ISO adapters supply the
+historical file-clock representation and format the native diagnostics.
+The member reader also opens and closes the image in C and borrows output
+buffers.
+Marcus's C media coordinator appends the media cache directory and key to
+the SDL preference directory. It calls native preparation and owns the
 returned root through expansion installation. It builds the retail
 product and resource paths, opens the UTF-8 media marker for append,
 and then copies the paths to the caller.
