@@ -2,6 +2,7 @@
 #include "mm/nick_expansion.h"
 #include "mm/nick_sources.h"
 #include "mm/sha256.h"
+#include "mm/stock_iso.h"
 #include "nick_images.h"
 #include <chrono>
 #include <cstdio>
@@ -166,6 +167,73 @@ const char *discNames[] = {"ACTOR.NTH", "BKGDS.3CN", "BKGDS.NTH", "MTRL.NTH", "M
                            "PROP.NTH",  "SNDS.3CN",  "SOUND.NTH", "TDFS.3CN", "TMPLS.3CN"};
 const char *expNames[] = {"NICKACTOR.3TH", "NICKBKGDS.3CN", "NICKBKGDS.3TH", "NICKMTRL.3TH", "NICKMTRLS.3CN",
                           "NICKPROP.3TH",  "NICKSNDS.3CN",  "NICKSOUND.3TH", "NICKTDFS.3CN", "NICKTMPLS.3CN"};
+void CheckStockIsoRequests()
+{
+    struct Trace
+    {
+        bool doraemon = false;
+        unsigned calls = 0, fail = 0;
+        unsigned char bytes[MM_NICK_INPUT_COUNT] = {};
+    } trace;
+    const auto read = [](void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views) -> int {
+        auto &trace = *static_cast<Trace *>(context);
+        static const char *const doraemon[] = {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN",
+            "DORAPROP.3TH", "DORASNDS.3CN", "DORASNDS.3TH", "DORATMPL.3CN"};
+        const auto call = ++trace.calls;
+        if (trace.doraemon)
+        {
+            Check(call == 1 && disc == MM_STOCK_ISO_EXPANSION_DISC && !views);
+            Check(!std::strcmp(batch->directory, "CONTENTS") && batch->count == sizeof(doraemon) / sizeof(doraemon[0]));
+            for (std::size_t i = 0; i < batch->count; ++i)
+                Check(!std::strcmp(batch->names[i], doraemon[i]));
+        }
+        else if (call == 1)
+        {
+            Check(disc == MM_STOCK_ISO_EXPANSION_DISC && views);
+            Check(!std::strcmp(batch->directory, "NICK3D") && batch->count == MM_NICK_BASE_INPUT);
+            for (std::size_t i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
+                Check(!std::strcmp(batch->names[i], discNames[i]));
+            Check(!std::strcmp(batch->names[MM_NICK_PALETTE_INPUT], "NICK3D.CHK"));
+            for (std::size_t i = 0; i < batch->count; ++i)
+                views[i] = {trace.bytes + i, 1};
+        }
+        else
+        {
+            Check(call == 2 && disc == MM_STOCK_ISO_BASE_DISC && views);
+            Check(!std::strcmp(batch->directory, "3DMOVIE") && batch->count == 1);
+            Check(!std::strcmp(batch->names[0], "3DMOVIE.CHK"));
+            *views = {trace.bytes + MM_NICK_BASE_INPUT, 1};
+        }
+        return call != trace.fail;
+    };
+    MMNickSourceBytes sources[MM_NICK_INPUT_COUNT];
+    const char marker = 0;
+    for (auto &source : sources)
+        source = {&marker, 1};
+    Check(mm_stock_read_iso_sources(MM_STOCK_FRANKIE, 1, 1, read, &trace, sources) == MM_STOCK_ISO_LOOSE_ONLY);
+    Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 0, 1, read, &trace, sources) == MM_STOCK_ISO_NEEDS_SUPPORT);
+    Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 1, 0, read, &trace, sources) == MM_STOCK_ISO_NEEDS_SUPPORT);
+    Check(!trace.calls);
+    trace.doraemon = true;
+    Check(mm_stock_read_iso_sources(MM_STOCK_DORAEMON, 0, 0, read, &trace, sources) == MM_STOCK_ISO_OK);
+    Check(trace.calls == 1);
+
+    trace.doraemon = false;
+    for (unsigned failed : {1U, 2U})
+    {
+        trace.calls = 0;
+        trace.fail = failed;
+        Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 1, 1, read, &trace, sources) == MM_STOCK_ISO_READ_FAILED);
+        Check(trace.calls == failed);
+        for (const auto &source : sources)
+            Check(source.data == &marker && source.size == 1);
+    }
+    trace.calls = trace.fail = 0;
+    Check(mm_stock_read_iso_sources(MM_STOCK_NICK, 1, 1, read, &trace, sources) == MM_STOCK_ISO_OK);
+    Check(trace.calls == 2);
+    for (std::size_t i = 0; i < MM_NICK_INPUT_COUNT; ++i)
+        Check(sources[i].data == trace.bytes + i && sources[i].size == 1);
+}
 void CheckSourceDigests()
 {
     MMNickSourceBytes sources[MM_NICK_INPUT_COUNT];
@@ -408,6 +476,7 @@ int main(int argc, char **argv)
     fs::create_directories(root);
     Check(fs::is_empty(root));
     ImageRules();
+    CheckStockIsoRequests();
     CheckSourceDigests();
     Fixtures(root);
     return 0;

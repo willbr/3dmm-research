@@ -5,6 +5,7 @@
 #include "mm/nick_expansion.h"
 #include "mm/nick_fixup_json.h"
 #include "mm/nick_import.h"
+#include "mm/stock_iso.h"
 #include <array>
 #include <cstring>
 #include <exception>
@@ -352,38 +353,60 @@ struct NickImportFiles
     }
 };
 
+struct IsoSources
+{
+    const fs::path &image, &baseImage;
+    std::map<std::string, Bytes> expansion, base;
+    std::exception_ptr error;
+
+    static int Read(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views) noexcept
+    {
+        auto &host = *static_cast<IsoSources *>(context);
+        try
+        {
+            const auto &image = disc == MM_STOCK_ISO_BASE_DISC ? host.baseImage : host.image;
+            auto &files = disc == MM_STOCK_ISO_BASE_DISC ? host.base : host.expansion;
+            files = StudioISO::ReadFiles(image, batch->directory,
+                                         std::vector<std::string>(batch->names, batch->names + batch->count));
+            if (views)
+                for (std::size_t index = 0; index < batch->count; ++index)
+                {
+                    const auto &file = files.at(batch->names[index]);
+                    views[index] = {file.data(), file.size()};
+                }
+            return 1;
+        }
+        catch (...) { host.error = std::current_exception(); return 0; }
+    }
+};
+
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
     if (!fs::is_directory(output) || !fs::is_empty(output))
         throw std::runtime_error("ISO output must be empty staging");
-    if (id == Id::Frankie)
+    IsoSources sources{iso, baseISO, {}, {}, {}};
+    std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> inputs;
+    switch (mm_stock_read_iso_sources(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(),
+                                     IsoSources::Read, &sources, inputs.data()))
+    {
+    case MM_STOCK_ISO_OK:
+        break;
+    case MM_STOCK_ISO_LOOSE_ONLY:
         throw std::runtime_error("Install Frankie's Expansion from its extracted content folder");
+    case MM_STOCK_ISO_NEEDS_SUPPORT:
+        throw std::runtime_error("Nickelodeon ISO installation needs the base-game ISO and image fixups");
+    case MM_STOCK_ISO_READ_FAILED:
+        std::rethrow_exception(sources.error);
+    }
     if (id == Id::Doraemon)
     {
-        auto files = StudioISO::ReadFiles(iso, "CONTENTS", Definitions()[1].files);
-        for (const auto &file : files)
+        for (const auto &file : sources.expansion)
             Write(output / file.first, file.second);
         return;
     }
-    if (baseISO.empty() || fixups.empty())
-        throw std::runtime_error("Nickelodeon ISO installation needs the base-game ISO and image fixups");
-    std::vector<std::string> discNames;
-    discNames.reserve(MM_NICK_BASE_INPUT);
-    for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
-        discNames.emplace_back(mm_nick_input(index).leaf);
-    auto source = StudioISO::ReadFiles(iso, mm_nick_input(0).directory, discNames);
-    const auto baseInput = mm_nick_input(MM_NICK_BASE_INPUT);
-    auto base = StudioISO::ReadFiles(baseISO, baseInput.directory, {baseInput.leaf}).at(baseInput.leaf);
     FixupZip zip(fixups);
     auto rawManifest = zip.Get("manifest.json", MM_NICK_FIXUP_MAX_MANIFEST_BYTES);
-    std::array<MMNickSourceBytes, MM_NICK_INPUT_COUNT> inputs;
-    for (std::size_t index = 0; index < MM_NICK_BASE_INPUT; ++index)
-    {
-        const auto &file = source.at(mm_nick_input(index).leaf);
-        inputs[index] = {file.data(), file.size()};
-    }
-    inputs[MM_NICK_BASE_INPUT] = {base.data(), base.size()};
     MMNickFixupPlan *decoded = nullptr;
     MMNickFixupFieldError error{};
     const auto result = mm_nick_fixup_read_json(rawManifest.data(), rawManifest.size(), inputs.data(), zip.archive.get(),

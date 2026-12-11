@@ -49617,3 +49617,22 @@ Both hosts matched the storyboard VMM seek image and 32 retained retail
 scene-cut positions. Studio matched all four retail sound requests. The
 member reader compiled in strict C89 mode for Windows x86, Linux x64 and
 arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-members`.
+
+### Plan stock expansion ISO requests in C89 (11 December 2026)
+
+The request tests covered Doraemon's single eight-archive batch, Frankie's
+folder-only admission, and Nickelodeon's eleven expansion files followed by
+the base archive. They checked the first failed read, the absence of reads
+when either supporting input was missing, and preservation of the caller's
+source views on failure. Studio imported all eight Doraemon archives from
+the original ISO and each matched the disc bytes. The Nickelodeon request
+ordering and failure cases used the callback fixture.
+
+Thirteen selected x64 tests and ten x86 tests passed. All seven Studio stock
+expansion workflow checks and all nine V3DMM workflow checks passed. Five
+VMM exports kept their dependency names, order and archive hashes. Both
+hosts matched the previous storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+The request planner compiled for Windows x86, Linux x64 and arm64 macOS
+with strict C89 syntax checks. Marcus was relaunched. Evidence is in
+`tmp/c89-stock-iso-plan`.

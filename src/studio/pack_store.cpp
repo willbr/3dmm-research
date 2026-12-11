@@ -6,6 +6,7 @@
 #include "mm/managed_preferences.h"
 #include "mm/nick_sources.h"
 #include "mm/stock_content.h"
+#include "mm/stock_iso.h"
 #include <algorithm>
 #include <exception>
 #include <fstream>
@@ -387,8 +388,10 @@ const std::array<Definition, 3> &Definitions()
           "Doraemon Character Kit",
           "DORAEMON",
           mm_managed_pack_default_source(MM_STOCK_DORAEMON),
-          {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN", "DORAPROP.3TH", "DORASNDS.3CN",
-           "DORASNDS.3TH", "DORATMPL.3CN"}},
+          [] {
+              const auto batch = mm_stock_doraemon_iso();
+              return std::vector<std::string>(batch.names, batch.names + batch.count);
+          }()},
          {Id::Frankie,
           mm_managed_pack_key(MM_STOCK_FRANKIE),
           "Frankie's Expansion",

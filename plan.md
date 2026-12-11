@@ -6291,9 +6291,16 @@ selected folder, resolves and reads each member in request order, and
 reports the first failure and its request index. Studio supplies file
 reads and byte buffers keyed by the caller's original spelling.
 
-Next, move the stock expansion ISO request planning into C89. Reuse the
-Nickelodeon source catalogue to request its expansion and base-disc files,
-and keep Doraemon's archive set and the existing importer diagnostics.
+C89 now plans the stock expansion ISO requests. Nickelodeon uses its source
+catalogue to read the eleven expansion members before the base archive. It
+publishes the source views after both reads succeed. Doraemon uses one
+eight-archive catalogue for ISO import and managed-pack validation. Studio
+supplies native reads and reports the existing importer diagnostics.
+
+Next, move the stock expansion ISO import sequence after the reads into C89.
+Preserve Doraemon's archive write order and Nickelodeon's fixup admission,
+workspace acquisition and reconstruction order. Studio supplies native
+operations and diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
