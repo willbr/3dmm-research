@@ -16,6 +16,11 @@ enum { MM_NATIVE_STAGE_OK, MM_NATIVE_STAGE_MEMORY, MM_NATIVE_STAGE_FAILED };
  * flat leaf names an unused file there. The caller owns any file it creates.
  * Closing releases the path strings and removes the directory if empty. */
 MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status);
+/* As above, with a caller-specified collision limit. Publish a native
+ * directory creation error when creation fails for a reason other than
+ * a name collision. Other outcomes leave the error code zero. */
+MMNativeStage *mm_native_stage_open_limited(const char *parent, const char *prefix, const char *leaf,
+                                          unsigned attempts, int *status, int *native_error);
 /* Count the parent prefix of a UTF-8 destination, including its last
  * separator or a Windows drive prefix. A bare filename has no prefix. */
 size_t mm_native_stage_parent_bytes(const char *destination);
@@ -31,6 +36,9 @@ MMNativeStage *mm_native_stage_open_movie(const struct MMBlockFileServices *, co
 const char *mm_native_stage_directory(const MMNativeStage *);
 const char *mm_native_stage_path(const MMNativeStage *);
 void mm_native_stage_close(MMNativeStage *);
+/* Release a plain directory reservation after the caller has taken over
+ * cleanup. This performs no filesystem operations. */
+void mm_native_stage_disown(MMNativeStage *);
 /* Owner callback for APIs that carry an opaque stage. */
 void mm_native_stage_release(void *);
 

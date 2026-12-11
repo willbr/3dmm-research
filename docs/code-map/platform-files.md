@@ -104,6 +104,13 @@ bytes. Windows uses append access and shares reads and writes. POSIX uses
 `O_APPEND` without the cooperative lock used by the ordinary open service.
 Marcus holds the append handle through media path publication.
 
+Marcus pack imports use the shared stage reservation with a 32-name
+limit. On POSIX the reservation uses private permissions and the output
+directory uses the ordinary umask before publication. The rename
+service preserves each platform's destination replacement rules and
+reports the native error code. Marcus's stage cleanup callback removes
+the private directory before the C owner releases its paths.
+
 ## POSIX backend
 
 `native_files_posix.c` supplies macOS/Linux file descriptors, native byte

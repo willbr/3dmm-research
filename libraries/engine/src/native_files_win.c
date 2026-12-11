@@ -518,6 +518,31 @@ int mm_native_directory_publish_utf8(const char *source, const char *destination
     return mm_native_path_rename_utf8(source, destination);
 }
 
+static DWORD wide_path_error(int status)
+{
+    if (status == MM_NATIVE_FILE_OPEN_MEMORY)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (status == MM_NATIVE_FILE_OPEN_ENCODING)
+        return ERROR_NO_UNICODE_TRANSLATION;
+    return ERROR_INVALID_NAME;
+}
+
+int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
+{
+    int from_status, to_status;
+    WCHAR *from = wide_path(source, &from_status), *to = wide_path(destination, &to_status);
+    DWORD result;
+    if (!from || !to)
+        result = wide_path_error(from ? to_status : from_status);
+    else
+        result = MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS : GetLastError();
+    free(from);
+    free(to);
+    if (error)
+        *error = (int)result;
+    return result == ERROR_SUCCESS;
+}
+
 #ifdef FILE_RENAME_FLAG_POSIX_SEMANTICS
 static int replace_shared_file(const WCHAR *source, const WCHAR *destination)
 {
@@ -564,24 +589,34 @@ int mm_native_path_replace_utf8(const char *source, const char *destination)
     free(to);
     return result;
 }
-int mm_native_directory_create_exclusive_utf8(const char *path)
+int mm_native_directory_create_utf8(const char *path, int private_directory, int *error)
 {
-    WCHAR *wide = wide_path(path, NULL);
-    DWORD error;
+    int status;
+    WCHAR *wide = wide_path(path, &status);
+    DWORD code;
     int result = MM_NATIVE_DIRECTORY_ERROR;
-    if (wide)
+    (void)private_directory;
+    if (!wide)
+        code = wide_path_error(status);
+    else if (CreateDirectoryW(wide, NULL))
     {
-        if (CreateDirectoryW(wide, NULL))
-            result = MM_NATIVE_DIRECTORY_CREATED;
-        else
-        {
-            error = GetLastError();
-            if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS)
-                result = MM_NATIVE_DIRECTORY_EXISTS;
-        }
+        code = ERROR_SUCCESS;
+        result = MM_NATIVE_DIRECTORY_CREATED;
     }
+    else
+    {
+        code = GetLastError();
+        if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
+            result = MM_NATIVE_DIRECTORY_EXISTS;
+    }
+    if (error)
+        *error = (int)code;
     free(wide);
     return result;
+}
+int mm_native_directory_create_exclusive_utf8(const char *path)
+{
+    return mm_native_directory_create_utf8(path, 1, NULL);
 }
 int mm_native_directory_remove_utf8(const char *path)
 {

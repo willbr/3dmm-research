@@ -1,0 +1,95 @@
+#include "media_pack.h"
+#include "mm/native_path.h"
+#include "mm/native_stage.h"
+
+enum { STAGE_ATTEMPTS = 32 };
+
+typedef struct PackStage
+{
+    const MarcusMediaPackFiles *host;
+    const char *target, *source_title;
+    MMNativeStage *stage;
+    int publish_error;
+} PackStage;
+
+static int scan(void *context, MarcusMediaPackDirectory directory, MarcusMediaPackVisit visit, void *receiver)
+{
+    const PackStage *stage = context;
+    const char *path = directory == MARCUS_MEDIA_PACK_TARGET ? stage->target : mm_native_stage_path(stage->stage);
+    return stage->host->scan(stage->host->context, path, visit, receiver);
+}
+
+static MarcusMediaPackResult reserve(void *context)
+{
+    PackStage *stage = context;
+    const char *parent = stage->host->stage_parent(stage->host->context);
+    int status, error;
+    if (!parent)
+        return MARCUS_MEDIA_PACK_HOST_ERROR;
+    stage->stage = mm_native_stage_open_limited(parent, ".media-", stage->source_title, STAGE_ATTEMPTS, &status, &error);
+    if (stage->stage)
+        return MARCUS_MEDIA_PACK_OK;
+    if (status == MM_NATIVE_STAGE_MEMORY)
+        return MARCUS_MEDIA_PACK_MEMORY;
+    if (error)
+    {
+        stage->host->directory_error(stage->host->context, parent, error);
+        return MARCUS_MEDIA_PACK_HOST_ERROR;
+    }
+    return MARCUS_MEDIA_PACK_NO_STAGE;
+}
+
+static int populate(void *context)
+{
+    const PackStage *stage = context;
+    const char *output = mm_native_stage_path(stage->stage);
+    int error;
+    if (mm_native_directory_create_utf8(output, 0, &error) != MM_NATIVE_DIRECTORY_CREATED)
+    {
+        stage->host->directory_error(stage->host->context, output, error);
+        return 0;
+    }
+    return stage->host->populate(stage->host->context, mm_native_stage_directory(stage->stage), output);
+}
+
+static int publish(void *context)
+{
+    PackStage *stage = context;
+    return mm_native_directory_rename_utf8(mm_native_stage_path(stage->stage), stage->target, &stage->publish_error);
+}
+
+static int target_exists(void *context)
+{
+    const PackStage *stage = context;
+    return stage->host->target_exists(stage->host->context, stage->target);
+}
+
+static void wait(void *context, unsigned milliseconds)
+{
+    const PackStage *stage = context;
+    stage->host->wait(milliseconds);
+}
+
+static void cleanup(void *context)
+{
+    PackStage *stage = context;
+    stage->host->cleanup(stage->host->context, mm_native_stage_directory(stage->stage));
+    mm_native_stage_disown(stage->stage);
+}
+
+MarcusMediaPackResult marcus_prepare_media_pack_files(const MMStockExpansionDefinition *pack, const char *target,
+                                                     const MarcusMediaPackFiles *host, int *publish_error)
+{
+    PackStage stage = {NULL, NULL, NULL, NULL, 0};
+    MarcusMediaPackServices services = {NULL, scan, NULL, reserve, populate, publish, target_exists, wait, cleanup};
+    MarcusMediaPackResult result;
+    stage.host = host;
+    stage.target = target;
+    stage.source_title = pack->source_title;
+    services.context = &stage;
+    services.names_equal = host->names_equal;
+    result = marcus_prepare_media_pack(pack, &services);
+    if (result == MARCUS_MEDIA_PACK_PUBLISH_ERROR)
+        *publish_error = stage.publish_error;
+    return result;
+}

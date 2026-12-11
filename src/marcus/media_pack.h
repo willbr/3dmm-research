@@ -14,6 +14,12 @@ typedef enum MarcusMediaPackDirectory
 
 typedef void (*MarcusMediaPackVisit)(void *, const char *name);
 
+typedef enum MarcusMediaPackResult
+{
+    MARCUS_MEDIA_PACK_OK, MARCUS_MEDIA_PACK_MEMORY, MARCUS_MEDIA_PACK_HOST_ERROR,
+    MARCUS_MEDIA_PACK_NO_STAGE, MARCUS_MEDIA_PACK_INCOMPLETE, MARCUS_MEDIA_PACK_PUBLISH_ERROR
+} MarcusMediaPackResult;
+
 typedef struct MarcusMediaPackServices
 {
     void *context;
@@ -21,9 +27,8 @@ typedef struct MarcusMediaPackServices
      * after visiting, zero for absence or another file type, negative on error. */
     int (*scan)(void *, MarcusMediaPackDirectory, MarcusMediaPackVisit, void *);
     int (*names_equal)(const char *, const char *);
-    /* Reserve returns positive for ownership, zero for a name collision and
-     * negative on error. The stage is private until publication succeeds. */
-    int (*reserve)(void *);
+    /* Reserve a private stage, including any retries after name collisions. */
+    MarcusMediaPackResult (*reserve)(void *);
     int (*populate)(void *);
     /* Return positive for a completed rename, zero for a filesystem rename
      * error stored by the host, or negative for an operation failure. */
@@ -34,13 +39,26 @@ typedef struct MarcusMediaPackServices
     void (*cleanup)(void *);
 } MarcusMediaPackServices;
 
-typedef enum MarcusMediaPackResult
-{
-    MARCUS_MEDIA_PACK_OK, MARCUS_MEDIA_PACK_MEMORY, MARCUS_MEDIA_PACK_HOST_ERROR,
-    MARCUS_MEDIA_PACK_NO_STAGE, MARCUS_MEDIA_PACK_INCOMPLETE, MARCUS_MEDIA_PACK_PUBLISH_ERROR
-} MarcusMediaPackResult;
-
 MarcusMediaPackResult marcus_prepare_media_pack(const MMStockExpansionDefinition *, const MarcusMediaPackServices *);
+
+typedef struct MarcusMediaPackFiles
+{
+    void *context;
+    int (*scan)(void *, const char *, MarcusMediaPackVisit, void *);
+    int (*names_equal)(const char *, const char *);
+    /* Borrow the canonical cache directory until preparation returns. */
+    const char *(*stage_parent)(void *);
+    int (*populate)(void *, const char *stage, const char *output);
+    int (*target_exists)(void *, const char *);
+    void (*wait)(unsigned milliseconds);
+    void (*cleanup)(void *, const char *stage);
+    void (*directory_error)(void *, const char *, int native_error);
+} MarcusMediaPackFiles;
+
+/* Own the staging reservation and rename it to the UTF-8 target. On
+ * publication error return the last rename's native error code. */
+MarcusMediaPackResult marcus_prepare_media_pack_files(const MMStockExpansionDefinition *, const char *target,
+                                                     const MarcusMediaPackFiles *, int *publish_error);
 
 #ifdef __cplusplus
 }

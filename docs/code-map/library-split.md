@@ -3609,7 +3609,10 @@ fits, including the terminator.
 names with SDL's case comparison. It reserves a private stage on a miss,
 verifies the imported pack before publication, and checks for a complete
 concurrent winner after a failed rename. It owns retry limits, delays and
-stage cleanup. The host supplies directory scans and native file operations.
+cleanup ordering. `media_pack_files.c` binds the shared C89 stage owner
+and directory rename. It reserves up to 32 names and carries native rename
+errors back to the host. The host supplies directory scans, the import,
+diagnostic text and guarded recursive removal of the private stage.
 `media_installer.c` checks the size of the community ZIP, reads an immutable
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size

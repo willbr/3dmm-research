@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { STAGING_ATTEMPTS = 32, PUBLISH_ATTEMPTS = 20, PUBLISH_DELAY = 50 };
+enum { PUBLISH_ATTEMPTS = 20, PUBLISH_DELAY = 50 };
 
 typedef struct ArchiveCheck
 {
@@ -67,19 +67,13 @@ static MarcusMediaPackResult publish(ArchiveCheck *check)
 static MarcusMediaPackResult prepare(ArchiveCheck *check)
 {
     const MarcusMediaPackServices *host = check->host;
-    unsigned attempt;
     int status = complete(check, MARCUS_MEDIA_PACK_TARGET);
     MarcusMediaPackResult result;
     if (status)
         return status > 0 ? MARCUS_MEDIA_PACK_OK : MARCUS_MEDIA_PACK_HOST_ERROR;
-    for (attempt = 0; attempt < STAGING_ATTEMPTS; ++attempt)
-    {
-        status = host->reserve(host->context);
-        if (status)
-            break;
-    }
-    if (status <= 0)
-        return status ? MARCUS_MEDIA_PACK_HOST_ERROR : MARCUS_MEDIA_PACK_NO_STAGE;
+    result = host->reserve(host->context);
+    if (result != MARCUS_MEDIA_PACK_OK)
+        return result;
 
     result = MARCUS_MEDIA_PACK_HOST_ERROR;
     if (host->populate(host->context))

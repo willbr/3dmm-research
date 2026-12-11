@@ -22,7 +22,8 @@ static int flat(const char *leaf)
 }
 
 static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int add_separator,
-                                const char *prefix, const char *leaf, int *status)
+                                const char *prefix, const char *leaf, unsigned attempts,
+                                int *status, int *native_error)
 {
     MMNativeStage *stage;
     size_t prefix_bytes, leaf_bytes, capacity, extra, base;
@@ -61,11 +62,11 @@ static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int ad
     memcpy(stage->directory + base, prefix, prefix_bytes);
     base += prefix_bytes;
     *status = MM_NATIVE_STAGE_FAILED;
-    for (attempt = 0; attempt < 100; ++attempt)
+    for (attempt = 0; attempt < attempts; ++attempt)
     {
-        int result;
+        int result, error;
         sprintf(stage->directory + base, "%08lx", (unsigned long)stamp++);
-        result = mm_native_directory_create_exclusive_utf8(stage->directory);
+        result = mm_native_directory_create_utf8(stage->directory, 1, &error);
         if (result == MM_NATIVE_DIRECTORY_CREATED)
         {
             if (leaf)
@@ -78,17 +79,24 @@ static MMNativeStage *open_stage(const char *parent, size_t parent_bytes, int ad
             return stage;
         }
         if (result != MM_NATIVE_DIRECTORY_EXISTS)
+        {
+            if (native_error)
+                *native_error = error;
             break;
+        }
     }
     free(stage);
     return NULL;
 }
 
-MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status)
+MMNativeStage *mm_native_stage_open_limited(const char *parent, const char *prefix, const char *leaf,
+                                          unsigned attempts, int *status, int *native_error)
 {
     char *absolute = parent ? mm_native_absolute_path_utf8(parent) : mm_native_temp_directory_utf8();
     MMNativeStage *stage;
     size_t length;
+    if (native_error)
+        *native_error = 0;
     if (!absolute)
     {
         *status = MM_NATIVE_STAGE_FAILED;
@@ -96,9 +104,14 @@ MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, cons
     }
     length = strlen(absolute);
     stage = open_stage(absolute, length, !mm_native_is_separator((MMNativePathChar)absolute[length - 1]),
-                       prefix, leaf, status);
+                       prefix, leaf, attempts, status, native_error);
     free(absolute);
     return stage;
+}
+
+MMNativeStage *mm_native_stage_open(const char *parent, const char *prefix, const char *leaf, int *status)
+{
+    return mm_native_stage_open_limited(parent, prefix, leaf, 100, status, NULL);
 }
 
 size_t mm_native_stage_parent_bytes(const char *destination)
@@ -176,7 +189,7 @@ MMNativeStage *mm_native_stage_open_movie(const MMBlockFileServices *files, cons
     if (!output || !capacity || (!destination && !mm_native_temp_path(temporary, MM_STRING_MAX + 1)) ||
         !stage_path_to_utf8(destination ? destination : temporary, path, sizeof(path)))
         return NULL;
-    stage = destination ? open_stage(path, mm_native_stage_parent_bytes(path), 0, "", "m", status) :
+    stage = destination ? open_stage(path, mm_native_stage_parent_bytes(path), 0, "", "m", 100, status, NULL) :
                           mm_native_stage_open(path, "", "m", status);
     if (stage && !stage_path_to_native(stage->path, output, capacity))
     {
@@ -213,4 +226,9 @@ void mm_native_stage_close(MMNativeStage *stage)
 void mm_native_stage_release(void *stage)
 {
     mm_native_stage_close(stage);
+}
+
+void mm_native_stage_disown(MMNativeStage *stage)
+{
+    free(stage);
 }

@@ -6355,9 +6355,17 @@ The media host opens its marker through the shared native append service
 before publishing any output paths. An existing marker retains its bytes,
 and its handle stays open until media preparation returns.
 
-Next, move private pack staging and publication onto the shared C89
-directory services while preserving the cache's validation, rename
-diagnostics and concurrent-winner behavior.
+Marcus now reserves its private pack staging directories and renames
+completed packs through the shared C89 directory services. A stage
+gets up to 32 name attempts. The staged output keeps ordinary directory
+permissions for publication. C89 retains the platform rename rules and
+raw error code, validates a concurrent winner before reusing it, and
+releases the private stage after the import attempt. The host still
+supplies archive enumeration, diagnostics, import and recursive cleanup.
+
+Next, move expansion archive enumeration onto the shared native reader.
+Preserve real-directory and nonempty regular-file admission, the
+case-insensitive duplicate check, and scan errors.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

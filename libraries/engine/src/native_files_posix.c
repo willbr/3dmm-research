@@ -494,11 +494,25 @@ int mm_native_path_replace_utf8(const char *source, const char *destination)
 {
     return rename(source, destination) == 0;
 }
+int mm_native_directory_create_utf8(const char *path, int private_directory, int *error)
+{
+    const int code = mkdir(path, private_directory ? 0700 : 0777) == 0 ? 0 : errno;
+    if (error)
+        *error = code;
+    if (!code)
+        return MM_NATIVE_DIRECTORY_CREATED;
+    return code == EEXIST ? MM_NATIVE_DIRECTORY_EXISTS : MM_NATIVE_DIRECTORY_ERROR;
+}
 int mm_native_directory_create_exclusive_utf8(const char *path)
 {
-    if (mkdir(path, 0700) == 0)
-        return MM_NATIVE_DIRECTORY_CREATED;
-    return errno == EEXIST ? MM_NATIVE_DIRECTORY_EXISTS : MM_NATIVE_DIRECTORY_ERROR;
+    return mm_native_directory_create_utf8(path, 1, NULL);
+}
+int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
+{
+    const int code = rename(source, destination) == 0 ? 0 : errno;
+    if (error)
+        *error = code;
+    return !code;
 }
 int mm_native_directory_remove_utf8(const char *path)
 {

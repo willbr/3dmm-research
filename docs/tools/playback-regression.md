@@ -49878,3 +49878,31 @@ arm64 macOS. Both hosts reproduced the storyboard VMM seek pixels and
 matched 32 retained retail scene-cut positions. Studio also matched all
 four retail sound requests. Marcus was relaunched after an x64 relink
 without debug symbols. Evidence is in `tmp/c89-marcus-launch-marker`.
+
+### Stage and publish Marcus packs with C89 directory services (11 December 2026)
+
+Cold Windows imports from `d93d8230` and the rebuilt application
+published the same 16 archives from the original Frankie's Expansion
+ZIP. Both published over an existing file and reported the same
+native rename diagnostic for empty and nonempty destination
+directories. The blocked imports preserved the destination and
+cleaned their own stage.
+
+Two Windows Marcus processes concurrently prepared the same
+Nickelodeon pack. A test installer waited for both processes to start
+and wrote a different process ID into each candidate's files. Both
+imports succeeded, the completed pack contained only the winning
+process's files, and both private stages were removed.
+
+The headless media test exercised cache reuse, rename failure and
+native staging errors on Windows and Linux. The Linux run also
+verified empty-directory replacement and private and published
+directory permissions under a test umask. All 20 selected x64 and 15
+x86 Windows CTests passed. The headless test passed on Linux x64
+under QEMU. The changed Marcus C sources also compiled in strict C89
+mode for arm64 macOS.
+
+Both hosts reproduced the storyboard VMM seek pixels and matched
+32 retained retail scene-cut frame positions. Studio also matched the
+four retail sound requests. Marcus was relaunched after an x64 relink
+without debug symbols. Evidence is in `tmp/c89-marcus-native-pack`.
