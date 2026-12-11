@@ -37,7 +37,16 @@ int mm_vfs_mount_retail_utf8(MMVfs *, const char *root, MMStockRetailLayout, MMN
 int mm_stock_inspect_external_utf8(const char *root, const MMStockExpansionDefinition *, MMStockStatus *, char **path,
                                    MMNativeContentError, void *diagnostics);
 
-#ifndef _WIN32
+#ifdef _WIN32
+/* Read the 32-bit registry view of a product key. unit is the width of the
+ * native key and result fields (1 for ANSI, 2 for UTF-16). machine selects
+ * HKLM, otherwise HKCU. Only READY publishes an owned snapshot. A missing
+ * key is an error, and native_error receives the Windows error code. */
+MMStockStatus mm_native_read_product_registry(const void *key, unsigned unit, int machine,
+                                              MMStockProductSnapshot **, int *native_error);
+/* Read the retail installation's product key in HKLM. */
+MMStockStatus mm_native_read_installed_products(unsigned unit, MMStockProductSnapshot **, int *native_error);
+#else
 /* Read the POSIX products.tsv under an existing, absolute native byte root.
  * Return MISSING for an absent manifest and INVALID for a malformed root,
  * non-directory root, or invalid file type, size, or format. A missing root

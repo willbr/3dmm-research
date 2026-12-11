@@ -4456,7 +4456,9 @@ publication, with distinct results for duplicate source IDs and misuse
 of reserved source 6. The registry and TSV readers store counted, terminated
 fields in a native snapshot and discard partial input on failure.
 `native_products_posix.c` checks the content root and the open manifest
-handle, then reads and parses the optional file within its byte limit. Pack
+handle, then reads and parses the optional file within its byte limit.
+`native_products_win.c` opens the retail key in the 32-bit registry view
+and supplies ANSI or UTF-16 rows to the same snapshot owner. Pack
 inspection reads that snapshot before the pack runtime publishes the final
 catalogue after stock mounting. Startup reads the final snapshot in
 publication order, and the archive and stock resolvers borrow the same rows

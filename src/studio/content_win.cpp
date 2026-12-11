@@ -1,6 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
-#include "studio_content_win.h"
-#include "mm/stock_content.h"
+#include "studio_content.h"
+#include "mm/native_content.h"
 #define NOMINMAX
 #include <windows.h>
 namespace
@@ -40,55 +40,14 @@ StudioContent::Root StudioContent::ConfiguredRoot()
         return {Status::Error, {}, ERROR_NOT_ENOUGH_MEMORY};
     }
 }
-StudioContent::Products StudioContent::ReadRegistryProducts(const Char *key, bool machine)
-{
-    if (!key || !*key)
-        return {Status::Invalid, {}, 0};
-    struct Key
-    {
-        HKEY handle = nullptr;
-        ~Key()
-        {
-            if (handle)
-                RegCloseKey(handle);
-        }
-    } opened;
-    const auto status =
-        RegOpenKeyEx(machine ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER, reinterpret_cast<const NativeChar *>(key), 0,
-                     KEY_READ | KEY_WOW64_32KEY, &opened.handle);
-    if (status != ERROR_SUCCESS)
-        return {Status::Error, {}, static_cast<std::uint32_t>(status)};
-    struct Catalogue
-    {
-        HKEY key;
-        std::uint32_t error = 0;
-        NativeChar name[MM_STOCK_PRODUCT_FIELD_LIMIT + 1] = {};
-        NativeChar title[MM_STOCK_PRODUCT_FIELD_LIMIT + 1] = {};
-    } catalogue{opened.handle};
-    MMStockProductSnapshot *rows = nullptr;
-    if (!mm_stock_product_snapshot_read_registry(sizeof(NativeChar),
-            [](void *context, unsigned long index, MMStockRegistryValue *value) noexcept -> MMStockRegistryReadResult {
-                auto &host = *static_cast<Catalogue *>(context);
-                DWORD nameCount = MM_STOCK_PRODUCT_FIELD_LIMIT + 1, bytes = sizeof(host.title), type = 0;
-                const auto status = RegEnumValue(host.key, index, host.name, &nameCount, nullptr, &type,
-                                                 reinterpret_cast<BYTE *>(host.title), &bytes);
-                if (status == ERROR_NO_MORE_ITEMS)
-                    return MM_STOCK_REGISTRY_DONE;
-                if (status == ERROR_MORE_DATA)
-                    return MM_STOCK_REGISTRY_OVERSIZED;
-                if (status != ERROR_SUCCESS)
-                {
-                    host.error = static_cast<std::uint32_t>(status);
-                    return MM_STOCK_REGISTRY_ERROR;
-                }
-                *value = {host.name, host.title, nameCount, bytes, type == REG_SZ};
-                return MM_STOCK_REGISTRY_VALUE;
-            }, &catalogue, &rows))
-        return {Status::Error, {}, catalogue.error ? catalogue.error : ERROR_NOT_ENOUGH_MEMORY};
-    return {Status::Ready, ProductRows(rows), 0};
-}
 StudioContent::Products StudioContent::ReadProducts(const Char *)
 {
-    return ReadRegistryProducts(
-        reinterpret_cast<const Char *>(TEXT("Software\\Microsoft\\Microsoft Kids\\3D Movie Maker\\Products")), true);
+    MMStockProductSnapshot *rows = nullptr;
+    int error;
+    const auto status = mm_native_read_installed_products(sizeof(Char), &rows, &error);
+    if (status == MM_STOCK_READY)
+        return {Status::Ready, ProductRows(rows), 0};
+    if (status == MM_STOCK_INVALID)
+        return {Status::Invalid, {}, 0};
+    return {Status::Error, {}, static_cast<std::uint32_t>(error)};
 }

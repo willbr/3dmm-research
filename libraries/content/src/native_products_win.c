@@ -1,0 +1,85 @@
+/* Licensed under the MIT License. */
+#include "mm/native_content.h"
+#define NOMINMAX
+#include <windows.h>
+
+typedef struct ProductRegistry
+{
+    HKEY key;
+    unsigned unit;
+    LONG error;
+    WCHAR name[MM_STOCK_PRODUCT_FIELD_LIMIT + 1];
+    WCHAR title[MM_STOCK_PRODUCT_FIELD_LIMIT + 1];
+} ProductRegistry;
+
+static MMStockRegistryReadResult read_value(void *context, unsigned long index, MMStockRegistryValue *value)
+{
+    ProductRegistry *registry = context;
+    DWORD name_count = MM_STOCK_PRODUCT_FIELD_LIMIT + 1;
+    DWORD bytes = (MM_STOCK_PRODUCT_FIELD_LIMIT + 1) * registry->unit;
+    DWORD type = 0;
+    LONG status;
+    if (registry->unit == 1)
+        status = RegEnumValueA(registry->key, index, (char *)registry->name, &name_count, NULL, &type,
+                              (BYTE *)registry->title, &bytes);
+    else
+        status = RegEnumValueW(registry->key, index, registry->name, &name_count, NULL, &type,
+                              (BYTE *)registry->title, &bytes);
+    if (status == ERROR_NO_MORE_ITEMS)
+        return MM_STOCK_REGISTRY_DONE;
+    if (status == ERROR_MORE_DATA)
+        return MM_STOCK_REGISTRY_OVERSIZED;
+    if (status != ERROR_SUCCESS)
+    {
+        registry->error = status;
+        return MM_STOCK_REGISTRY_ERROR;
+    }
+    value->name = registry->name;
+    value->data = registry->title;
+    value->name_length = name_count;
+    value->data_bytes = bytes;
+    value->is_string = type == REG_SZ;
+    return MM_STOCK_REGISTRY_VALUE;
+}
+
+MMStockStatus mm_native_read_product_registry(const void *key, unsigned unit, int machine,
+                                              MMStockProductSnapshot **out, int *native_error)
+{
+    ProductRegistry registry = {0};
+    HKEY root = machine ? HKEY_LOCAL_MACHINE : HKEY_CURRENT_USER;
+    const REGSAM access = KEY_READ | KEY_WOW64_32KEY;
+    LONG status;
+    int success, ignored;
+    if (!native_error)
+        native_error = &ignored;
+    *native_error = 0;
+    if (!out || !key || (unit != 1 && unit != sizeof(WCHAR)) ||
+        !(unit == 1 ? *(const char *)key : *(const WCHAR *)key))
+        return MM_STOCK_INVALID;
+    if (unit == 1)
+        status = RegOpenKeyExA(root, key, 0, access, &registry.key);
+    else
+        status = RegOpenKeyExW(root, key, 0, access, &registry.key);
+    if (status != ERROR_SUCCESS)
+    {
+        *native_error = (int)status;
+        return MM_STOCK_ERROR;
+    }
+    registry.unit = unit;
+    success = mm_stock_product_snapshot_read_registry(unit, read_value, &registry, out);
+    RegCloseKey(registry.key);
+    if (success)
+        return MM_STOCK_READY;
+    *native_error = (int)(registry.error ? registry.error : ERROR_NOT_ENOUGH_MEMORY);
+    return MM_STOCK_ERROR;
+}
+
+#define PRODUCT_KEY "Software\\Microsoft\\Microsoft Kids\\3D Movie Maker\\Products"
+MMStockStatus mm_native_read_installed_products(unsigned unit, MMStockProductSnapshot **out, int *native_error)
+{
+    static const char ansi[] = PRODUCT_KEY;
+    static const WCHAR wide[] = L"" PRODUCT_KEY;
+    return mm_native_read_product_registry(unit == 1 ? (const void *)ansi : (const void *)wide,
+                                           unit, 1, out, native_error);
+}
+#undef PRODUCT_KEY

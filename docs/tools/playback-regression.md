@@ -51255,3 +51255,21 @@ managed stock and retained embedded archives. All seven Options workflows
 passed. Retail comparison matched eight Doraemon archives and 11,082
 Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-posix-product-manifest`.
+
+### Native Windows product registry I/O
+
+The Studio content test read an isolated HKCU key through both the ANSI and
+UTF-16 entry points, including oversized values, unterminated titles, and
+non-ASCII UTF-16 text. It checked that a missing key reports its Windows
+error and leaves the caller's snapshot intact. A C fixture checked the
+retail HKLM key and the 32-bit view flags, then forced a partial enumeration
+failure and verified handle closure and error propagation.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. The Unicode Studio
+content test passed separately. Strict C89 checks covered the Windows
+reader, and the Linux fixture reran the POSIX manifest and growth checks.
+Headless Studio passed managed stock admission and embedded VMM round-trip
+checks. All seven Studio Options workflows passed. Retail comparison
+matched eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and
+Marcus matched three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-windows-product-registry`.

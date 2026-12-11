@@ -9,7 +9,7 @@
 #include <cstring>
 #include <string>
 #ifdef _WIN32
-#include "studio_content_win.h"
+#include "mm/native_content.h"
 #define NOMINMAX
 #include <windows.h>
 #else
@@ -104,9 +104,9 @@ static const NativeChar *N(const Text &text)
 }
 static bool Platform()
 {
-    const auto key = T(("Software\\3DMMForever\\Tests\\Content-" + std::to_string(GetCurrentProcessId()) + "-" +
-                        std::to_string(GetTickCount64()))
-                           .c_str());
+    const auto keyBytes = "Software\\3DMMForever\\Tests\\Content-" + std::to_string(GetCurrentProcessId()) + "-" +
+                          std::to_string(GetTickCount64());
+    const auto key = T(keyBytes.c_str());
     struct Fixture
     {
         Text path;
@@ -125,8 +125,11 @@ static bool Platform()
                          &fixture.handle, &disposition) == ERROR_SUCCESS);
     fixture.owned = disposition == REG_CREATED_NEW_KEY;
     Check(fixture.owned);
-    auto products = ReadRegistryProducts(key.c_str(), false);
-    Check(products.status == Status::Ready && Count(products) == 0);
+    MMStockProductSnapshot *rows = nullptr;
+    int error = -1;
+    Check(mm_native_read_product_registry(key.c_str(), sizeof(Char), 0, &rows, &error) == MM_STOCK_READY &&
+          rows && !error && mm_stock_product_snapshot_count(rows) == 0);
+    ProductRows snapshot(rows);
     const auto put = [&](const Text &name, const Text &title, DWORD type, bool nul) {
         return RegSetValueEx(fixture.handle, N(name), 0, type, reinterpret_cast<const BYTE *>(title.c_str()),
                              static_cast<DWORD>((title.length() + (nul ? 1 : 0)) * sizeof(Char))) == ERROR_SUCCESS;
@@ -140,12 +143,13 @@ static bool Platform()
     Check(put(Text(256, Char('6')), T("Oversized name"), REG_SZ, true));
     Check(put(T("7"), T("Not a string"), REG_BINARY, true));
     Check(put(T("8"), T("Still returned after bad values"), REG_SZ, true));
-    products = ReadRegistryProducts(key.c_str(), false);
-    Check(products.status == Status::Ready && Count(products) == 6);
+    Check(mm_native_read_product_registry(key.c_str(), sizeof(Char), 0, &rows, &error) == MM_STOCK_READY &&
+          !error && mm_stock_product_snapshot_count(rows) == 6);
+    snapshot.reset(rows);
     bool base = false, second = false, unterminated = false, maximum = false, last = false;
-    for (std::size_t i = 0; i < Count(products); ++i)
+    for (std::size_t i = 0; i < mm_stock_product_snapshot_count(rows); ++i)
     {
-        const auto *row = mm_stock_product_snapshot_at(products.rows.get(), i);
+        const auto *row = mm_stock_product_snapshot_at(rows, i);
         const auto id = Id(row);
         if (id == T("1"))
             base = Title(row) == T("Base/B");
@@ -160,9 +164,32 @@ static bool Platform()
             last = Title(row) == T("Still returned after bad values");
     }
     Check(base && second && unterminated && maximum && last);
-    products = ReadRegistryProducts((key + T("\\missing")).c_str(), false);
-    Check(products.status == Status::Error && products.error == ERROR_FILE_NOT_FOUND && Count(products) == 0);
-    Check(ReadRegistryProducts(nullptr, false).status == Status::Invalid);
+    Check(mm_native_read_product_registry((key + T("\\missing")).c_str(), sizeof(Char), 0, &rows, &error) ==
+          MM_STOCK_ERROR && error == ERROR_FILE_NOT_FOUND && rows == snapshot.get());
+    Check(mm_native_read_product_registry(nullptr, sizeof(Char), 0, &rows, &error) == MM_STOCK_INVALID &&
+          !error && rows == snapshot.get());
+    Check(mm_native_read_product_registry(key.c_str(), 3, 0, &rows, &error) == MM_STOCK_INVALID &&
+          !error && rows == snapshot.get());
+
+    const wchar_t wideTitle[] = L"\u6f22/Custom";
+    Check(RegSetValueExW(fixture.handle, L"9", 0, REG_SZ, reinterpret_cast<const BYTE *>(wideTitle),
+                        sizeof(wideTitle)) == ERROR_SUCCESS);
+    const std::wstring wideKey(keyBytes.begin(), keyBytes.end());
+    Check(mm_native_read_product_registry(wideKey.c_str(), sizeof(wchar_t), 0, &rows, nullptr) == MM_STOCK_READY &&
+          mm_stock_product_snapshot_count(rows) == 7);
+    snapshot.reset(rows);
+    bool wideRetained = false;
+    for (std::size_t i = 0; i < mm_stock_product_snapshot_count(rows); ++i)
+    {
+        const auto *row = mm_stock_product_snapshot_at(rows, i);
+        if (row->unit == sizeof(wchar_t) && row->id_length == 1 && *static_cast<const wchar_t *>(row->id) == L'9')
+            wideRetained = row->title_length == sizeof(wideTitle) / sizeof(*wideTitle) - 1 &&
+                           !std::memcmp(row->title, wideTitle, sizeof(wideTitle));
+    }
+    Check(wideRetained);
+    Check(mm_native_read_product_registry(keyBytes.c_str(), sizeof(char), 0, &rows, &error) == MM_STOCK_READY &&
+          !error && mm_stock_product_snapshot_count(rows) == 7 && mm_stock_product_snapshot_at(rows, 0)->unit == 1);
+    snapshot.reset(rows);
     return true;
 }
 static bool Environment()
