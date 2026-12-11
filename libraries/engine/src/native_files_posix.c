@@ -1063,14 +1063,14 @@ int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
     return error;
 }
 
-static int visit_regular_files(const char *path, int nonempty, int (*visit)(void *, const char *),
-                               MMNativeScanFailure failure, void *context)
+static int visit_directory(const char *path, int all_entries, int nonempty, int (*visit)(void *, const char *),
+                           MMNativeScanFailure failure, void *context)
 {
     DIR *directory;
     struct dirent *item;
     struct stat status;
     int code, result = -1;
-    MMNativeScanOperation operation = MM_NATIVE_SCAN_NEXT;
+    MMNativeScanOperation operation = all_entries ? MM_NATIVE_SCAN_OPEN : MM_NATIVE_SCAN_NEXT;
     const char *leaf = NULL;
     if (nonempty)
     {
@@ -1105,6 +1105,19 @@ static int visit_regular_files(const char *path, int nonempty, int (*visit)(void
                 result = 1;
             break;
         }
+        if (all_entries)
+        {
+            if (strcmp(item->d_name, ".") && strcmp(item->d_name, ".."))
+            {
+                operation = MM_NATIVE_SCAN_NEXT;
+                if (!visit(context, item->d_name))
+                {
+                    result = 0;
+                    break;
+                }
+            }
+            continue;
+        }
         if (fstatat(dirfd(directory), item->d_name, &status, AT_SYMLINK_NOFOLLOW))
         {
             if (errno == ENOENT)
@@ -1125,11 +1138,17 @@ static int visit_regular_files(const char *path, int nonempty, int (*visit)(void
 
 int mm_native_visit_regular_files_utf8(const char *path, int (*visit)(void *, const char *), void *context)
 {
-    return visit_regular_files(path, 0, visit, NULL, context) == 1;
+    return visit_directory(path, 0, 0, visit, NULL, context) == 1;
 }
 
 int mm_native_visit_nonempty_files_utf8(const char *path, int (*visit)(void *, const char *),
                                         MMNativeScanFailure failure, void *context)
 {
-    return visit_regular_files(path, 1, visit, failure, context);
+    return visit_directory(path, 0, 1, visit, failure, context);
+}
+
+int mm_native_visit_entries_utf8(const char *path, int (*visit)(void *, const char *),
+                                MMNativeScanFailure failure, void *context)
+{
+    return visit_directory(path, 1, 0, visit, failure, context);
 }

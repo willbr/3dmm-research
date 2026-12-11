@@ -60,6 +60,11 @@ typedef enum MMNativeScanOperation
     MM_NATIVE_SCAN_STATUS, MM_NATIVE_SCAN_OPEN, MM_NATIVE_SCAN_NEXT, MM_NATIVE_SCAN_ENTRY, MM_NATIVE_SCAN_NAME
 } MMNativeScanOperation;
 typedef void (*MMNativeScanFailure)(void *, MMNativeScanOperation, const char *leaf, int native_error);
+/* Follow the directory path and visit each entry name, including directories,
+ * links and empty files. Return one on completion, zero when the visitor
+ * stops, or minus one on a native scan error. */
+int mm_native_visit_entries_utf8(const char *directory, int (*visit)(void *, const char *name),
+                                MMNativeScanFailure failure, void *context);
 /* Admit a real directory and visit its nonempty regular entries. Check
  * directory and entry types without following links at either leaf.
  * Return one on completion, zero for an absent or non-directory leaf,

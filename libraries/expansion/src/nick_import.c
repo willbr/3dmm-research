@@ -65,15 +65,14 @@ static MMNickImportResult create_directory(char **path, MMNickImportError *error
 static MMNickImportResult verify_pack(const MMNickFixupPlan *plan, MMNickWorkspace *workspace,
                                      MMNickImportArea pack, MMNickImportArea images, MMNickImportError *error)
 {
-    const MMNickImportServices *host = workspace->host;
     MMSha256 hash;
     char digest[MM_SHA256_TEXT_BYTES];
     MMNickImageSet expected;
     int exported;
     MMNickImportResult checked;
     mm_sha256_init(&hash);
-    if (host->stream_state(host->context, workspace->areas[pack], state_bytes, &hash) <= 0)
-        return MM_NICK_IMPORT_IO;
+    if (!mm_nick_native_stream_state_utf8(workspace->areas[pack], state_bytes, &hash, &error->archive))
+        return MM_NICK_IMPORT_ARCHIVE_ERROR;
     mm_sha256_digest(&hash, digest);
     if (strcmp(digest, mm_nick_fixup_state_digest(plan)))
         return pack == MM_NICK_IMPORT_BASELINE ? MM_NICK_IMPORT_BASELINE_STATE : MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES;
@@ -83,10 +82,10 @@ static MMNickImportResult verify_pack(const MMNickFixupPlan *plan, MMNickWorkspa
         return checked;
     expected.plan = plan;
     expected.count = 0;
-    exported = host->export_images(host->context, workspace->areas[pack], workspace->areas[images], admit_image,
-                                   &expected);
+    exported = mm_nick_native_export_images_utf8(workspace->areas[pack], workspace->areas[images], admit_image,
+                                                 &expected, &error->archive);
     if (exported < 0)
-        return MM_NICK_IMPORT_IO;
+        return MM_NICK_IMPORT_ARCHIVE_ERROR;
     if (!exported || expected.count != mm_nick_fixup_image_count(plan))
         return pack == MM_NICK_IMPORT_BASELINE ? MM_NICK_IMPORT_BASELINE_IMAGES : MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES;
     return MM_NICK_IMPORT_OK;
@@ -243,8 +242,8 @@ static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickS
             return checked;
     }
     if (!mm_nick_native_convert_utf8(workspace->areas[MM_NICK_IMPORT_SOURCE], workspace->base,
-                                      workspace->areas[MM_NICK_IMPORT_BASELINE], NULL, &error->converter))
-        return MM_NICK_IMPORT_CONVERTER_ERROR;
+                                      workspace->areas[MM_NICK_IMPORT_BASELINE], NULL, &error->archive))
+        return MM_NICK_IMPORT_ARCHIVE_ERROR;
     checked = verify_pack(plan, workspace, MM_NICK_IMPORT_BASELINE, MM_NICK_IMPORT_PREDICTORS, error);
     if (checked != MM_NICK_IMPORT_OK)
         return checked;

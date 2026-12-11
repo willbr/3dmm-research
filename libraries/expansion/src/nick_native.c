@@ -165,7 +165,7 @@ void mm_nick_native_capture_error(MMNickNativePaths *paths, const MMNickReconstr
     paths->error->message = issue->message;
 }
 
-static int validate_conversion_path(const char *path, MMNickNativeError *error)
+static int validate_narrow_path(const char *path, MMNickNativeError *error)
 {
 #ifdef _WIN32
     char *legacy;
@@ -186,6 +186,38 @@ static int validate_conversion_path(const char *path, MMNickNativeError *error)
     return 1;
 }
 
+static void init_paths(MMNickNativePaths *paths, const char *source, const char *base, const char *output,
+                       MMNickNativeError *error)
+{
+    memset(error, 0, sizeof(*error));
+    paths->source = source;
+    paths->secondary = base;
+    paths->output = output;
+    paths->error = error;
+}
+
+static int check_output_directory(const char *output, const char *occupied, MMNickNativeError *error)
+{
+    int native_error, scanning;
+    const int stage = mm_native_directory_is_empty_utf8(output, &native_error, &scanning);
+    if (stage > 0)
+        return 1;
+    if (!stage)
+    {
+        set_error(error, MM_NICK_NATIVE_STAGE_OCCUPIED, NULL, 0);
+        error->message = occupied;
+    }
+    else
+    {
+        char *path = mm_stock_path_utf8("", output);
+        if (!path)
+            set_error(error, MM_NICK_NATIVE_MEMORY, NULL, 0);
+        else
+            set_error(error, scanning ? MM_NICK_NATIVE_STAGE_SCAN : MM_NICK_NATIVE_STATUS, path, native_error);
+    }
+    return 0;
+}
+
 int mm_nick_native_convert_utf8(const char *source, const char *base, const char *output,
                               MMNickReconstructionStats *stats, MMNickNativeError *error)
 {
@@ -194,33 +226,113 @@ int mm_nick_native_convert_utf8(const char *source, const char *base, const char
     MMPrivateArchiveProfile profile;
     MMNickReconstructionStats scratch;
     MMNickReconstructionError issue;
-    int native_error, scanning, stage;
-    memset(error, 0, sizeof(*error));
+    init_paths(&paths, source, base, output, error);
     if (!stats)
         stats = &scratch;
     memset(stats, 0, sizeof(*stats));
-    if (!validate_conversion_path(source, error) || !validate_conversion_path(base, error) ||
-        !validate_conversion_path(output, error))
+    if (!validate_narrow_path(source, error) || !validate_narrow_path(base, error) ||
+        !validate_narrow_path(output, error) ||
+        !check_output_directory(output, "Conversion output must be an existing empty directory", error))
         return 0;
-    stage = mm_native_directory_is_empty_utf8(output, &native_error, &scanning);
-    if (stage <= 0)
-    {
-        char *path = stage < 0 ? mm_stock_path_utf8("", output) : NULL;
-        if (stage < 0 && !path)
-            set_error(error, MM_NICK_NATIVE_MEMORY, NULL, 0);
-        else
-            set_error(error, stage == 0 ? MM_NICK_NATIVE_STAGE_OCCUPIED :
-                     scanning ? MM_NICK_NATIVE_STAGE_SCAN : MM_NICK_NATIVE_STATUS, path, native_error);
-        return 0;
-    }
-    paths.source = source;
-    paths.secondary = base;
-    paths.output = output;
-    paths.error = error;
     host = mm_nick_native_host(&paths);
     profile = mm_nick_native_profile();
     if (mm_nick_reconstruct(&host, &profile, stats, &issue))
         return 1;
     mm_nick_native_capture_error(&paths, &issue);
     return 0;
+}
+
+int mm_nick_native_stream_state_utf8(const char *source, MMNickStateSink write, void *context,
+                                    MMNickNativeError *error)
+{
+    MMNickNativePaths paths;
+    MMNickReconstructionHost host;
+    MMPrivateArchiveProfile profile;
+    MMNickReconstructionError issue;
+    init_paths(&paths, source, "", "", error);
+    if (!validate_narrow_path(source, error))
+        return 0;
+    host = mm_nick_native_host(&paths);
+    profile = mm_nick_native_profile();
+    if (mm_nick_write_state(&host, &profile, write, context, &issue))
+        return 1;
+    mm_nick_native_capture_error(&paths, &issue);
+    return 0;
+}
+
+typedef struct MMNickImageExport
+{
+    const char *directory;
+    MMNickImageVisitor visit;
+    void *context;
+    MMNickNativeError *error;
+} MMNickImageExport;
+
+static int write_image(void *context, const char *name, const void *bytes, MMU32 length)
+{
+    MMNickNativePaths *paths = context;
+    char *path = mm_stock_path_utf8(paths->output, name);
+    int done;
+    if (!path)
+    {
+        set_error(paths->error, MM_NICK_NATIVE_MEMORY, NULL, 0);
+        return 0;
+    }
+    done = mm_stock_write_path_utf8(path, bytes, length);
+    free(path);
+    return done;
+}
+
+static int visit_image(void *context, const char *name)
+{
+    MMNickImageExport *output = context;
+    return validate_narrow_path(name, output->error) && output->visit(output->context, name);
+}
+
+static void image_scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int native_error)
+{
+    MMNickImageExport *output = context;
+    char *path;
+    (void)leaf;
+    if (operation == MM_NATIVE_SCAN_NAME)
+    {
+        set_error(output->error, MM_NICK_NATIVE_ENCODING, NULL, native_error);
+        return;
+    }
+    path = mm_stock_path_utf8("", output->directory);
+    if (!path)
+        set_error(output->error, MM_NICK_NATIVE_MEMORY, NULL, 0);
+    else
+        set_error(output->error, operation == MM_NATIVE_SCAN_NEXT ? MM_NICK_NATIVE_LIST_NEXT : MM_NICK_NATIVE_LIST_OPEN,
+                  path, native_error);
+}
+
+int mm_nick_native_export_images_utf8(const char *source, const char *output, MMNickImageVisitor visit,
+                                     void *context, MMNickNativeError *error)
+{
+    MMNickNativePaths paths;
+    MMNickReconstructionHost host;
+    MMPrivateArchiveProfile profile;
+    MMNickReconstructionError issue;
+    MMNickImageExport exported;
+    int result;
+    init_paths(&paths, source, "", output, error);
+    if (!validate_narrow_path(source, error) || !validate_narrow_path(output, error) ||
+        !check_output_directory(output, "Output must be an existing empty directory", error))
+        return -1;
+    host = mm_nick_native_host(&paths);
+    profile = mm_nick_native_profile();
+    if (!mm_nick_export_images(&host, &profile, write_image, &paths, &issue))
+    {
+        mm_nick_native_capture_error(&paths, &issue);
+        return -1;
+    }
+    if (!visit)
+        return 1;
+    exported.directory = output;
+    exported.visit = visit;
+    exported.context = context;
+    exported.error = error;
+    result = mm_native_visit_entries_utf8(output, visit_image, image_scan_error, &exported);
+    return error->result == MM_NICK_NATIVE_OK ? result : -1;
 }

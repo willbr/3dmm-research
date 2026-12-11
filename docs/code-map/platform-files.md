@@ -176,8 +176,12 @@ directory links and reports the native error from an occupied path.
 The separate private-directory helper retains its private mode.
 Stock ISO admission follows the staging path and checks for any directory
 entry, including a zero-length file or a dangling link. It reports
-status and enumeration failures separately. The archive rename service
-preserves normal replacement behavior and reports the native error.
+status and enumeration failures separately. The UTF-8 all-entry visitor
+also follows the directory path and reports each entry except `.` and `..`.
+It includes directories, empty files and dangling links. The Nickelodeon
+importer uses it to verify the staged image names after export. The archive
+rename service preserves normal replacement behavior and reports the native
+error.
 ISO stage reservation uses ordinary directory permissions and treats a
 directory at the reserved name as a collision. Cleanup uses the canonical
 parent recorded at reservation, retaining the Windows extended path for

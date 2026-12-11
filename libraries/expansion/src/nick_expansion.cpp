@@ -22,36 +22,18 @@ namespace fs = std::filesystem;
 }
 struct ArchivePaths
 {
-    const fs::path output;
     const std::string sourceName, secondaryName, outputName;
     MMNickNativeError nativeIssue{};
     MMNickNativePaths native;
     std::exception_ptr failure;
 
     ArchivePaths(const fs::path &source, const fs::path &secondary, const fs::path &destination)
-        : output(destination), sourceName(source.u8string()), secondaryName(secondary.u8string()),
+        : sourceName(source.u8string()), secondaryName(secondary.u8string()),
           outputName(destination.u8string()),
           native{sourceName.c_str(), secondaryName.c_str(), outputName.c_str(), &nativeIssue}
     {}
 
     ~ArchivePaths() { std::free(nativeIssue.path); }
-
-    static int WriteImage(void *context, const char *name, const void *bytes, MMU32 length) noexcept
-    {
-        auto &paths = *static_cast<ArchivePaths *>(context);
-        try
-        {
-            std::ofstream stream(paths.output / name, std::ios::binary);
-            if (length)
-                stream.write(static_cast<const char *>(bytes), length);
-            return bool(stream);
-        }
-        catch (...)
-        {
-            paths.failure = std::current_exception();
-            return 0;
-        }
-    }
 
     MMNickReconstructionHost Host()
     {
@@ -155,7 +137,7 @@ void EmptyDirectory(const fs::path &path)
     case MM_NICK_NATIVE_OUTPUT_EXISTS:
         Fail("Output already exists: " + fs::u8path(path.get()).string());
     case MM_NICK_NATIVE_STAGE_OCCUPIED:
-        Fail("Conversion output must be an existing empty directory");
+        Fail(error.message);
     case MM_NICK_NATIVE_STAGE_SCAN:
 #if defined(__GLIBCXX__) && !defined(_WIN32)
         throw fs::filesystem_error("cannot check if file is empty", fs::u8path(path.get()), native);
@@ -163,6 +145,23 @@ void EmptyDirectory(const fs::path &path)
         throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path.get()), native);
 #else
         throw fs::filesystem_error("is_empty", fs::u8path(path.get()), native);
+#endif
+    case MM_NICK_NATIVE_LIST_OPEN:
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        throw fs::filesystem_error("directory iterator cannot open directory", fs::u8path(path.get()), native);
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error("in directory_iterator::directory_iterator(...)", fs::u8path(path.get()), native);
+#else
+        throw fs::filesystem_error("directory_iterator::directory_iterator", fs::u8path(path.get()), native);
+#endif
+    case MM_NICK_NATIVE_LIST_NEXT:
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+        throw fs::filesystem_error("directory iterator cannot advance", native);
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error(std::string("in directory_iterator::operator++(): at root \"") + path.get() + '"',
+                                   native);
+#else
+        throw fs::filesystem_error("directory_iterator::operator++", native);
 #endif
     case MM_NICK_NATIVE_OK:
         break;
@@ -226,12 +225,10 @@ bool ExportNickImages(const std::string &source, const std::string &output, std:
     error.clear();
     try
     {
-        EmptyDirectory(output);
-        ArchivePaths paths{source, {}, output};
-        const auto host = paths.Host();
-        const auto profile = mm_nick_native_profile();
-        MMNickReconstructionError issue;
-        paths.Check(mm_nick_export_images(&host, &profile, ArchivePaths::WriteImage, &paths, &issue), issue);
+        MMNickNativeError issue;
+        if (mm_nick_native_export_images_utf8(fs::path(source).u8string().c_str(), fs::path(output).u8string().c_str(),
+                                              nullptr, nullptr, &issue) < 0)
+            ThrowNickNativeError(issue);
         return true;
     }
     catch (const std::exception &failure)
@@ -276,11 +273,9 @@ bool StreamNickNonImageState(const std::string &source, int (*write)(void *, con
     error.clear();
     try
     {
-        ArchivePaths paths{source, {}, {}};
-        const auto host = paths.Host();
-        const auto profile = mm_nick_native_profile();
-        MMNickReconstructionError issue;
-        paths.Check(mm_nick_write_state(&host, &profile, write, context, &issue), issue);
+        MMNickNativeError issue;
+        if (!mm_nick_native_stream_state_utf8(fs::path(source).u8string().c_str(), write, context, &issue))
+            ThrowNickNativeError(issue);
         return true;
     }
     catch (const std::exception &failure)

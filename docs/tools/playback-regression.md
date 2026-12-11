@@ -50471,3 +50471,27 @@ previous VMM seek pixels. Studio matched all four retail sound requests.
 Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-nick-native-paths`.
+
+### Stream and verify Nickelodeon images through C89 (11 December 2026)
+
+The C-only Windows probe streamed the canonical non-image state of the
+recreated retail pack. Its SHA-256 matched the historical fixup manifest.
+All 1,015 exported image names, lengths and SHA-256 hashes matched the
+same manifest. The standalone tools matched `154e840d` on the synthetic
+fixture's state bytes, decoded image bytes and missing or occupied path
+errors.
+
+The C-only Linux x64 QEMU probe matched the state bytes and all eleven
+fixture images. It confirmed that a visitor can stop after its first
+entry and that all files are already present at that point. The native
+all-entry scan also reported a directory, a dangling link and an empty file.
+Strict C89 compilation passed for Windows x86, Linux x64 and arm64 macOS.
+Both C++ adapters compiled for arm64 macOS. All 22 selected Windows x64
+and 15 x86 CTests passed, including the synthetic stock import coverage.
+
+Studio and Marcus matched 32 retained retail frame positions and their
+previous VMM seek pixels. Studio matched all four retail sound requests.
+Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-nick-native-verification`, including the checksums
+for the generated retail exports.

@@ -633,10 +633,12 @@ absolute UTF-8 path. The native stage owner removes the workspace after
 subdirectories, stages the disc buffers and writes verified corrections.
 It calls `nick_native.c` directly for baseline conversion. That binding
 also supplies the archive paths and narrow-label profile for the standalone
-pack tools. The import owns the fixup ZIP buffer and one predictor and
-residual pair at a time. It hashes the reopened saved images before moving
-the ten archives in catalogue order. Studio supplies the state, export,
-replacement and diagnostic bindings.
+pack tools. The same native binding streams canonical non-image state and
+exports decoded images. The importer checks the state first, then visits
+every staged entry after all image writes have completed. The import owns
+the fixup ZIP buffer and one predictor and residual pair at a time. It hashes
+the reopened saved images before moving the ten archives in catalogue order.
+Studio supplies image replacement and formats diagnostics.
 `managed_stage.c` reserves the ISO import directory through the host, runs
 the stock import, and stages the imported archives through folder admission.
 It retires the known temporary files in catalogue order and preserves the

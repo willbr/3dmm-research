@@ -58,11 +58,6 @@ void CheckZip(MMNickFixupZipResult status)
         throw std::runtime_error("Damaged image fixup member");
     }
 }
-void Require(bool result, const std::string &error)
-{
-    if (!result)
-        throw std::runtime_error(error);
-}
 void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
 {
     switch (result)
@@ -99,51 +94,22 @@ struct IsoImport
 {
     std::exception_ptr failure;
 
-    template <class Callback> static int WithHost(void *context, Callback callback)
+    static int ReplaceImages(void *context, const char *baseline, const char *corrections, const char *finalPack)
     {
         auto &host = *static_cast<IsoImport *>(context);
         try
         {
-            return callback(host);
+            std::string error;
+            if (!MM::ReplaceNickImages(fs::u8path(baseline).string(), fs::u8path(corrections).string(),
+                                        fs::u8path(finalPack).string(), error))
+                throw std::runtime_error(error);
+            return 1;
         }
         catch (...)
         {
             host.failure = std::current_exception();
             return -1;
         }
-    }
-
-    static int StreamState(void *context, const char *pack, MMNickStateSink write, void *sink)
-    {
-        return WithHost(context, [&](const IsoImport &) {
-            std::string error;
-            Require(MM::StreamNickNonImageState(fs::u8path(pack).string(), write, sink, error), error);
-            return true;
-        });
-    }
-
-    static int ExportImages(void *context, const char *pack, const char *images,
-                            MMNickImageVisitor visit, void *visitor)
-    {
-        return WithHost(context, [&](const IsoImport &) {
-            const auto destination = fs::u8path(images);
-            std::string error;
-            Require(MM::ExportNickImages(fs::u8path(pack).string(), destination.string(), error), error);
-            for (const auto &entry : fs::directory_iterator(destination))
-                if (!visit(visitor, entry.path().filename().string().c_str()))
-                    return false;
-            return true;
-        });
-    }
-
-    static int ReplaceImages(void *context, const char *baseline, const char *corrections, const char *finalPack)
-    {
-        return WithHost(context, [&](const IsoImport &) {
-            std::string error;
-            Require(MM::ReplaceNickImages(fs::u8path(baseline).string(), fs::u8path(corrections).string(),
-                                          fs::u8path(finalPack).string(), error), error);
-            return true;
-        });
     }
 };
 
@@ -220,8 +186,8 @@ void CheckReconstruction(MMStockIsoImportError &error, const std::exception_ptr 
     }
     case MM_NICK_IMPORT_HASH_READ_ERROR:
         throw std::runtime_error("Cannot finish hashing file");
-    case MM_NICK_IMPORT_CONVERTER_ERROR:
-        MM::ThrowNickNativeError(error.nick.converter);
+    case MM_NICK_IMPORT_ARCHIVE_ERROR:
+        MM::ThrowNickNativeError(error.nick.archive);
     case MM_NICK_IMPORT_RENAME_ERROR:
     {
         const std::unique_ptr<char, decltype(&std::free)> source(error.nick.path, std::free);
@@ -243,7 +209,7 @@ void CheckReconstruction(MMStockIsoImportError &error, const std::exception_ptr 
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
     IsoImport files{};
-    const MMNickImportServices host{&files, IsoImport::StreamState, IsoImport::ExportImages, IsoImport::ReplaceImages};
+    const MMNickImportServices host{&files, IsoImport::ReplaceImages};
     const auto fixupPath = fixups.u8string();
     MMStockIsoImportError error{};
     switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), iso.u8string().c_str(), baseISO.u8string().c_str(),

@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 #include "soc_core.h"
@@ -415,6 +416,26 @@ void Fixtures(const fs::path &root)
     fs::create_directory(root / "images");
     fs::create_directory(root / "restored");
     Check(MM::ExportNickImages((root / "reference").string(), (root / "images").string(), error));
+    struct ExportCheck
+    {
+        fs::path output;
+        std::ptrdiff_t count;
+        unsigned visits = 0;
+    } exportCheck{root / "images-stopped", std::distance(fs::directory_iterator(root / "images"),
+                                                        fs::directory_iterator())};
+    Check(exportCheck.count > 0 && fs::create_directory(exportCheck.output));
+    const auto stop = [](void *context, const char *name) -> int {
+        auto &probe = *static_cast<ExportCheck *>(context);
+        Check(fs::is_regular_file(probe.output / name));
+        Check(std::distance(fs::directory_iterator(probe.output), fs::directory_iterator()) == probe.count);
+        ++probe.visits;
+        return 0;
+    };
+    MMNickNativeError exportError{};
+    Check(mm_nick_native_export_images_utf8((root / "reference").u8string().c_str(),
+                                             exportCheck.output.u8string().c_str(), stop, &exportCheck,
+                                             &exportError) == 0);
+    Check(exportError.result == MM_NICK_NATIVE_OK && exportCheck.visits == 1);
     Check(MM::ReplaceNickImages((root / "baseline").string(), (root / "images").string(),
                                      (root / "restored").string(), error));
     Check(

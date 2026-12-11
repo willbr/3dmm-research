@@ -27,7 +27,7 @@ extern "C"
         MM_NICK_IMPORT_ZIP_ERROR,
         MM_NICK_IMPORT_HASH_OPEN_ERROR,
         MM_NICK_IMPORT_HASH_READ_ERROR,
-        MM_NICK_IMPORT_CONVERTER_ERROR
+        MM_NICK_IMPORT_ARCHIVE_ERROR
     } MMNickImportResult;
 
     typedef enum MMNickReadResult
@@ -40,25 +40,18 @@ extern "C"
         MMNickFixupApplyResult fixup;
         MMNickFixupZipResult zip;
         MMNickReadResult input;
-        MMNickNativeError converter;
+        MMNickNativeError archive;
         int native_error;
         /* Native directory, rename, size and hash-open failures return owned
          * UTF-8 paths. Free with free(). */
         char *path, *destination;
     } MMNickImportError;
 
-    typedef int (*MMNickStateSink)(void *, const void *bytes, size_t size);
-    typedef int (*MMNickImageVisitor)(void *, const char *name);
-
     typedef struct MMNickImportServices
     {
         void *context;
         /* Filesystem arguments borrow UTF-8 paths for the call. Commands return
          * positive on success. The host retains details of callback failures. */
-        int (*stream_state)(void *, const char *pack, MMNickStateSink, void *);
-        /* Visit each exported filename once. Return zero if the visitor
-         * declined a name, or -1 on I/O failure. */
-        int (*export_images)(void *, const char *pack, const char *images, MMNickImageVisitor, void *);
         int (*replace_images)(void *, const char *baseline, const char *corrections, const char *final_pack);
     } MMNickImportServices;
 

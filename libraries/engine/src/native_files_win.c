@@ -1612,8 +1612,8 @@ static int scan_failure(MMNativeScanFailure failure, void *context, MMNativeScan
     return -1;
 }
 
-static int visit_regular_files(const char *directory, int nonempty, int (*visit)(void *, const char *),
-                               MMNativeScanFailure failure, void *context)
+static int visit_directory(const char *directory, int all_entries, int nonempty, int (*visit)(void *, const char *),
+                           MMNativeScanFailure failure, void *context)
 {
     int status;
     WCHAR *wide = wide_path(directory, &status), *pattern;
@@ -1622,6 +1622,7 @@ static int visit_regular_files(const char *directory, int nonempty, int (*visit)
     char name[1024];
     size_t length;
     DWORD error, attributes;
+    MMNativeScanOperation advance_error = all_entries ? MM_NATIVE_SCAN_OPEN : MM_NATIVE_SCAN_NEXT;
     int result = -1;
     if (!wide)
         return scan_failure(failure, context, MM_NATIVE_SCAN_STATUS, wide_path_error(status));
@@ -1651,7 +1652,7 @@ static int visit_regular_files(const char *directory, int nonempty, int (*visit)
                             length < 32768 ? ERROR_NOT_ENOUGH_MEMORY : ERROR_FILENAME_EXCED_RANGE);
     }
     memcpy(pattern, wide, length * sizeof(*pattern));
-    if (wide[length - 1] != L'\\' && wide[length - 1] != L'/')
+    if (!wide_separator(wide[length - 1]) && !(all_entries && length == 2 && drive_prefix(wide, length)))
         pattern[length++] = L'\\';
     pattern[length++] = L'*';
     pattern[length] = 0;
@@ -1672,21 +1673,28 @@ static int visit_regular_files(const char *directory, int nonempty, int (*visit)
     {
         for (;;)
         {
-            if (!(data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) &&
-                (!nonempty || data.nFileSizeHigh || data.nFileSizeLow))
+            const int selected = all_entries ? wcscmp(data.cFileName, L".") && wcscmp(data.cFileName, L"..") :
+                !(data.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE)) &&
+                (!nonempty || data.nFileSizeHigh || data.nFileSizeLow);
+            if (selected)
             {
+                advance_error = MM_NATIVE_SCAN_NEXT;
                 if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.cFileName, -1, name, sizeof(name), NULL, NULL))
                 {
                     result = scan_failure(failure, context, MM_NATIVE_SCAN_NAME, GetLastError());
                     break;
                 }
                 if (!visit(context, name))
+                {
+                    if (all_entries)
+                        result = 0;
                     break;
+                }
             }
             if (!FindNextFileW(found, &data))
             {
                 error = GetLastError();
-                result = error == ERROR_NO_MORE_FILES ? 1 : scan_failure(failure, context, MM_NATIVE_SCAN_NEXT, error);
+                result = error == ERROR_NO_MORE_FILES ? 1 : scan_failure(failure, context, advance_error, error);
                 break;
             }
         }
@@ -1698,13 +1706,19 @@ static int visit_regular_files(const char *directory, int nonempty, int (*visit)
 
 int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void *, const char *), void *context)
 {
-    return visit_regular_files(directory, 0, visit, NULL, context) == 1;
+    return visit_directory(directory, 0, 0, visit, NULL, context) == 1;
 }
 
 int mm_native_visit_nonempty_files_utf8(const char *directory, int (*visit)(void *, const char *),
                                         MMNativeScanFailure failure, void *context)
 {
-    return visit_regular_files(directory, 1, visit, failure, context);
+    return visit_directory(directory, 0, 1, visit, failure, context);
+}
+
+int mm_native_visit_entries_utf8(const char *directory, int (*visit)(void *, const char *),
+                                MMNativeScanFailure failure, void *context)
+{
+    return visit_directory(directory, 1, 0, visit, failure, context);
 }
 
 static DWORD scan_for_entry(const WCHAR *path, int *empty)

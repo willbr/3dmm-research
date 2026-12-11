@@ -6495,8 +6495,14 @@ absolute path resolution, legacy narrow encoding and 255-byte limit, and
 the narrow-label archive profile. The standalone pack tools use the same
 binding and keep their existing diagnostics.
 
-Next, move non-image state streaming and decoded image export into the C89
-stock importer. Preserve the exported image identities and verification order.
+C89 streams canonical non-image state and exports decoded images for both
+stock imports and the standalone Nickelodeon tools. The importer compares
+state before exporting images. After every export write succeeds, it checks
+the staged entry names and verifies the saved image hashes before publication.
+
+Next, move decoded image replacement and its pending fixup directory
+inventory into C89. Preserve fixup admission, error precedence and the
+standalone tool's diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
