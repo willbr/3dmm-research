@@ -168,6 +168,11 @@ void Lifecycle(const fs::path &root)
         const auto firstName = def.archives[0], lastName = def.archives[def.archive_count - 1];
         auto source = root / def.key;
         fs::create_directory(source);
+        if (id == Id::Nickelodeon)
+        {
+            Reject([&] { store.StageFolder(id, source); });
+            Check(!fs::exists(store.Root() / ".pending"));
+        }
         std::string firstSourceName = firstName;
         for (auto &character : firstSourceName)
             if (character >= 'A' && character <= 'Z')
@@ -182,6 +187,7 @@ void Lifecycle(const fs::path &root)
         store.Discard(stage);
         Check(!fs::exists(pending));
         stage = store.StageFolder(id, source);
+        pending = stage.path;
         auto generation = stage.generation;
         if (id == Id::Nickelodeon)
         {
@@ -189,13 +195,21 @@ void Lifecycle(const fs::path &root)
             stage.path = root / "unowned";
             Reject([&] { store.Publish(stage); });
             stage.path = correctPath;
-            const auto collision = store.Root() / def.key / generation;
+            const auto destinationParent = store.Root() / def.key;
+            const auto stagedArchive = correctPath / firstName;
+            const auto contents = Read(stagedArchive);
+            Write(stagedArchive, std::string(contents.size(), 'x'));
+            Reject([&] { store.Publish(stage); });
+            Check(stage.path == correctPath && !fs::exists(destinationParent));
+            Write(stagedArchive, contents);
+            const auto collision = destinationParent / generation;
             fs::create_directories(collision);
             Reject([&] { store.Publish(stage); });
             Check(stage.path == correctPath && fs::exists(correctPath / "pack.json"));
-            Check(fs::remove(collision));
+            Check(fs::is_empty(collision) && fs::remove(collision));
         }
         store.Publish(stage);
+        Check(stage.path.empty() && !fs::exists(pending));
         Preference pref;
         pref.generation = generation;
         auto info = store.Inspect(id, pref, true);

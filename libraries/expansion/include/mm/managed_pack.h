@@ -75,26 +75,39 @@ extern "C"
      * An owned-file failure leaves the manifest available for retry. */
     MMManagedResult mm_managed_cleanup(const MMManagedManifest *, const MMManagedServices *, size_t *kept);
 
+    typedef enum MMManagedDirectoryOperation
+    {
+        MM_MANAGED_DIRECTORY_GENERATION, MM_MANAGED_DIRECTORY_LINK, MM_MANAGED_DIRECTORY_OUTSIDE_ROOT,
+        MM_MANAGED_DIRECTORY_CREATE_PARENT, MM_MANAGED_DIRECTORY_CANONICAL, MM_MANAGED_DIRECTORY_CREATE,
+        MM_MANAGED_DIRECTORY_COLLISION, MM_MANAGED_DIRECTORY_REMOVE, MM_MANAGED_DIRECTORY_PATH_STATUS,
+        MM_MANAGED_DIRECTORY_PUBLISH_COLLISION, MM_MANAGED_DIRECTORY_RENAME
+    } MMManagedDirectoryOperation;
+
+    /* Borrow path details until the callback returns. Other identifies a
+     * catalogue leaf for removal, or the destination for a failed rename. */
+    typedef void (*MMManagedDirectoryError)(void *, MMManagedDirectoryOperation, const char *path,
+                                            const char *other, int native_error);
+
     typedef struct MMManagedStageServices
     {
         void *context;
         int (*source_info)(void *, size_t source_index, MMManagedFileInfo *);
-        /* Reserve a private directory. Failure grants no ownership. */
-        int (*reserve)(void *);
+        /* Supply the generation after source admission. Lend it to this call. */
+        const char *(*new_generation)(void *);
+        MMManagedDirectoryError directory_error;
+        /* Bind a successfully reserved stage before the first copy. */
+        int (*stage_path)(void *, const char *);
         int (*copy_file)(void *, size_t source_index, const char *name);
         int (*validate_archive)(void *, const char *name, MMU32 max_packed_bytes);
         int (*file_size)(void *, const char *name, MMWide *);
         int (*hash_file)(void *, const char *name, char digest[MM_SHA256_TEXT_BYTES]);
         int (*write_manifest)(void *, const char *text, size_t bytes);
-        /* Best-effort cleanup of this operation's attempted writes. */
-        void (*discard_file)(void *, const char *name);
-        void (*discard_directory)(void *);
     } MMManagedStageServices;
 
     /* Input names follow the host enumeration order and borrow the caller's
      * storage. Validate every required source before reserving a directory.
      * On an invalid source, detail is the borrowed canonical filename. */
-    MMManagedResult mm_managed_stage(const char *pack, const char *const *names, size_t count,
+    MMManagedResult mm_managed_stage(const char *root, const char *pack, const char *const *names, size_t count,
                                      const char *const *inputs, size_t input_count, const MMManagedStageServices *,
                                      const char **detail);
 
@@ -111,19 +124,23 @@ extern "C"
     MMManagedPathResult mm_managed_generation_path_utf8(const char *root, const char *folder, const char *generation,
                                                        size_t length, char **path, int *native_error);
 
-    typedef enum MMManagedIsoDirectoryOperation
+    typedef struct MMManagedPublishServices
     {
-        MM_MANAGED_ISO_GENERATION, MM_MANAGED_ISO_LINK, MM_MANAGED_ISO_OUTSIDE_ROOT,
-        MM_MANAGED_ISO_CREATE_PARENT, MM_MANAGED_ISO_CANONICAL, MM_MANAGED_ISO_CREATE,
-        MM_MANAGED_ISO_COLLISION, MM_MANAGED_ISO_REMOVE, MM_MANAGED_ISO_PATH_STATUS
-    } MMManagedIsoDirectoryOperation;
+        void *context;
+        MMManagedDirectoryError directory_error;
+        /* Compare the caller's staged path with the checked directory using
+         * the host path representation. Then transfer the decoded manifest
+         * and lend its verification services until publication finishes. */
+        int (*load_pending)(void *, const char *directory, MMManagedManifest **, MMManagedServices *);
+    } MMManagedPublishServices;
+
+    MMManagedResult mm_managed_publish(const char *root, const char *pack, const char *generation, size_t length,
+                                       const MMManagedPublishServices *);
 
     typedef struct MMManagedIsoStageServices
     {
         void *context;
-        /* Borrow path details until the callback returns. For removal, name
-         * identifies a catalogue entry, or is NULL for the stage itself. */
-        void (*directory_error)(void *, MMManagedIsoDirectoryOperation, const char *path, const char *name, int);
+        MMManagedDirectoryError directory_error;
         MMStockIsoErrorReporter import_error;
         int (*stage_folder)(void *, const char *directory);
         /* Best-effort rollback of a completed folder stage. */

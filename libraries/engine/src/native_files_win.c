@@ -992,6 +992,11 @@ static DWORD rename_utf8(const char *source, const char *destination, DWORD flag
     return result;
 }
 
+int mm_native_directory_publish_utf8_result(const char *source, const char *destination)
+{
+    return (int)rename_utf8(source, destination, 0);
+}
+
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
 {
     const DWORD result = rename_utf8(source, destination, MOVEFILE_REPLACE_EXISTING);

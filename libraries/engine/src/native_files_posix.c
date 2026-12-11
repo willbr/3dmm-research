@@ -773,20 +773,27 @@ int mm_native_directory_remove_utf8(const char *path)
     return rmdir(path) == 0;
 }
 
-int mm_native_directory_publish_utf8(const char *source, const char *destination)
+int mm_native_directory_publish_utf8_result(const char *source, const char *destination)
 {
     struct stat info;
 #if defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
     if (syscall(SYS_renameat2, AT_FDCWD, source, AT_FDCWD, destination, RENAME_NOREPLACE) == 0)
-        return 1;
-    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP)
         return 0;
+    if (errno != ENOSYS && errno != EINVAL && errno != EOPNOTSUPP)
+        return errno;
 #elif defined(__APPLE__) && defined(RENAME_EXCL)
-    return renamex_np(source, destination, RENAME_EXCL) == 0;
+    return renamex_np(source, destination, RENAME_EXCL) == 0 ? 0 : errno;
 #endif
     /* Portable rename cannot replace a nonempty installation. Check for an
      * occupied leaf first on platforms without an exclusive rename. */
-    return lstat(destination, &info) != 0 && errno == ENOENT && rename(source, destination) == 0;
+    if (lstat(destination, &info) == 0)
+        return EEXIST;
+    return errno == ENOENT ? mm_native_file_rename_utf8(source, destination) : errno;
+}
+
+int mm_native_directory_publish_utf8(const char *source, const char *destination)
+{
+    return mm_native_directory_publish_utf8_result(source, destination) == 0;
 }
 int mm_native_make_directory(const char *p) { return mkdir(p, 0777) == 0; }
 int mm_native_delete_directory(const char *p) { return rmdir(p) == 0; }

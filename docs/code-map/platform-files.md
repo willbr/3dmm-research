@@ -190,6 +190,12 @@ ISO stage reservation uses ordinary directory permissions and treats a
 directory at the reserved name as a collision. Cleanup uses the canonical
 parent recorded at reservation, retaining the Windows extended path for
 reopening it. It reports the native failure from a guarded removal.
+Managed-folder staging uses the same reservation and guarded cleanup.
+Managed-folder publication uses an exclusive directory rename on Windows,
+Linux filesystems with `RENAME_NOREPLACE` support, and macOS. The portable
+fallback first checks that the destination is absent, and its rename can
+replace an empty directory created after that check. A failed move reports
+the native error so the pending installation can be retried.
 Studio's managed ISO stage also uses a guarded nonrecursive removal.
 The operation removes one flat named entry or the empty stage itself.
 POSIX resolves it with directory descriptors, and Windows verifies the

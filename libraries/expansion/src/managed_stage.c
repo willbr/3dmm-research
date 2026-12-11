@@ -25,6 +25,14 @@ typedef struct StagedFile
     char digest[MM_SHA256_TEXT_BYTES];
 } StagedFile;
 
+typedef struct StageDirectory
+{
+    char *output, *canonical_parent;
+} StageDirectory;
+
+static MMManagedResult prepare_stage(const char *root, const char *folder, const char *generation,
+                                     void *context, MMManagedDirectoryError report, StageDirectory *);
+
 static int compare_inputs(const void *first, const void *second)
 {
     return mm_iso_compare_names(((const InputName *)first)->name, ((const InputName *)second)->name);
@@ -150,11 +158,14 @@ static MMManagedResult save_manifest(const char *pack, const char *const *names,
     return result;
 }
 
-MMManagedResult mm_managed_stage(const char *pack, const char *const *names, size_t count, const char *const *inputs,
-                                 size_t input_count, const MMManagedStageServices *services, const char **detail)
+MMManagedResult mm_managed_stage(const char *root, const char *pack, const char *const *names, size_t count,
+                                 const char *const *inputs, size_t input_count, const MMManagedStageServices *services,
+                                 const char **detail)
 {
     void *context = services->context;
     StagedFile *files = NULL;
+    StageDirectory directory = {NULL, NULL};
+    const char *generation;
     size_t index, copied = 0;
     int manifest_attempted = 0;
     MMManagedResult result;
@@ -170,12 +181,18 @@ MMManagedResult mm_managed_stage(const char *pack, const char *const *names, siz
     result = find_sources(names, count, inputs, input_count, services, files, detail);
     if (result != MM_MANAGED_OK)
         goto done;
-    if (!services->reserve(context))
+    generation = services->new_generation(context);
+    if (!generation)
     {
         result = MM_MANAGED_HOST_ERROR;
         goto done;
     }
-    for (index = 0; index < count; ++index)
+    result = prepare_stage(root, ".pending", generation, context, services->directory_error, &directory);
+    if (result != MM_MANAGED_OK)
+        goto done;
+    if (!services->stage_path(context, directory.output))
+        result = MM_MANAGED_HOST_ERROR;
+    for (index = 0; index < count && result == MM_MANAGED_OK; ++index)
     {
         const char *name = names[index];
         StagedFile *file = &files[index];
@@ -183,33 +200,31 @@ MMManagedResult mm_managed_stage(const char *pack, const char *const *names, siz
         if (!services->copy_file(context, file->source, name) ||
             !services->validate_archive(context, name, ARCHIVE_LIMIT) ||
             !services->file_size(context, name, &file->size) || !services->hash_file(context, name, file->digest))
-        {
             result = MM_MANAGED_HOST_ERROR;
-            break;
-        }
     }
     if (result == MM_MANAGED_OK)
         result = save_manifest(pack, names, count, files, services, &manifest_attempted);
     if (result != MM_MANAGED_OK)
     {
         for (index = 0; index < copied; ++index)
-            services->discard_file(context, names[index]);
+            mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, names[index]);
         if (manifest_attempted)
-            services->discard_file(context, "pack.json");
-        services->discard_directory(context);
+            mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, "pack.json");
+        mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, NULL);
     }
 done:
+    free(directory.canonical_parent);
+    free(directory.output);
     free(files);
     return result;
 }
 
-static MMManagedResult check_iso_path(const char *root, const char *generation, char **output,
-                                     const MMManagedIsoStageServices *services)
+static MMManagedResult check_path(const char *root, const char *folder, const char *generation, size_t length,
+                                  char **output, void *context, MMManagedDirectoryError report)
 {
-    MMManagedIsoDirectoryOperation operation;
+    MMManagedDirectoryOperation operation;
     int error;
-    const MMManagedPathResult result = mm_managed_generation_path_utf8(root, ".imports", generation,
-                                                                        strlen(generation), output, &error);
+    const MMManagedPathResult result = mm_managed_generation_path_utf8(root, folder, generation, length, output, &error);
     switch (result)
     {
     case MM_MANAGED_PATH_OK:
@@ -217,77 +232,161 @@ static MMManagedResult check_iso_path(const char *root, const char *generation, 
     case MM_MANAGED_PATH_MEMORY:
         return MM_MANAGED_MEMORY;
     case MM_MANAGED_PATH_INVALID:
-        operation = MM_MANAGED_ISO_GENERATION;
+        operation = MM_MANAGED_DIRECTORY_GENERATION;
         break;
     case MM_MANAGED_PATH_LINK:
-        operation = MM_MANAGED_ISO_LINK;
+        operation = MM_MANAGED_DIRECTORY_LINK;
         break;
     case MM_MANAGED_PATH_OUTSIDE_ROOT:
-        operation = MM_MANAGED_ISO_OUTSIDE_ROOT;
+        operation = MM_MANAGED_DIRECTORY_OUTSIDE_ROOT;
         break;
     case MM_MANAGED_PATH_STATUS:
     default:
-        operation = MM_MANAGED_ISO_PATH_STATUS;
+        operation = MM_MANAGED_DIRECTORY_PATH_STATUS;
         break;
     case MM_MANAGED_PATH_CANONICAL:
-        operation = MM_MANAGED_ISO_CANONICAL;
+        operation = MM_MANAGED_DIRECTORY_CANONICAL;
         break;
     }
-    services->directory_error(services->context, operation, *output ? *output : root, NULL, error);
+    report(context, operation, *output ? *output : root, NULL, error);
     return MM_MANAGED_HOST_ERROR;
 }
 
-static MMManagedResult reserve_iso_import(const char *root, const char *parent, const char *output,
-                                          char **canonical_parent, const MMManagedIsoStageServices *services)
+static MMManagedResult reserve_directory(const char *root, const char *parent, StageDirectory *stage,
+                                          void *context, MMManagedDirectoryError report)
 {
-    void *context = services->context;
     char *canonical_root = NULL, *existing;
-    const char *path = output;
-    MMManagedIsoDirectoryOperation operation;
+    const char *path = stage->output;
+    MMManagedDirectoryOperation operation;
     int error = 0, created;
     if (mm_native_directory_ensure_utf8(parent, &error) != 1)
     {
-        operation = MM_MANAGED_ISO_CREATE_PARENT;
+        operation = MM_MANAGED_DIRECTORY_CREATE_PARENT;
         path = parent;
         goto failed;
     }
     canonical_root = mm_native_canonical_stage_parent_utf8(root, &error);
     if (!canonical_root)
     {
-        operation = MM_MANAGED_ISO_CANONICAL;
+        operation = MM_MANAGED_DIRECTORY_CANONICAL;
         path = root;
         goto failed;
     }
-    *canonical_parent = mm_native_canonical_stage_parent_utf8(parent, &error);
-    if (!*canonical_parent)
+    stage->canonical_parent = mm_native_canonical_stage_parent_utf8(parent, &error);
+    if (!stage->canonical_parent)
     {
-        operation = MM_MANAGED_ISO_CANONICAL;
+        operation = MM_MANAGED_DIRECTORY_CANONICAL;
         path = parent;
         goto failed;
     }
-    if (strcmp(canonical_root, *canonical_parent) && !mm_managed_path_beneath(canonical_root, *canonical_parent))
+    if (strcmp(canonical_root, stage->canonical_parent) && !mm_managed_path_beneath(canonical_root, stage->canonical_parent))
     {
-        operation = MM_MANAGED_ISO_OUTSIDE_ROOT;
+        operation = MM_MANAGED_DIRECTORY_OUTSIDE_ROOT;
         goto failed;
     }
-    created = mm_native_directory_reserve_utf8(output, &error);
+    created = mm_native_directory_reserve_utf8(stage->output, &error);
     if (created == MM_NATIVE_DIRECTORY_CREATED)
     {
         free(canonical_root);
         return MM_MANAGED_OK;
     }
-    operation = MM_MANAGED_ISO_CREATE;
+    operation = MM_MANAGED_DIRECTORY_CREATE;
     if (created == MM_NATIVE_DIRECTORY_EXISTS)
     {
-        existing = mm_native_canonical_stage_parent_utf8(output, NULL);
+        existing = mm_native_canonical_stage_parent_utf8(stage->output, NULL);
         operation = existing && !mm_managed_path_beneath(canonical_root, existing) ?
-            MM_MANAGED_ISO_OUTSIDE_ROOT : MM_MANAGED_ISO_COLLISION;
+            MM_MANAGED_DIRECTORY_OUTSIDE_ROOT : MM_MANAGED_DIRECTORY_COLLISION;
         free(existing);
     }
 failed:
     free(canonical_root);
-    services->directory_error(context, operation, path, NULL, error);
+    report(context, operation, path, NULL, error);
     return MM_MANAGED_HOST_ERROR;
+}
+
+static MMManagedResult prepare_stage(const char *root, const char *folder, const char *generation,
+                                     void *context, MMManagedDirectoryError report, StageDirectory *stage)
+{
+    char *parent;
+    MMManagedResult result = check_path(root, folder, generation, strlen(generation), &stage->output, context, report);
+    if (result != MM_MANAGED_OK)
+        return result;
+    parent = mm_stock_path_utf8(root, folder);
+    if (!parent)
+        return MM_MANAGED_MEMORY;
+    result = reserve_directory(root, parent, stage, context, report);
+    free(parent);
+    return result;
+}
+
+static MMManagedResult publish_directory(const char *parent, const char *pending, const char *destination,
+                                          const MMManagedPublishServices *services)
+{
+    MMManagedDirectoryOperation operation;
+    const char *path = destination, *other = NULL;
+    int error, occupied;
+    if (mm_native_directory_ensure_utf8(parent, &error) != 1)
+    {
+        operation = MM_MANAGED_DIRECTORY_CREATE_PARENT;
+        path = parent;
+    }
+    else
+    {
+        occupied = mm_native_path_exists_utf8(destination, &error);
+        if (occupied < 0)
+            operation = MM_MANAGED_DIRECTORY_PATH_STATUS;
+        else if (occupied)
+            operation = MM_MANAGED_DIRECTORY_PUBLISH_COLLISION;
+        else
+        {
+            error = mm_native_directory_publish_utf8_result(pending, destination);
+            if (!error)
+                return MM_MANAGED_OK;
+            if (mm_native_path_exists_utf8(destination, NULL) > 0)
+                operation = MM_MANAGED_DIRECTORY_PUBLISH_COLLISION;
+            else
+            {
+                operation = MM_MANAGED_DIRECTORY_RENAME;
+                path = pending;
+                other = destination;
+            }
+        }
+    }
+    services->directory_error(services->context, operation, path, other, error);
+    return MM_MANAGED_HOST_ERROR;
+}
+
+MMManagedResult mm_managed_publish(const char *root, const char *pack, const char *generation, size_t length,
+                                   const MMManagedPublishServices *services)
+{
+    void *context = services->context;
+    char *pending, *destination = NULL, *parent = NULL;
+    MMManagedManifest *manifest = NULL;
+    MMManagedServices files;
+    MMManagedResult result = check_path(root, ".pending", generation, length, &pending, context,
+                                        services->directory_error);
+    if (result != MM_MANAGED_OK)
+        goto done;
+    if (!services->load_pending(context, pending, &manifest, &files))
+    {
+        result = MM_MANAGED_HOST_ERROR;
+        goto done;
+    }
+    result = mm_managed_verify(manifest, &files, MM_MANAGED_PUBLISH);
+    if (result != MM_MANAGED_OK)
+        goto done;
+    result = check_path(root, pack, generation, length, &destination, context, services->directory_error);
+    if (result == MM_MANAGED_OK)
+    {
+        parent = mm_stock_path_utf8(root, pack);
+        result = parent ? publish_directory(parent, pending, destination, services) : MM_MANAGED_MEMORY;
+    }
+done:
+    mm_managed_manifest_destroy(manifest);
+    free(pending);
+    free(destination);
+    free(parent);
+    return result;
 }
 
 static int remove_iso_import(const MMStockExpansionDefinition *pack, const char *output, const char *canonical_parent,
@@ -302,13 +401,13 @@ static int remove_iso_import(const MMStockExpansionDefinition *pack, const char 
         error = mm_native_remove_stage_entry_utf8(canonical_parent, generation, name);
         if (error && !best_effort)
         {
-            services->directory_error(services->context, MM_MANAGED_ISO_REMOVE, output, name, error);
+            services->directory_error(services->context, MM_MANAGED_DIRECTORY_REMOVE, output, name, error);
             return 0;
         }
     }
     error = mm_native_remove_stage_entry_utf8(canonical_parent, generation, NULL);
     if (error && !best_effort)
-        services->directory_error(services->context, MM_MANAGED_ISO_REMOVE, output, NULL, error);
+        services->directory_error(services->context, MM_MANAGED_DIRECTORY_REMOVE, output, NULL, error);
     return !error;
 }
 
@@ -317,37 +416,25 @@ MMManagedResult mm_managed_stage_iso(const MMStockIsoSource *source, const char 
 {
     const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(source->pack);
     void *context = services->context;
-    char *parent, *output, *canonical_parent = NULL;
+    StageDirectory directory = {NULL, NULL};
     int staged;
     MMManagedResult result;
     if (!definition)
         return MM_MANAGED_INVALID_SOURCE;
-    result = check_iso_path(root, generation, &output, services);
-    if (result != MM_MANAGED_OK)
+    result = prepare_stage(root, ".imports", generation, context, services->directory_error, &directory);
+    if (result == MM_MANAGED_OK)
     {
-        free(output);
-        return result;
-    }
-    parent = mm_stock_path_utf8(root, ".imports");
-    result = MM_MANAGED_MEMORY;
-    if (parent)
-    {
-        result = reserve_iso_import(root, parent, output, &canonical_parent, services);
-        if (result == MM_MANAGED_OK)
+        staged = mm_stock_import_iso_report(source, directory.output, services->import_error, context) == MM_STOCK_ISO_OK &&
+                 services->stage_folder(context, directory.output);
+        if (!staged || !remove_iso_import(definition, directory.output, directory.canonical_parent, generation, services, 0))
         {
-            staged = mm_stock_import_iso_report(source, output, services->import_error, context) == MM_STOCK_ISO_OK &&
-                     services->stage_folder(context, output);
-            if (!staged || !remove_iso_import(definition, output, canonical_parent, generation, services, 0))
-            {
-                remove_iso_import(definition, output, canonical_parent, generation, services, 1);
-                if (staged)
-                    services->discard_stage(context);
-                result = MM_MANAGED_HOST_ERROR;
-            }
+            remove_iso_import(definition, directory.output, directory.canonical_parent, generation, services, 1);
+            if (staged)
+                services->discard_stage(context);
+            result = MM_MANAGED_HOST_ERROR;
         }
     }
-    free(canonical_parent);
-    free(output);
-    free(parent);
+    free(directory.canonical_parent);
+    free(directory.output);
     return result;
 }

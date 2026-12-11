@@ -6525,9 +6525,15 @@ links and checks the deepest existing path against the canonical store root.
 Missing destinations retain their logical paths. Studio uses the result
 when staging, inspecting, publishing, discarding and removing packs.
 
-Next, move managed-folder reservation and publication into C89. Keep
-source admission before reservation, manifest verification before
-publication, and retry when the destination already exists.
+C89 now admits folder sources before reserving a pending generation. It
+removes attempted entries from its own reservation after a staging failure.
+Publication verifies the pending manifest and archive digests before touching
+the destination and preserves the pending generation if the destination is
+occupied. Studio supplies generation entropy, archive and manifest I/O, and
+diagnostics.
+
+Next, move installed-pack inspection and retirement into C89, including
+generation-path admission, manifest loading and owned-file removal.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

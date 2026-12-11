@@ -564,10 +564,12 @@ manifests. It requires the canonical filenames, keeps records in authored
 order, and reads full unsigned 64-bit sizes. It also drives installed-file
 inspection, staged digest verification, and owned-file cleanup. The shared
 Studio and Marcus store supplies file metadata, digests and removals.
-`managed_stage.c` selects the source archives, sequences staging and
-failure cleanup, and writes the ownership manifest in the existing JSON
-layout. The shared store enumerates native paths, reserves the generation,
-copies and opens the archives, and writes the completed manifest bytes.
+`managed_stage.c` selects the source archives, reserves the pending
+generation, and sequences archive staging and failure cleanup. It writes
+the ownership manifest in the existing JSON layout. It also sequences
+publication, verifying staged digests before preparing the destination.
+The Studio store enumerates source paths, supplies generation entropy,
+copies and opens the archives, and reads and writes manifest bytes.
 `managed_preferences.c` owns the stock setting keys and source defaults,
 generation identifiers, and compact settings JSON. The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric
@@ -648,7 +650,8 @@ The C++ adapter supplies the standalone tool interface and diagnostics.
 installed and import paths. It follows the deepest existing component for
 containment and reports symbolic links at the parent or generation leaf.
 Absent directories retain their logical paths. `managed_stage.c` uses
-that result to admit and reserve the ISO import directory.
+that result to reserve the ISO import and pending directories and check
+the installed destination for publication.
 It calls the native stock importer and passes the imported archives to
 Studio's folder admission. Marcus calls the same importer from
 `media_pack_files.c`. Both stages borrow the same typed error for

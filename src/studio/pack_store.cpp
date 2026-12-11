@@ -109,6 +109,50 @@ struct ManagedFiles
         }
     }
 
+    void DirectoryError(MMManagedDirectoryOperation operation, const char *path, const char *other,
+                        int error, const char *collision)
+    {
+        Attempt([&](const fs::path &) -> int {
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+            constexpr auto createParents = "cannot create directories", create = "cannot create directory",
+                           remove = "cannot remove", rename = "cannot rename";
+#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
+            constexpr auto createParents = "in create_directories", create = "in create_directory",
+                           remove = "in remove", rename = "in rename";
+#else
+            constexpr auto createParents = "create_directories", create = "create_directory",
+                           remove = "remove", rename = "rename";
+#endif
+            switch (operation)
+            {
+            case MM_MANAGED_DIRECTORY_GENERATION:
+                throw std::runtime_error("Invalid managed pack generation");
+            case MM_MANAGED_DIRECTORY_LINK:
+                throw std::runtime_error("A managed pack path is a symbolic link");
+            case MM_MANAGED_DIRECTORY_OUTSIDE_ROOT:
+                throw std::runtime_error("Managed pack path escaped its content folder");
+            case MM_MANAGED_DIRECTORY_CREATE_PARENT:
+                throw fs::filesystem_error(createParents, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_DIRECTORY_CANONICAL:
+                throw MM::CanonicalFileError(fs::u8path(path), error);
+            case MM_MANAGED_DIRECTORY_PATH_STATUS:
+                throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_DIRECTORY_CREATE:
+                throw fs::filesystem_error(create, fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_DIRECTORY_COLLISION:
+                throw std::runtime_error(collision);
+            case MM_MANAGED_DIRECTORY_REMOVE:
+                throw fs::filesystem_error(remove, other ? fs::u8path(path) / other : fs::u8path(path),
+                                           MM::NativeFileError(error));
+            case MM_MANAGED_DIRECTORY_PUBLISH_COLLISION:
+                throw std::runtime_error("Pack generation already exists");
+            case MM_MANAGED_DIRECTORY_RENAME:
+                throw fs::filesystem_error(rename, fs::u8path(path), fs::u8path(other), MM::NativeFileError(error));
+            }
+            return 0;
+        });
+    }
+
     static int Stat(void *context, const char *name, int withSize, MMManagedFileInfo *out)
     {
         return static_cast<ManagedFiles *>(context)->Attempt([&](const fs::path &directory) {
@@ -220,7 +264,6 @@ void ValidateArchive(const fs::path &path, MMU32 maxPackedBytes)
 
 struct FolderStaging
 {
-    const fs::path &root;
     Staged &stage;
     const std::vector<fs::path> &sourcePaths;
     ManagedFiles files;
@@ -234,16 +277,28 @@ struct FolderStaging
         });
     }
 
-    static int Reserve(void *context)
+    static const char *Generate(void *context)
+    {
+        auto &binding = *static_cast<FolderStaging *>(context);
+        const int ready = binding.files.Attempt([&](const fs::path &) {
+            binding.stage.generation = NewGeneration();
+            return 1;
+        });
+        return ready ? binding.stage.generation.c_str() : nullptr;
+    }
+
+    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                               const char *other, int error)
+    {
+        static_cast<FolderStaging *>(context)->files.DirectoryError(operation, path, other, error,
+                                                                   "Pack staging directory already exists");
+    }
+
+    static int StagePath(void *context, const char *directory)
     {
         auto &binding = *static_cast<FolderStaging *>(context);
         return binding.files.Attempt([&](const fs::path &) {
-            binding.stage.generation = NewGeneration();
-            auto &path = binding.stage.path;
-            path = Checked(binding.root, ".pending", binding.stage.generation);
-            fs::create_directories(path.parent_path());
-            if (!fs::create_directory(path))
-                throw std::runtime_error("Pack staging directory already exists");
+            binding.stage.path = fs::u8path(directory);
             return 1;
         });
     }
@@ -290,28 +345,35 @@ struct FolderStaging
         });
     }
 
-    static void DiscardFile(void *context, const char *name)
-    {
-        try
-        {
-            std::error_code ignored;
-            fs::remove(static_cast<FolderStaging *>(context)->stage.path / name, ignored);
-        }
-        catch (...)
-        {
-            // Preserve the staging failure if preparing a cleanup path also fails.
-        }
-    }
-
-    static void DiscardDirectory(void *context)
-    {
-        std::error_code ignored;
-        fs::remove(static_cast<FolderStaging *>(context)->stage.path, ignored);
-    }
-
     MMManagedStageServices Services()
     {
-        return {this, SourceInfo, Reserve, Copy, Validate, Size, Hash, WriteManifest, DiscardFile, DiscardDirectory};
+        return {this, SourceInfo, Generate, DirectoryError, StagePath, Copy, Validate, Size, Hash, WriteManifest};
+    }
+};
+
+struct PackPublication
+{
+    const Staged &stage;
+    ManagedFiles files{stage.path, {}};
+
+    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                               const char *other, int error)
+    {
+        static_cast<PackPublication *>(context)->files.DirectoryError(operation, path, other, error,
+                                                                      "Pack generation already exists");
+    }
+
+    static int LoadPending(void *context, const char *directory, MMManagedManifest **out, MMManagedServices *services)
+    {
+        auto &binding = *static_cast<PackPublication *>(context);
+        return binding.files.Attempt([&](const fs::path &path) {
+            if (path != fs::u8path(directory))
+                throw std::runtime_error("Invalid staged pack path");
+            auto manifest = binding.files.Manifest(binding.stage.id);
+            *services = binding.files.Services();
+            *out = manifest.release();
+            return 1;
+        });
     }
 };
 
@@ -321,43 +383,11 @@ struct IsoStaging
     Staged stage;
     ManagedFiles files{store.Root(), {}};
 
-    static void DirectoryError(void *context, MMManagedIsoDirectoryOperation operation, const char *path,
-                               const char *name, int error)
+    static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
+                               const char *other, int error)
     {
-        auto &binding = *static_cast<IsoStaging *>(context);
-        binding.files.Attempt([&](const fs::path &) -> int {
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-            constexpr auto createParents = "cannot create directories", create = "cannot create directory",
-                           remove = "cannot remove";
-#elif defined(_LIBCPP_VERSION) && !defined(_WIN32)
-            constexpr auto createParents = "in create_directories", create = "in create_directory", remove = "in remove";
-#else
-            constexpr auto createParents = "create_directories", create = "create_directory", remove = "remove";
-#endif
-            switch (operation)
-            {
-            case MM_MANAGED_ISO_GENERATION:
-                throw std::runtime_error("Invalid managed pack generation");
-            case MM_MANAGED_ISO_LINK:
-                throw std::runtime_error("A managed pack path is a symbolic link");
-            case MM_MANAGED_ISO_OUTSIDE_ROOT:
-                throw std::runtime_error("Managed pack path escaped its content folder");
-            case MM_MANAGED_ISO_CREATE_PARENT:
-                throw fs::filesystem_error(createParents, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_ISO_CANONICAL:
-                throw MM::CanonicalFileError(fs::u8path(path), error);
-            case MM_MANAGED_ISO_PATH_STATUS:
-                throw fs::filesystem_error("symlink_status", fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_ISO_CREATE:
-                throw fs::filesystem_error(create, fs::u8path(path), MM::NativeFileError(error));
-            case MM_MANAGED_ISO_COLLISION:
-                throw std::runtime_error("ISO staging directory already exists");
-            case MM_MANAGED_ISO_REMOVE:
-                throw fs::filesystem_error(remove, name ? fs::u8path(path) / name : fs::u8path(path),
-                                           MM::NativeFileError(error));
-            }
-            return 0;
-        });
+        static_cast<IsoStaging *>(context)->files.DirectoryError(operation, path, other, error,
+                                                                "ISO staging directory already exists");
     }
 
     static void ImportError(void *context, const MMStockIsoSource *source, const char *output,
@@ -523,11 +553,11 @@ Staged Store::StageFolder(Id id, const fs::path &source)
     const auto inputs = NamePointers(sourceNames);
     const auto &definition = Def(id);
     Staged stage{id, {}, {}};
-    FolderStaging binding{root, stage, sourcePaths, {stage.path, {}}};
+    FolderStaging binding{stage, sourcePaths, {stage.path, {}}};
     const auto services = binding.Services();
     const char *detail = nullptr;
-    const auto result = mm_managed_stage(definition.key, definition.archives, definition.archive_count, inputs.data(), inputs.size(),
-                                         &services, &detail);
+    const auto result = mm_managed_stage(root.u8string().c_str(), definition.key, definition.archives,
+                                        definition.archive_count, inputs.data(), inputs.size(), &services, &detail);
     binding.files.Check(result, detail);
     return stage;
 }
@@ -561,18 +591,11 @@ void Store::Publish(Staged &stage)
 {
     if (stage.path.empty())
         return;
-    if (stage.path != Checked(root, ".pending", stage.generation))
-        throw std::runtime_error("Invalid staged pack path");
-    ManagedFiles files{stage.path, {}};
-    auto manifest = files.Manifest(stage.id);
-    const auto services = files.Services();
-    files.Check(mm_managed_verify(manifest.get(), &services, MM_MANAGED_PUBLISH), nullptr,
-                "Staged content changed before installation");
-    auto destination = Checked(root, Def(stage.id).key, stage.generation);
-    fs::create_directories(destination.parent_path());
-    if (fs::exists(destination))
-        throw std::runtime_error("Pack generation already exists");
-    fs::rename(stage.path, destination);
+    PackPublication binding{stage};
+    const MMManagedPublishServices services{&binding, PackPublication::DirectoryError, PackPublication::LoadPending};
+    const auto result = mm_managed_publish(root.u8string().c_str(), Def(stage.id).key, stage.generation.data(),
+                                          stage.generation.size(), &services);
+    binding.files.Check(result, nullptr, "Staged content changed before installation");
     stage.path.clear();
 }
 void Store::Discard(Staged &stage)

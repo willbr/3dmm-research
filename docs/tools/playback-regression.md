@@ -50605,3 +50605,27 @@ This smoke check compared frame positions between the two hosts.
 Evidence is in `tmp/c89-managed-generation-paths`. The retail output,
 temporary Linux build files and playback working files were removed
 after verification.
+
+### Reserve and publish managed folders in C89 (11 December 2026)
+
+The managed-pack lifecycle confirmed that incomplete folder sources leave
+the pending root uncreated and a changed staged archive leaves the installed
+parent uncreated. An occupied empty destination and the pending manifest
+both survived a publication collision. Removing the occupied directory let
+the same stage publish on retry. The C-only runtime check exercised the
+native move directly with an occupied destination and then with a free one.
+
+The rebuilt Studio matched the prior executable on managed-pack lifecycle
+and retail imports. All eight Doraemon archives matched the disc bytes.
+Nickelodeon matched 11,082 reference chunks in decoded data and metadata.
+The import and pending directories had no retained generations.
+
+All 51 selected x64 and 22 selected x86 Windows tests passed. The changed
+C sources passed strict C89 compilation for Windows x86, Linux x64 and arm64
+macOS. The managed runtime ran under Linux x64 QEMU, and the Studio adapter
+compiled for arm64 macOS. Marcus was rebuilt and relaunched. SDL Studio
+and headless Marcus matched three absolute seeks and all 240 authored
+playback positions on Text Acid using the retail base-game ISO.
+
+Evidence is in `tmp/c89-managed-folder-publication`. The retail outputs,
+temporary Linux build files and playback working files were removed.

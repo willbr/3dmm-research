@@ -116,7 +116,31 @@ static void test_generation_paths(void)
     CHECK(mm_native_stage_remove_tree(stage));
 }
 
-static void iso_directory_error(void *context, MMManagedIsoDirectoryOperation operation, const char *path,
+static void test_directory_publication(void)
+{
+    char source[1024], destination[1024], sentinel[1024];
+    int status;
+    MMNativeStage *stage = mm_native_stage_open(".", "publish-test-", "store", &status);
+    const char *root;
+    CHECK(stage && status == MM_NATIVE_STAGE_OK);
+    root = mm_native_stage_path(stage);
+    iso_fixture_path(source, sizeof(source), root, "pending");
+    iso_fixture_path(destination, sizeof(destination), root, "installed");
+    CHECK(mm_native_directory_ensure_utf8(source, NULL) == 1);
+    CHECK(mm_native_directory_reserve_utf8(destination, NULL) == MM_NATIVE_DIRECTORY_CREATED);
+    iso_fixture_path(sentinel, sizeof(sentinel), source, "pack.json");
+    iso_fixture_sentinel(sentinel);
+    CHECK(mm_native_directory_publish_utf8_result(source, destination) != 0);
+    CHECK(mm_native_path_exists_utf8(sentinel, NULL) == 1);
+    CHECK(mm_native_directory_remove_utf8(destination));
+    CHECK(mm_native_directory_publish_utf8_result(source, destination) == 0);
+    CHECK(mm_native_path_exists_utf8(source, NULL) == 0);
+    iso_fixture_path(sentinel, sizeof(sentinel), destination, "pack.json");
+    CHECK(mm_native_path_exists_utf8(sentinel, NULL) == 1);
+    CHECK(mm_native_stage_remove_tree(stage));
+}
+
+static void iso_directory_error(void *context, MMManagedDirectoryOperation operation, const char *path,
                                 const char *name, int native_error)
 {
     const IsoStageFixture *fixture = context;
@@ -127,20 +151,20 @@ static void iso_directory_error(void *context, MMManagedIsoDirectoryOperation op
     switch (fixture->failure)
     {
     case 'G':
-        CHECK(operation == MM_MANAGED_ISO_GENERATION && !name && !native_error);
+        CHECK(operation == MM_MANAGED_DIRECTORY_GENERATION && !name && !native_error);
         break;
     case 'C':
-        CHECK(operation == MM_MANAGED_ISO_COLLISION && !name && !native_error);
+        CHECK(operation == MM_MANAGED_DIRECTORY_COLLISION && !name && !native_error);
         break;
     case 'L':
-        CHECK(operation == MM_MANAGED_ISO_LINK && !name && !native_error);
+        CHECK(operation == MM_MANAGED_DIRECTORY_LINK && !name && !native_error);
         break;
     case 'A':
     case 'T':
-        CHECK(operation == MM_MANAGED_ISO_REMOVE && name && !strcmp(name, pack->archives[0]) && native_error);
+        CHECK(operation == MM_MANAGED_DIRECTORY_REMOVE && name && !strcmp(name, pack->archives[0]) && native_error);
         break;
     case 'X':
-        CHECK(operation == MM_MANAGED_ISO_REMOVE && !name && native_error);
+        CHECK(operation == MM_MANAGED_DIRECTORY_REMOVE && !name && native_error);
         break;
     default:
         CHECK(0);
@@ -506,6 +530,7 @@ static void test_startup(void)
 int main(void)
 {
     test_generation_paths();
+    test_directory_publication();
     test_iso_staging();
     test_commit();
     test_edits();

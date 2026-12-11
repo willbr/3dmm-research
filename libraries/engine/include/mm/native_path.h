@@ -97,6 +97,9 @@ int mm_native_remove_stage_entry_utf8(const char *parent, const char *stage, con
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error);
+/* Publish a directory, returning zero or the native error. Use exclusive
+ * rename when available. Otherwise check destination absence before rename. */
+int mm_native_directory_publish_utf8_result(const char *source, const char *destination);
 /* Rename a file and replace an existing destination. Windows also allows
  * the native cross-volume file move. Return zero or a native error code. */
 int mm_native_file_rename_utf8(const char *source, const char *destination);
