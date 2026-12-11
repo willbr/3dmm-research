@@ -56,6 +56,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/movie_input.c"
   "${SOURCE}/src/marcus/stock_mounts.c"
   "-I${SOURCE}/libraries/content/include" "${SOURCE}/src/marcus/media_prepare.c"
+  "${SOURCE}/src/marcus/media_pack.c"
   "${SOURCE}/tests/marcus_media_prepare_test.c"
   "${SOURCE}/src/marcus/animation_request.c"
   "${SOURCE}/src/marcus/asset_catalog.c"

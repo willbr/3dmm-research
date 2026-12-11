@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "media_prepare.h"
+#include "media_pack.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,6 +93,159 @@ static void expect(Fixture *test, const MarcusMediaOptions *options, MarcusMedia
     test->trace[0] = '\0';
 }
 
+typedef enum PackContents
+{
+    PACK_ABSENT, PACK_COMPLETE, PACK_MISSING_ARCHIVE, PACK_DUPLICATE_ARCHIVE, PACK_SCAN_ERROR
+} PackContents;
+
+typedef struct PackFixture
+{
+    PackContents target, stage, after_publish;
+    unsigned collisions, reserve_calls, rename_at, publish_calls, existence_calls, waits;
+    int populate_error, has_target;
+    char trace[96];
+    size_t steps;
+} PackFixture;
+
+static void pack_step(PackFixture *test, char step)
+{
+    CHECK(test->steps + 1 < sizeof(test->trace));
+    test->trace[test->steps++] = step;
+    test->trace[test->steps] = '\0';
+}
+
+static int scan_pack(void *context, MarcusMediaPackDirectory directory, MarcusMediaPackVisit visit, void *receiver)
+{
+    PackFixture *test = context;
+    PackContents state = directory == MARCUS_MEDIA_PACK_STAGE ? test->stage : test->target;
+    pack_step(test, directory == MARCUS_MEDIA_PACK_STAGE ? 'S' : 'T');
+    if (state == PACK_ABSENT || state == PACK_SCAN_ERROR)
+        return state == PACK_ABSENT ? 0 : -1;
+    visit(receiver, "first.3cn");
+    visit(receiver, "metadata.txt");
+    if (state != PACK_MISSING_ARCHIVE)
+        visit(receiver, "second.3th");
+    if (state == PACK_DUPLICATE_ARCHIVE)
+        visit(receiver, "FIRST.3CN");
+    return 1;
+}
+
+static int equal_archive(const char *left, const char *right)
+{
+    /* The fixture uses folded spellings and a duplicate in canonical case. */
+    return !strcmp(left, right) || (!strcmp(left, "first.3cn") && !strcmp(right, "FIRST.3CN")) ||
+           (!strcmp(left, "second.3th") && !strcmp(right, "SECOND.3TH"));
+}
+
+static int reserve_pack(void *context)
+{
+    PackFixture *test = context;
+    pack_step(test, 'R');
+    return ++test->reserve_calls > test->collisions;
+}
+
+static int populate_pack(void *context)
+{
+    PackFixture *test = context;
+    pack_step(test, 'I');
+    return !test->populate_error;
+}
+
+static int publish_pack(void *context)
+{
+    PackFixture *test = context;
+    pack_step(test, 'P');
+    test->target = test->after_publish;
+    return ++test->publish_calls == test->rename_at;
+}
+
+static int target_exists(void *context)
+{
+    PackFixture *test = context;
+    pack_step(test, 'E');
+    ++test->existence_calls;
+    return test->has_target;
+}
+
+static void wait_for_pack(void *context, unsigned milliseconds)
+{
+    PackFixture *test = context;
+    CHECK(milliseconds == 50);
+    pack_step(test, 'W');
+    ++test->waits;
+}
+
+static void cleanup_pack(void *context)
+{
+    pack_step(context, 'C');
+}
+
+static void expect_pack(PackFixture *test, MarcusMediaPackResult expected, const char *trace)
+{
+    static const char *const archives[] = {"FIRST.3CN", "SECOND.3TH"};
+    const MMStockExpansionDefinition pack = {"fixture", "Fixture", "Fixture", "fixture", 0, archives, 2};
+    MarcusMediaPackServices host = {NULL, scan_pack, equal_archive, reserve_pack, populate_pack, publish_pack,
+                                    target_exists, wait_for_pack, cleanup_pack};
+    host.context = test;
+    CHECK(marcus_prepare_media_pack(&pack, &host) == expected);
+    if (trace)
+    {
+        if (strcmp(test->trace, trace))
+            fprintf(stderr, "Expected %s\nGot %s\n", trace, test->trace);
+        CHECK(!strcmp(test->trace, trace));
+    }
+}
+
+static void test_media_pack(void)
+{
+    PackFixture test = {0};
+    const PackFixture empty = {0};
+    test.target = PACK_COMPLETE;
+    expect_pack(&test, MARCUS_MEDIA_PACK_OK, "T");
+    test = empty;
+    test.target = PACK_DUPLICATE_ARCHIVE;
+    test.collisions = 1;
+    test.stage = PACK_COMPLETE;
+    test.rename_at = 1;
+    expect_pack(&test, MARCUS_MEDIA_PACK_OK, "TRRISPC");
+
+    test = empty;
+    test.collisions = 32;
+    expect_pack(&test, MARCUS_MEDIA_PACK_NO_STAGE, "TRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR");
+    test = empty;
+    test.populate_error = 1;
+    expect_pack(&test, MARCUS_MEDIA_PACK_HOST_ERROR, "TRIC");
+    test = empty;
+    test.stage = PACK_DUPLICATE_ARCHIVE;
+    expect_pack(&test, MARCUS_MEDIA_PACK_INCOMPLETE, "TRISC");
+    test = empty;
+    test.stage = PACK_MISSING_ARCHIVE;
+    expect_pack(&test, MARCUS_MEDIA_PACK_INCOMPLETE, "TRISC");
+
+    test = empty;
+    test.stage = PACK_COMPLETE;
+    test.after_publish = PACK_COMPLETE;
+    expect_pack(&test, MARCUS_MEDIA_PACK_OK, "TRISPTC");
+    test = empty;
+    test.stage = PACK_COMPLETE;
+    test.after_publish = PACK_SCAN_ERROR;
+    expect_pack(&test, MARCUS_MEDIA_PACK_HOST_ERROR, "TRISPTC");
+    test = empty;
+    test.stage = PACK_COMPLETE;
+    test.after_publish = PACK_MISSING_ARCHIVE;
+    test.has_target = 1;
+    expect_pack(&test, MARCUS_MEDIA_PACK_PUBLISH_ERROR, "TRISPTEC");
+    test = empty;
+    test.stage = PACK_COMPLETE;
+    test.rename_at = 2;
+    expect_pack(&test, MARCUS_MEDIA_PACK_OK, "TRISPTEWPC");
+    test = empty;
+    test.stage = PACK_COMPLETE;
+    expect_pack(&test, MARCUS_MEDIA_PACK_PUBLISH_ERROR, NULL);
+    CHECK(test.publish_calls == 20 && test.existence_calls == 19 && test.waits == 19);
+    CHECK(test.trace[test.steps - 1] == 'C');
+}
+
 int main(void)
 {
     static const char loose[] = "beside base.iso;workspace base.iso;";
@@ -150,5 +304,6 @@ int main(void)
     expect(&test, &options, MARCUS_MEDIA_READY,
            "explicit base.iso;beside dora.iso;workspace dora.iso;beside nick.zip;workspace nick.zip;"
            "beside frankie.zip;workspace frankie.zip;prepare base;publish media;");
+    test_media_pack();
     return 0;
 }

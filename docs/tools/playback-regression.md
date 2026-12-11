@@ -49731,3 +49731,31 @@ Both hosts matched the prior storyboard VMM seek pixels and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 Marcus was relaunched after an x64 relink without debug symbols. Evidence
 is in `tmp/c89-marcus-media-plan`.
+
+### Validate and publish Marcus media packs in C89 (11 December 2026)
+
+The headless media test covered complete, missing and duplicate archives,
+staging name collisions, import failure, a concurrent publisher, an
+incomplete target and retry exhaustion. It checked the twenty rename
+attempts, nineteen 50 ms waits, and cleanup after each owned stage. It
+passed on Windows x64 and x86 and on Linux x64 under QEMU. The new source
+and test also compiled in strict C89 mode for arm64 macOS.
+
+Native probes from `7b92c65e` and the rebuilt importer matched eight cold
+Doraemon archive hashes. Both reused a lowercase archive name while the
+source fixture was unreadable with its original size and timestamp. Both
+rejected an empty required archive, preserved the incomplete target and
+its unrelated file, and removed the attempted stage. Two concurrent native
+processes overlapped in separate stages for the original retail Doraemon
+ISO. Both completed with one cached pack, eight archive hashes matching the
+disc bytes, and no leftover stages. Cold imports also matched archive hashes
+for the Nickelodeon ISO fixture and the original Nickelodeon and Frankie
+community ZIPs.
+
+Fourteen selected x64 CTests and eleven x86 CTests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports matched dependency names, order and archive hashes.
+Both hosts matched the prior storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+Marcus was relaunched after an x64 relink without debug symbols. Evidence
+is in `tmp/c89-marcus-media-pack`.

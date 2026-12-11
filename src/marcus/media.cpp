@@ -1,13 +1,14 @@
+#include "media_pack.h"
 #include "media_prepare.h"
 #include "iso_cache.h"
 #include "studio_packs.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
-#include <algorithm>
 #include <array>
 #include <exception>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -23,27 +24,12 @@ void Require(bool ok, const char *message)
         throw std::runtime_error(message);
 }
 
-struct Staging
+template<class Host, class Operation> int Attempt(void *context, int error, Operation operation)
 {
-    fs::path parent, path;
-    explicit Staging(const fs::path &directory) : parent(fs::canonical(directory))
-    {
-        std::random_device random;
-        for (int attempt = 0; attempt != 32; ++attempt)
-        {
-            path = parent / (".media-" + std::to_string(random()) + "-" + std::to_string(random()));
-            if (fs::create_directory(path))
-                return;
-        }
-        throw std::runtime_error("Cannot create a private expansion staging directory");
-    }
-    ~Staging()
-    {
-        std::error_code error;
-        if (!fs::is_symlink(path, error) && fs::weakly_canonical(path, error).parent_path() == parent && !error)
-            fs::remove_all(path, error);
-    }
-};
+    auto &host = *static_cast<Host *>(context);
+    try { return operation(host); }
+    catch (...) { host.failure = std::current_exception(); return error; }
+}
 
 void ExtractInstaller(const fs::path &archive, const char *memberName, const fs::path &installer)
 {
@@ -109,43 +95,113 @@ void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &ar
     throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.label) + " ZIP");
 }
 
-bool Complete(const fs::path &directory, const MMStockExpansionDefinition &pack)
+template<class Prepare> struct PackHost
 {
-    if (!fs::is_directory(fs::symlink_status(directory)))
-        return false;
-    std::vector<std::string> names;
-    for (const auto &entry : fs::directory_iterator(directory))
-    {
-        if (fs::is_regular_file(entry.symlink_status()) && entry.file_size())
-            names.push_back(entry.path().filename().u8string());
-    }
-    return std::all_of(pack.archives, pack.archives + pack.archive_count, [&](const char *name) {
-        return std::count_if(names.begin(), names.end(), [&](const auto &actual) {
-            return SDL_strcasecmp(actual.c_str(), name) == 0;
-        }) == 1;
-    });
-}
+    const MMStockExpansionDefinition &pack;
+    const fs::path &root;
+    fs::path target;
+    const Prepare &prepare;
+    fs::path parent{}, stage{}, output{};
+    std::optional<std::random_device> random{};
+    std::exception_ptr failure{};
+    std::error_code publishError{};
 
-template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack, const fs::path &root, Prepare prepare)
-{
-    const auto target = root / pack.source_title;
-    if (Complete(target, pack))
-        return;
-    Staging staging(root);
-    const auto output = staging.path / pack.source_title;
-    fs::create_directory(output);
-    prepare(staging.path, output);
-    if (!Complete(output, pack))
-        throw std::runtime_error("The selected " + std::string(pack.label) + " media is missing expansion archives");
-    for (unsigned attempt = 0; ; ++attempt)
+    static int Scan(void *context, MarcusMediaPackDirectory selected, MarcusMediaPackVisit visit, void *receiver)
     {
-        std::error_code error;
-        fs::rename(output, target, error);
-        if (!error || Complete(target, pack))
-            return;
-        if (attempt == 19 || fs::exists(target))
-            throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + error.message());
-        SDL_Delay(50);
+        return Attempt<PackHost>(context, -1, [&](const PackHost &host) {
+            const auto &directory = selected == MARCUS_MEDIA_PACK_TARGET ? host.target : host.output;
+            if (!fs::is_directory(fs::symlink_status(directory)))
+                return 0;
+            for (const auto &entry : fs::directory_iterator(directory))
+                if (fs::is_regular_file(entry.symlink_status()) && entry.file_size())
+                    visit(receiver, entry.path().filename().u8string().c_str());
+            return 1;
+        });
+    }
+
+    static int NamesEqual(const char *actual, const char *required)
+    {
+        return SDL_strcasecmp(actual, required) == 0;
+    }
+
+    static int Reserve(void *context)
+    {
+        return Attempt<PackHost>(context, -1, [](PackHost &host) {
+            if (!host.random)
+            {
+                host.parent = fs::canonical(host.root);
+                host.random.emplace();
+            }
+            auto &random = *host.random;
+            host.stage = host.parent / (".media-" + std::to_string(random()) + "-" + std::to_string(random()));
+            return fs::create_directory(host.stage) ? 1 : 0;
+        });
+    }
+
+    static int Populate(void *context)
+    {
+        return Attempt<PackHost>(context, 0, [](PackHost &host) {
+            host.output = host.stage / host.pack.source_title;
+            fs::create_directory(host.output);
+            host.prepare(host.stage, host.output);
+            return 1;
+        });
+    }
+
+    static int Publish(void *context)
+    {
+        return Attempt<PackHost>(context, -1, [](PackHost &host) {
+            fs::rename(host.output, host.target, host.publishError);
+            return !host.publishError;
+        });
+    }
+
+    static int TargetExists(void *context)
+    {
+        return Attempt<PackHost>(context, -1, [](const PackHost &host) { return fs::exists(host.target); });
+    }
+
+    static void Wait(void *, unsigned milliseconds)
+    {
+        SDL_Delay(milliseconds);
+    }
+
+    static void Cleanup(void *context)
+    {
+        const auto &host = *static_cast<PackHost *>(context);
+        try
+        {
+            std::error_code error;
+            if (!fs::is_symlink(host.stage, error) && fs::weakly_canonical(host.stage, error).parent_path() == host.parent && !error)
+                fs::remove_all(host.stage, error);
+        }
+        catch (...)
+        {
+            // Preserve the media result if preparing a cleanup path fails.
+        }
+    }
+};
+
+template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack, const fs::path &root, const Prepare &prepare)
+{
+    using Native = PackHost<Prepare>;
+    Native host{pack, root, root / pack.source_title, prepare};
+    const MarcusMediaPackServices services{&host, Native::Scan, Native::NamesEqual, Native::Reserve, Native::Populate,
+                                           Native::Publish, Native::TargetExists, Native::Wait, Native::Cleanup};
+    switch (marcus_prepare_media_pack(&pack, &services))
+    {
+    case MARCUS_MEDIA_PACK_OK:
+        return;
+    case MARCUS_MEDIA_PACK_MEMORY:
+        throw std::bad_alloc();
+    case MARCUS_MEDIA_PACK_HOST_ERROR:
+        std::rethrow_exception(host.failure);
+    case MARCUS_MEDIA_PACK_NO_STAGE:
+        throw std::runtime_error("Cannot create a private expansion staging directory");
+    case MARCUS_MEDIA_PACK_INCOMPLETE:
+        throw std::runtime_error("The selected " + std::string(pack.label) + " media is missing expansion archives");
+    case MARCUS_MEDIA_PACK_PUBLISH_ERROR:
+        throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + host.publishError.message());
     }
 }
 
@@ -170,13 +226,6 @@ struct MediaHost
     std::string identityPath{}, identitySize{}, identityModified{};
     std::exception_ptr failure{};
 
-    template<class Operation> static int Attempt(void *context, int error, Operation operation)
-    {
-        auto &host = *static_cast<MediaHost *>(context);
-        try { return operation(host); }
-        catch (...) { host.failure = std::current_exception(); return error; }
-    }
-
     const fs::path &Path(MarcusMediaSource source) const
     {
         static const fs::path empty;
@@ -185,7 +234,7 @@ struct MediaHost
 
     static int Resolve(void *context, MarcusMediaSource source, MarcusMediaLocation location, const char *name)
     {
-        return Attempt(context, -1, [&](MediaHost &host) {
+        return Attempt<MediaHost>(context, -1, [&](MediaHost &host) {
             if (location == MARCUS_MEDIA_EXPLICIT)
                 host.paths[source] = fs::canonical(fs::u8path(name));
             else
@@ -202,7 +251,7 @@ struct MediaHost
 
     static int Identity(void *context, MarcusMediaSource source, MarcusMediaIdentity *identity)
     {
-        return Attempt(context, 0, [&](MediaHost &host) {
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &path = host.Path(source);
             host.identityPath = path.u8string();
             host.identitySize = std::to_string(fs::file_size(path));
@@ -214,7 +263,7 @@ struct MediaHost
 
     static int PrepareBase(void *context, const char *directory, const char *key)
     {
-        return Attempt(context, 0, [&](MediaHost &host) {
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Marcus"), SDL_free);
             Require(bool(preferences), "Cannot find the private Marcus media cache");
             const auto cache = fs::u8path(preferences.get()) / directory / key;
@@ -226,7 +275,7 @@ struct MediaHost
     static int PrepareIsoPack(void *context, MMStockExpansion pack, MarcusMediaSource image, MarcusMediaSource base,
                               MarcusMediaSource fixups)
     {
-        return Attempt(context, 0, [&](MediaHost &host) {
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &definition = *mm_stock_expansion_definition(pack);
             PreparePack(definition, host.root, [&](const fs::path &, const fs::path &destination) {
                 StudioPacks::ImportISO(static_cast<StudioPacks::Id>(pack), host.Path(image), host.Path(base),
@@ -238,7 +287,7 @@ struct MediaHost
 
     static int PrepareCommunityPack(void *context, MMStockExpansion pack, MarcusMediaSource archive, const char *member)
     {
-        return Attempt(context, 0, [&](MediaHost &host) {
+        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &definition = *mm_stock_expansion_definition(pack);
             PreparePack(definition, host.root, [&](const fs::path &staging, const fs::path &destination) {
                 ExtractCommunity(definition, host.Path(archive), member, staging, destination);
@@ -249,7 +298,7 @@ struct MediaHost
 
     static int Finish(void *context)
     {
-        return Attempt(context, 0, [](MediaHost &host) {
+        return Attempt<MediaHost>(context, 0, [](MediaHost &host) {
             const auto product = host.root / "3D Movie Maker";
             std::ofstream marker(product / ".marcus-media", std::ios::app);
             Require(bool(marker), "Cannot mark the VFS media root");

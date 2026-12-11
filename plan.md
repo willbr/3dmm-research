@@ -6318,10 +6318,15 @@ prepares the base first, then Nickelodeon, Doraemon and Frankie when present.
 Marcus supplies native path probes, file metadata, cache preparation and
 publication of the final content paths.
 
-Next, move Marcus's individual media pack cache admission and publication
-sequence into C89. Preserve case-insensitive archive matching, duplicate
-rejection, staging cleanup, and retries when another process publishes the
-same pack.
+C89 now validates and publishes each Marcus media pack. It counts
+nonempty regular archives case-insensitively through the host comparator,
+requires exactly one match per archive, and owns private staging and
+publication retries. A complete pack from another publisher is reused.
+Marcus supplies native enumeration, extraction, rename and cleanup.
+
+Next, move Marcus's community installer ZIP admission and extraction policy
+into C89. Reuse the native ZIP reader, preserve archive and member limits,
+and keep installer process execution and native paths in the host binding.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

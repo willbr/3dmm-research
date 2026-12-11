@@ -3602,6 +3602,11 @@ workspace media paths. It validates the Nickelodeon mode, computes the cache
 key from the expansion paths and native metadata, and orders base and pack
 preparation. Its native binding supplies SDL preferences, file operations,
 installer extraction and the published paths.
+`media_pack.c` admits each cached pack by counting nonempty regular archive
+names with SDL's case comparison. It reserves a private stage on a miss,
+verifies the imported pack before publication, and checks for a complete
+concurrent winner after a failed rename. It owns retry limits, delays and
+stage cleanup. The host supplies directory scans and native file operations.
 
 Marcus's C89 stock mount step detects retail media, reads the Studio
 preferences snapshot and applies the shared stock precedence rules.
