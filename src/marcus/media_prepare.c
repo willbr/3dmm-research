@@ -100,12 +100,13 @@ static MarcusMediaResult prepare_base(const MarcusMediaServices *host, char *con
 {
     MMSha256 hash;
     MMNativeIsoCacheRequest request = {0};
+    MMNativeIsoCachePrepared prepared = {0};
     MMNativeIsoCachePrepareFailure failure;
     MMNativeIsoCachePrepareResult result;
     char digest[MM_SHA256_TEXT_BYTES];
     const char *preferences;
     char *directory, *parent;
-    int i, reused;
+    int i;
     mm_sha256_init(&hash);
     for (i = MARCUS_MEDIA_DORAEMON; i < MARCUS_MEDIA_SOURCE_COUNT; ++i)
     {
@@ -131,10 +132,13 @@ static MarcusMediaResult prepare_base(const MarcusMediaServices *host, char *con
     request.file_clock = host->iso_clock;
     request.lowercase_product = 1;
     request.reject_empty_image = host->iso_clock == MM_FILE_CLOCK_GNU_NANOSECONDS;
-    result = host->prepare_base ? host->prepare_base(host->context, &request, root, &reused, &failure)
-                                : mm_native_iso_cache_prepare(&request, root, &reused, &failure);
-    if (result != MM_NATIVE_ISO_CACHE_PREPARED)
+    result = host->prepare_base ? host->prepare_base(host->context, &request, &prepared, &failure)
+                                : mm_native_iso_cache_prepare(&request, &prepared, &failure);
+    if (result == MM_NATIVE_ISO_CACHE_PREPARED)
+        *root = prepared.product;
+    else
         host->base_error(host->context, &request, result, &failure);
+    free(prepared.source);
     free(parent);
     free(failure.source);
     free(failure.output.path);

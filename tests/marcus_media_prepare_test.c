@@ -119,11 +119,12 @@ static const char *preference_directory(void *context)
 }
 
 static MMNativeIsoCachePrepareResult prepare_base(void *context, const MMNativeIsoCacheRequest *request,
-                                                  char **root, int *reused,
+                                                  MMNativeIsoCachePrepared *prepared,
                                                   MMNativeIsoCachePrepareFailure *failure)
 {
     static const char prefix[] = "preferences" MEDIA_SEPARATOR "media-cache-v1" MEDIA_SEPARATOR;
     const Fixture *test = context;
+    const size_t source_bytes = strlen(request->image) + 1;
     CHECK(test->cache_key && !strncmp(request->parent, prefix, sizeof(prefix) - 1) &&
           !strcmp(request->parent + sizeof(prefix) - 1, test->cache_key));
     CHECK(request->lowercase_product && !request->supplement_count &&
@@ -132,10 +133,12 @@ static MMNativeIsoCachePrepareResult prepare_base(void *context, const MMNativeI
     memset(failure, 0, sizeof(*failure));
     if (test->failure && !strcmp(test->failure, "scan base"))
         return MM_NATIVE_ISO_CACHE_PREPARE_DECODE;
-    *root = malloc(sizeof(media_root));
-    CHECK(*root);
-    memcpy(*root, media_root, sizeof(media_root));
-    *reused = 0;
+    prepared->product = malloc(sizeof(media_root));
+    prepared->source = malloc(source_bytes);
+    CHECK(prepared->product && prepared->source);
+    memcpy(prepared->product, media_root, sizeof(media_root));
+    memcpy(prepared->source, request->image, source_bytes);
+    prepared->reused = 0;
     return MM_NATIVE_ISO_CACHE_PREPARED;
 }
 

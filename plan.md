@@ -6728,8 +6728,13 @@ Native ISO preparation now resolves and normalizes the cache parent for
 Studio and Marcus. Marcus joins its media cache directory and key in C89
 after SDL supplies the preference directory.
 
-Next, use the native preparation result for Studio's published ISO source
-identity and bundled asset paths.
+Studio now publishes the canonical source returned by native ISO
+preparation. C89 resolves bundled font and SoundFont paths from the cache
+generation and checks that their targets exist. The host binds them to the
+process and SDL environments.
+
+Next, carry the selected ISO and cache paths as UTF-8 through Studio startup
+and prepare the cache without converting through C++ filesystem paths.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

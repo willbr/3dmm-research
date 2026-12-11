@@ -390,8 +390,37 @@ MMIsoCachePublishResult mm_native_iso_cache_publish(const MMIsoCachePlan *plan, 
     return result;
 }
 
-MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *request, char **product,
-                                                          int *reused, MMNativeIsoCachePrepareFailure *failure)
+MMFilePathResult mm_native_iso_cache_asset_path(const char *product, const char *relative_path, char **path, int *error)
+{
+    const size_t asset = strlen(relative_path);
+    size_t prefix = strlen(product);
+    char *candidate;
+    int present;
+    *error = 0;
+    while (prefix && !mm_native_is_separator((unsigned char)product[prefix - 1]))
+        --prefix;
+    if (!prefix)
+        return MM_FILE_PATH_MISSING;
+    if (asset == (size_t)-1 || prefix > (size_t)-1 - asset - 1)
+        return MM_FILE_PATH_MEMORY;
+    candidate = malloc(prefix + asset + 1);
+    if (!candidate)
+        return MM_FILE_PATH_MEMORY;
+    memcpy(candidate, product, prefix);
+    memcpy(candidate + prefix, relative_path, asset + 1);
+    present = mm_native_path_exists_utf8(candidate, error);
+    if (!present)
+    {
+        free(candidate);
+        return MM_FILE_PATH_MISSING;
+    }
+    *path = candidate;
+    return present < 0 ? MM_FILE_PATH_STATUS_ERROR : MM_FILE_PATH_FOUND;
+}
+
+MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *request,
+                                                          MMNativeIsoCachePrepared *prepared,
+                                                          MMNativeIsoCachePrepareFailure *failure)
 {
     MMNativeIsoImage image = {0};
     MMIsoCachePlan *plan = NULL;
@@ -476,7 +505,8 @@ MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCache
         result = MM_NATIVE_ISO_CACHE_PREPARE_PLAN;
         goto done;
     }
-    failure->publication = mm_native_iso_cache_publish(plan, &image, parent, product, reused, &failure->output);
+    failure->publication = mm_native_iso_cache_publish(plan, &image, parent, &prepared->product, &prepared->reused,
+                                                       &failure->output);
     if (failure->publication != MM_ISO_CACHE_PUBLISHED)
         result = MM_NATIVE_ISO_CACHE_PREPARE_PUBLICATION;
 
@@ -484,7 +514,9 @@ done:
     free(parent);
     mm_iso_cache_plan_destroy(plan);
     mm_native_iso_close(&image);
-    if (result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE || result == MM_NATIVE_ISO_CACHE_PREPARE_TIME)
+    if (result == MM_NATIVE_ISO_CACHE_PREPARED)
+        prepared->source = source;
+    else if (result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE || result == MM_NATIVE_ISO_CACHE_PREPARE_TIME)
         failure->source = source;
     else
         free(source);

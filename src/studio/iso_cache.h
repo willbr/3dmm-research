@@ -17,6 +17,7 @@ struct Supplement
 struct Cache
 {
     std::filesystem::path root;
+    std::string source;
     bool reused = false;
 };
 enum class ProductNames { Disc, Lowercase };

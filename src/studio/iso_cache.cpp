@@ -184,14 +184,13 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
                                           inputs.size(), MM::ISOFileClock, names == ProductNames::Lowercase,
                                           MM::ISOFileClock == MM_FILE_CLOCK_GNU_NANOSECONDS};
     MMNativeIsoCachePrepareFailure failure;
-    char *root = nullptr;
-    int reused;
-    const auto result = mm_native_iso_cache_prepare(&request, &root, &reused, &failure);
-    const std::unique_ptr<char, decltype(&std::free)> product(root, std::free), source(failure.source, std::free),
-        failedPath(failure.output.path, std::free);
+    MMNativeIsoCachePrepared prepared{};
+    const auto result = mm_native_iso_cache_prepare(&request, &prepared, &failure);
+    const std::unique_ptr<char, decltype(&std::free)> product(prepared.product, std::free),
+        source(prepared.source, std::free), failedSource(failure.source, std::free), failedPath(failure.output.path, std::free);
     if (result != MM_NATIVE_ISO_CACHE_PREPARED)
         FailPrepare(result, failure, image, cacheDirectory);
-    return {fs::u8path(product.get()), reused != 0};
+    return {fs::u8path(product.get()), source.get(), prepared.reused != 0};
 }
 
 [[noreturn]] void FailPrepare(MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure &failure,

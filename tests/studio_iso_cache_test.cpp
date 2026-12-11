@@ -510,14 +510,34 @@ static void CheckPreparationOrder(const fs::path &shortImage, const fs::path &mi
     request.parent = "";
 #endif
     MMNativeIsoCachePrepareFailure failure;
-    char *product = nullptr;
-    int reused = -1;
-    CHECK(mm_native_iso_cache_prepare(&request, &product, &reused, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_SOURCE);
+    char previous[] = "previous";
+    MMNativeIsoCachePrepared prepared{previous, previous, -1};
+    CHECK(mm_native_iso_cache_prepare(&request, &prepared, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_SOURCE);
     CHECK(failure.native_error && !failure.source && !failure.output.path);
     request.image = imagePath.c_str();
-    CHECK(mm_native_iso_cache_prepare(&request, &product, &reused, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_PARENT);
+    CHECK(mm_native_iso_cache_prepare(&request, &prepared, &failure) == MM_NATIVE_ISO_CACHE_PREPARE_PARENT);
     CHECK(failure.native_error && !failure.source && !failure.output.path);
-    CHECK(!product && reused == -1);
+    CHECK(prepared.product == previous && prepared.source == previous && prepared.reused == -1);
+}
+
+static void CheckBundledAssets(const fs::path &product)
+{
+    const auto productPath = product.u8string();
+    for (const auto *name : {"assets/bank.sf2", "fonts"})
+    {
+        int error = -1;
+        char *path = nullptr;
+        const auto result = mm_native_iso_cache_asset_path(productPath.c_str(), name, &path, &error);
+        const std::unique_ptr<char, decltype(&std::free)> asset(path, std::free);
+        CHECK(result == MM_FILE_PATH_FOUND && !error && asset);
+        CHECK(fs::u8path(asset.get()) == product.parent_path() / name);
+    }
+    int error = -1;
+    char previous[] = "previous";
+    char *path = previous;
+    CHECK(mm_native_iso_cache_asset_path(productPath.c_str(), "assets/missing.sf2", &path, &error) ==
+          MM_FILE_PATH_MISSING);
+    CHECK(path == previous && !error);
 }
 
 int main(int argc, char **argv)
@@ -618,11 +638,12 @@ int main(int argc, char **argv)
         const std::vector<StudioISO::Supplement> supplements = {{"assets/empty.chk", nullptr, 0},
                                                                  {"assets/bank.sf2", bank, sizeof(bank)}};
         const auto first = StudioISO::Prepare(image, cache, supplements);
-        CHECK(!first.reused);
+        CHECK(!first.reused && first.source == fs::canonical(image).u8string());
+        CheckBundledAssets(first.root);
         const auto relativeRoot = root.lexically_relative(fs::current_path());
         const auto equivalent = (relativeRoot.empty() ? root : relativeRoot) / "absent" / ".." / "cache" / ".";
-        const auto warm = StudioISO::Prepare(image, equivalent, supplements);
-        CHECK(warm.reused && warm.root == first.root && !fs::exists(root / "absent"));
+        const auto warm = StudioISO::Prepare(image.parent_path() / "." / image.filename(), equivalent, supplements);
+        CHECK(warm.reused && warm.root == first.root && warm.source == first.source && !fs::exists(root / "absent"));
         CHECK(Read(first.root / "3D Movie Maker/BLDGDATA.CHK") == "ISO BLDGDATA.CHK");
         CHECK(Read(first.root / "Users/Melanie/BONGO.3MM") == "sample");
         CHECK(Read(first.root.parent_path() / "fonts/COMIC.TTF") == "font");

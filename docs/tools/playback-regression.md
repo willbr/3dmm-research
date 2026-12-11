@@ -51368,3 +51368,23 @@ admission, the embedded VMM round trip, and all seven Options workflows.
 Retail comparison matched eight Doraemon archives and 11,082 Nickelodeon
 chunks. Studio and Marcus matched three seeks and 240 playback positions
 on Text Acid. Evidence is in `tmp/c89-native-iso-cache-parent`.
+
+### Native ISO source and bundled assets
+
+The Studio cache fixture returned the same canonical source on cold and
+warm opens through equivalent ISO paths. It checked the sibling SoundFont
+and font directory and confirmed that a missing asset leaves the output
+untouched. The Linux fixture checked a symlink before and after its target
+was created.
+
+The isolated retail Studio workflow passed cold and warm startup, bundled
+MIDI playback, scene authoring, and save and reopen. Studio reported
+FreeType and the SDL SoundFont player. Marcus rendered from its existing
+ISO cache without replacing the generation or its assets.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89
+compilation covered Windows x86, Linux x64, and macOS arm64. Studio passed
+all seven Options workflows, managed stock admission, and the embedded
+VMM round trip. Retail comparison matched eight Doraemon archives and
+11,082 Nickelodeon chunks. Studio and Marcus matched three seeks and 240
+playback positions on Text Acid. Evidence is in `tmp/c89-native-iso-cache-status`.

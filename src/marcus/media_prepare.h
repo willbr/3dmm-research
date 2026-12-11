@@ -44,10 +44,10 @@ typedef struct MarcusMediaServices
                                            MMFileMetadata *, int *error);
     void (*file_error)(void *, MarcusMediaFileError, const char *path, int error);
     /* Borrow the preference directory until media preparation returns. The
-     * ISO service defaults to native preparation and transfers the root to
+     * ISO service defaults to native preparation and transfers the paths to
      * the coordinator. The request and diagnostics are borrowed by base_error. */
     const char *(*preference_directory)(void *);
-    MMNativeIsoCachePrepareResult (*prepare_base)(void *, const MMNativeIsoCacheRequest *, char **root, int *reused,
+    MMNativeIsoCachePrepareResult (*prepare_base)(void *, const MMNativeIsoCacheRequest *, MMNativeIsoCachePrepared *,
                                                   MMNativeIsoCachePrepareFailure *);
     void (*base_error)(void *, const MMNativeIsoCacheRequest *, MMNativeIsoCachePrepareResult,
                        const MMNativeIsoCachePrepareFailure *);

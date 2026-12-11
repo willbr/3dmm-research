@@ -2,7 +2,9 @@
 #include "studio_iso.h"
 #include "iso_cache.h"
 #include "embedded_midi.h"
+#include "mm/file_identity.hpp"
 #include "mm/native_content.h"
+#include "mm/native_iso_cache.h"
 #include "mm/native_iso_discovery.h"
 #include "mm/native_path.h"
 #include <SDL3/SDL.h>
@@ -32,14 +34,25 @@ fs::path Native(const Text &text)
     return fs::path(text);
 #endif
 }
-void ConfigureBundledPath(const char *name, const fs::path &path)
+void ConfigureBundledPath(const char *name, const char *product, const char *relativePath)
 {
-    if (!fs::exists(path))
+    char *path = nullptr;
+    int error;
+    const auto result = mm_native_iso_cache_asset_path(product, relativePath, &path, &error);
+    const std::unique_ptr<char, decltype(&std::free)> asset(path, std::free);
+    if (result == MM_FILE_PATH_MISSING)
         return;
-    const auto utf8 = path.u8string();
+    if (result == MM_FILE_PATH_MEMORY)
+        throw std::bad_alloc();
+    if (result == MM_FILE_PATH_STATUS_ERROR)
+#ifdef _WIN32
+        throw fs::filesystem_error("exists", fs::u8path(path), MM::NativeFileError(error));
+#else
+        throw MM::FileStatusError(fs::u8path(path), error);
+#endif
     // Font discovery reads the process environment; SDL MIDI reads SDL's copy.
-    if (SDL_setenv_unsafe(name, utf8.c_str(), 1) != 0 ||
-        !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, utf8.c_str(), true))
+    if (SDL_setenv_unsafe(name, asset.get(), 1) != 0 ||
+        !SDL_SetEnvironmentVariable(SDL_GetEnvironment(), name, asset.get(), true))
         throw std::runtime_error(std::string("Cannot configure ") + name);
 }
 fs::path Discover()
@@ -137,7 +150,7 @@ struct Bootstrap
     static int ConfigureAsset(void *context, const char *variable, const char *relativePath)
     {
         return Run(context, [&](auto &host) {
-            ConfigureBundledPath(variable, host.prepared.root.parent_path() / relativePath);
+            ConfigureBundledPath(variable, host.rootUtf8.c_str(), relativePath);
             return 1;
         });
     }
@@ -145,8 +158,7 @@ struct Bootstrap
     static int Publish(void *context)
     {
         return Run(context, [](auto &host) {
-            auto image = fs::canonical(host.image).u8string();
-            status.image = std::move(image);
+            status.image = std::move(host.prepared.source);
             status.root = std::move(host.rootUtf8);
             status.reused = host.prepared.reused;
             status.used = true;

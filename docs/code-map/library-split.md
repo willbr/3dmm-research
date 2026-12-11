@@ -4530,7 +4530,10 @@ their distinct type.
 `mm_native_iso_cache_prepare` resolves the source, normalizes the cache
 parent, opens and scans the disc, collects its size and modification time,
 finishes the plan, and publishes it. The C89 owner releases the image,
-normalized path, and plan before returning.
+normalized path, and plan before returning. The result includes the
+canonical source used for the plan, the product root, and the reuse flag.
+Studio uses that source for its public ISO status. The native asset probe
+resolves optional fonts and SoundFont paths beside the product root.
 `mm-file-identity` supplies the same native source and metadata services
 used by the Marcus expansion cache. The ISO adapters supply the
 historical file-clock representation and format the native diagnostics.

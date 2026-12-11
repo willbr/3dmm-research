@@ -73,6 +73,13 @@ MMIsoCachePublishResult mm_native_iso_cache_publish(const MMIsoCachePlan *, cons
                                                     const char *parent, char **product, int *reused,
                                                     MMNativeIsoCacheFailure *);
 
+/* Probe a cache-relative asset at the generation containing product. The
+ * caller supplies a published product and a relative asset name. On FOUND
+ * or STATUS_ERROR, path owns the candidate and must be freed with free().
+ * A miss or allocation failure leaves path untouched. */
+MMFilePathResult mm_native_iso_cache_asset_path(const char *product, const char *relative_path,
+                                               char **path, int *error);
+
 typedef struct MMNativeIsoCacheRequest
 {
     const char *image;
@@ -83,6 +90,12 @@ typedef struct MMNativeIsoCacheRequest
     int lowercase_product;
     int reject_empty_image;
 } MMNativeIsoCacheRequest;
+
+typedef struct MMNativeIsoCachePrepared
+{
+    char *product, *source;
+    int reused;
+} MMNativeIsoCachePrepared;
 
 typedef enum MMNativeIsoCachePrepareResult
 {
@@ -110,12 +123,13 @@ typedef struct MMNativeIsoCachePrepareFailure
 /* Resolve the image, read its retail directory, assemble the plan, and
  * publish through the native cache. Borrow request strings and supplements.
  * Resolve and normalize the UTF-8 parent after resolving the image path
- * and before opening the image. A successful result owns product. On
- * failure product and reused remain untouched.
+ * and before opening the image. On success, prepared owns the product
+ * path and the canonical ISO source used to build it. Free both with
+ * free(). On failure prepared remains untouched.
  * Diagnostics are initialized on every call. Free failure.source and
  * failure.output.path with free(). The missing filename is static. */
-MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *, char **product,
-                                                          int *reused, MMNativeIsoCachePrepareFailure *);
+MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *,
+                                                          MMNativeIsoCachePrepared *, MMNativeIsoCachePrepareFailure *);
 
 #ifdef __cplusplus
 }
