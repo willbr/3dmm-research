@@ -2,15 +2,18 @@
 #ifndef STUDIO_ISO_H
 #define STUDIO_ISO_H
 #include "mm/native_iso_discovery.h"
-#include "mm/string_value.h"
-#include <cstddef>
-namespace StudioContent
+
+#ifdef __cplusplus
+extern "C"
 {
-// Native command-line path; an empty request permits adjacent-ISO discovery.
-void SetISORequest(const void *path, std::size_t length, unsigned unit);
-bool HasISORequest();
-// Return one with a prepared native root, zero if absent, or minus one on failure.
-int PrepareISO(bool automaticDiscovery, const MMStringValue *root);
-MMNativeIsoStatus CurrentISO();
-} // namespace StudioContent
+#endif
+
+/* An empty command-line request permits environment selection and adjacent-ISO discovery. */
+int studio_iso_set_request(const void *path, size_t length, unsigned unit);
+MMNativeIsoStatus studio_iso_status(void);
+extern const MMSourceRootMedia studio_iso_root_media;
+
+#ifdef __cplusplus
+}
+#endif
 #endif

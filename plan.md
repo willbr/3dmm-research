@@ -6763,8 +6763,13 @@ original path units and owns the published cache status. The explicit-source
 check and preparation share the C89 precedence policy. Preparation converts
 the command-line path when selected.
 
-Next, move the SDL directory and asset environment bindings into Studio's
-C89 startup adapter and preserve the existing diagnostics.
+Studio's C89 ISO startup adapter supplies SDL directories and bundled
+assets, binds asset paths in both environments, and exposes its native
+source-root callbacks directly to Studio. The host formatter preserves the
+existing filesystem diagnostics and standard-library cache clock profile.
+
+Next, migrate the remaining ISO diagnostics and cache clock profile out of
+the C++ host while preserving startup error messages and cache reuse.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,8 +1,10 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache_host.hpp"
+#include "iso_cache_diagnostics.h"
 #include "mm/file_identity.hpp"
 #include "mm/iso_diagnostics.hpp"
 #include <cerrno>
+#include <cstdio>
 #include <filesystem>
 #include <new>
 #include <stdexcept>
@@ -172,3 +174,48 @@ namespace fs = std::filesystem;
 #endif
 }
 } // namespace StudioISO
+
+namespace
+{
+template <class Diagnose> void ReportStudioISOError(Diagnose diagnose)
+{
+    try
+    {
+        diagnose();
+    }
+    catch (const std::exception &error)
+    {
+        std::fprintf(stderr, "ISO content error: %s\n", error.what());
+    }
+    catch (...)
+    {
+        std::fprintf(stderr, "ISO content error: Cannot prepare ISO cache\n");
+    }
+}
+}
+
+MMFileClock studio_iso_file_clock(void)
+{
+    return MM::ISOFileClock;
+}
+
+void studio_iso_report_prepare_error(void *, const MMNativeIsoCacheRequest *request,
+                                     MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure *failure)
+{
+    ReportStudioISOError([&] { StudioISO::FailPrepare(result, *failure, request->image, request->parent); });
+}
+
+void studio_iso_report_asset_error(void *, const char *path, int error)
+{
+    ReportStudioISOError([&] { StudioISO::FailPathStatus(path, error); });
+}
+
+void studio_iso_report_conversion_error(int error)
+{
+    ReportStudioISOError([&] { throw std::system_error(MM::NativeFileError(error), "Cannot encode the ISO path"); });
+}
+
+void studio_iso_report_memory_error(void)
+{
+    ReportStudioISOError([] { throw std::bad_alloc(); });
+}

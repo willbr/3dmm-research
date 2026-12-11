@@ -23,7 +23,6 @@
 #endif
 #include "studio_content.h"
 #ifdef KAUAI_SDL3
-#include "mm/native_content.h"
 #include "studio_iso.h"
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
@@ -32,6 +31,7 @@
 #include "platform_text.h"
 #include "text_utf8.h"
 #include <SDL3/SDL_misc.h>
+#include <new>
 #endif
 #include "launch_context.h"
 #include "studio_product_names.h"
@@ -2490,7 +2490,8 @@ void Application::_ParseCommandLine(void)
     if (options.unknownSwitches)
         Warn("Bad command-line switch");
 #ifdef KAUAI_SDL3
-    StudioContent::SetISORequest(options.isoPath.data(), options.isoPath.length(), sizeof(achar));
+    if (!studio_iso_set_request(options.isoPath.data(), options.isoPath.length(), sizeof(achar)))
+        throw std::bad_alloc();
 #endif
     if (options.document)
     {
@@ -2599,15 +2600,7 @@ bool Application::_FFindMsKidsDir(void)
 
     const MMSourceRootMedia *media = nullptr;
 #ifdef KAUAI_SDL3
-    const MMSourceRootMedia mediaServices{
-        nullptr,
-        [](void *) noexcept -> int { return StudioContent::HasISORequest(); },
-        [](void *, int automatic, const MMStringValue *output) noexcept -> int {
-            try { return StudioContent::PrepareISO(automatic != 0, output); }
-            catch (...) { return -1; }
-        },
-        [](void *, const MMStringValue *output) noexcept -> int { return mm_native_read_configured_root(output); }};
-    media = &mediaServices;
+    media = &studio_iso_root_media;
 #endif
     const auto host = KauaiFilenameCaseHost();
     switch (mm_source_discover_root(&search, media, &host, &output))

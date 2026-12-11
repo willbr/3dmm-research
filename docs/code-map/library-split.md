@@ -632,9 +632,12 @@ The ISO coordinator owns the prepared cache through root validation and
 bundled asset discovery. It transfers the prepared paths to the native
 ISO status and copies the validated counted root to the caller. Studio's
 MCP state reader and expansion options borrow the published paths.
-Studio supplies supplemental files and environment bindings. The native
-path service converts Windows command-line units and preserves POSIX path
-bytes.
+Studio's C89 `iso_bootstrap.c` supplies SDL directories and supplemental
+files, binds asset paths in the process and SDL environments, and provides
+the source-root callbacks. The C++ host supplies filesystem diagnostics
+and the standard-library cache clock profile through a C interface. The
+native path service converts Windows command-line units and preserves
+POSIX path bytes.
 Studio's C89 embedded asset loader supplies the SoundFont and notice table
 in cache manifest order. Windows opens the embedded resource and POSIX
 uses linked bytes with a length generated at configuration time.

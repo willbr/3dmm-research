@@ -320,7 +320,7 @@ Options::~Options() = default;
 void Options::Initialize(PDialog dialog)
 {
     String base;
-    const auto iso = StudioContent::CurrentISO();
+    const auto iso = studio_iso_status();
     if (SetText(&base, iso.image))
         dialog->FPutStn(dialog->IditFromSit(IDC_PACK_BASE), &base);
     for (std::size_t i = 0; i < 3; ++i)

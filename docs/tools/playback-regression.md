@@ -51542,3 +51542,19 @@ environment, a UTF-8 environment path on cold start and cache reuse,
 configured content roots, and executable and working directory discovery.
 Studio and Marcus matched three seeks and 240 authored playback positions.
 Evidence is in `tmp/c89-native-iso-request`.
+
+### Studio SDL ISO startup adapter
+
+The Windows Studio link map places the retained request, source-root
+callbacks, and status entry points in the C adapter. The adapter compiled
+in strict C89 mode for Windows x86, Linux x64, and macOS arm64. The
+targeted Windows groups passed 56 tests on x64 and 29 on x86.
+
+Studio kept identical startup diagnostics for missing and truncated ISOs
+and a relative cache override. Runtime checks covered an explicit native
+path, a UTF-8 environment path, executable and working directory discovery,
+configured content roots, and reuse of the SDL preference cache. The retail
+ISO workflow exercised FreeType and the bundled MIDI bank, authored a scene,
+and saved and reopened the movie. Studio and Marcus matched the previous
+build's three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-studio-iso-sdl`.

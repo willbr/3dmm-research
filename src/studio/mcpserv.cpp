@@ -1402,7 +1402,7 @@ static JVal Tool_GetState(const JVal &args)
     const auto midi = KauaiMidi::StudioMidiStats();
     const auto video = KauaiVideo::SDLVideoStats();
     o.Set("sdl_video_opened", JVal::MkInt(static_cast<long long>(video.opened)));
-    const auto iso = StudioContent::CurrentISO();
+    const auto iso = studio_iso_status();
     o.Set("iso_content", JVal::MkBool(iso.used));
     o.Set("iso_cache_reused", JVal::MkBool(iso.reused));
     o.Set("iso_source", JVal::MkStr(iso.image));
