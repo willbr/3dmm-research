@@ -3613,8 +3613,10 @@ cleanup ordering. `media_pack_files.c` binds the shared C89 stage owner,
 nonempty regular-file reader and directory rename. It reserves up to 32
 names and carries native scan and rename errors back to the host. The
 reader skips links and treats an absent or non-directory pack path as a
-cache miss. The C89 stage owner verifies the parent before cleaning up
-the private tree. The host supplies the import and diagnostic text.
+cache miss. C resolves the cache parent when it needs to reserve a
+stage and checks whether the target still exists after a failed
+publication. The C89 stage owner verifies the parent before cleaning
+up the private tree. The host supplies the import and diagnostic text.
 `media_installer.c` checks the size of the community ZIP, reads an immutable
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size

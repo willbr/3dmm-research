@@ -158,6 +158,32 @@ char *mm_native_normalized_path_utf8(const char *path)
     return result;
 }
 
+char *mm_native_canonical_path_utf8(const char *path, int *error)
+{
+    char *resolved;
+    do { resolved = realpath(path, NULL); } while (!resolved && errno == EINTR);
+    if (error)
+        *error = resolved ? 0 : errno;
+    return resolved;
+}
+
+int mm_native_path_exists_utf8(const char *path, int *error)
+{
+    struct stat info;
+    int status, code;
+    do { status = stat(path, &info); } while (status < 0 && errno == EINTR);
+    code = status == 0 ? 0 : errno;
+    if (code == ENOENT || code == ENOTDIR)
+    {
+        if (error)
+            *error = 0;
+        return 0;
+    }
+    if (error)
+        *error = code;
+    return status == 0 ? 1 : -1;
+}
+
 int mm_native_path_size_utf8(const char *path, MMWide *size)
 {
     struct stat info;

@@ -125,6 +125,12 @@ from the directory enumeration data. POSIX checks type and size with
 `fstatat` on the open directory. Scan failures carry the native error,
 the failing operation and an entry name when available.
 
+The canonical path service resolves existing names through Windows
+file handles or POSIX `realpath`. The existence query follows links,
+including links at the target leaf, and distinguishes an absent
+target from a native lookup error. Marcus uses the canonical path
+when reserving a stage and the existence query after a failed rename.
+
 ## POSIX backend
 
 `native_files_posix.c` supplies macOS/Linux file descriptors, native byte

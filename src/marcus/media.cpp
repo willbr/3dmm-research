@@ -88,9 +88,7 @@ std::error_code PackError(int code)
 
 template<class Prepare> struct PackHost
 {
-    const fs::path &root;
     const Prepare &prepare;
-    std::string stageParent{};
     std::exception_ptr failure{};
 
     static void ScanError(void *context, const char *directory, MMNativeScanOperation operation, const char *leaf,
@@ -108,17 +106,6 @@ template<class Prepare> struct PackHost
         });
     }
 
-    static const char *StageParent(void *context)
-    {
-        const char *path = nullptr;
-        Attempt<PackHost>(context, 0, [&](PackHost &host) {
-            host.stageParent = fs::canonical(host.root).u8string();
-            path = host.stageParent.c_str();
-            return 1;
-        });
-        return path;
-    }
-
     static int Populate(void *context, const char *stage, const char *output)
     {
         return Attempt<PackHost>(context, 0, [&](PackHost &host) {
@@ -127,15 +114,15 @@ template<class Prepare> struct PackHost
         });
     }
 
-    static int TargetExists(void *context, const char *path)
+    static void PathError(void *context, MarcusMediaPackPathOperation operation, const char *path, int code)
     {
-        return Attempt<PackHost>(context, -1, [&](const PackHost &) { return fs::exists(fs::u8path(path)); });
-    }
-
-    static void DirectoryError(void *context, const char *path, int code)
-    {
+#ifdef _WIN32
+        static const char *const operations[] = {"canonical", "create_directory", "exists"};
+#else
+        static const char *const operations[] = {"canonical", "create_directory", "status"};
+#endif
         Attempt<PackHost>(context, 0, [&](PackHost &) -> int {
-            throw fs::filesystem_error("create_directory", fs::u8path(path), PackError(code));
+            throw fs::filesystem_error(operations[operation], fs::u8path(path), PackError(code));
         });
     }
 
@@ -144,14 +131,14 @@ template<class Prepare> struct PackHost
 template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack, const fs::path &root, const Prepare &prepare)
 {
     using Native = PackHost<Prepare>;
-    Native host{root, prepare};
+    Native host{prepare};
+    const auto cacheParent = root.u8string();
     const auto target = (root / pack.source_title).u8string();
     const MarcusMediaPackFiles services{&host, Native::ScanError, [](const char *a, const char *b) {
                                            return int(SDL_strcasecmp(a, b) == 0);
-                                       }, Native::StageParent, Native::Populate, Native::TargetExists, SDL_Delay,
-                                       Native::DirectoryError};
+                                       }, Native::Populate, SDL_Delay, Native::PathError};
     int publishError = 0;
-    switch (marcus_prepare_media_pack_files(&pack, target.c_str(), &services, &publishError))
+    switch (marcus_prepare_media_pack_files(&pack, cacheParent.c_str(), target.c_str(), &services, &publishError))
     {
     case MARCUS_MEDIA_PACK_OK:
         return;

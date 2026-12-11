@@ -84,6 +84,15 @@ static WCHAR *wide_path(const char *path, int *result)
     return NULL;
 }
 
+static DWORD wide_path_error(int status)
+{
+    if (status == MM_NATIVE_FILE_OPEN_MEMORY)
+        return ERROR_NOT_ENOUGH_MEMORY;
+    if (status == MM_NATIVE_FILE_OPEN_ENCODING)
+        return ERROR_NO_UNICODE_TRANSLATION;
+    return ERROR_INVALID_NAME;
+}
+
 void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)
 {
     WCHAR *wide = wide_path(path, result);
@@ -120,16 +129,23 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
-static int open_identity_path(const WCHAR *path, HANDLE *output)
+static HANDLE open_metadata_file(const WCHAR *path, DWORD access, DWORD *error)
 {
-    DWORD previous, error;
+    DWORD previous;
     const BOOL changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
                                             &previous);
-    const HANDLE file = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    const HANDLE file = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                     NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
-    error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    *error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     if (changed)
         SetThreadErrorMode(previous, NULL);
+    return file;
+}
+
+static int open_identity_path(const WCHAR *path, HANDLE *output)
+{
+    DWORD error;
+    const HANDLE file = open_metadata_file(path, 0, &error);
     if (file == INVALID_HANDLE_VALUE)
         return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIRECTORY
             ? MM_NATIVE_MISSING : MM_NATIVE_ERROR;
@@ -170,14 +186,34 @@ static WCHAR *full_path_wide(const WCHAR *path, WCHAR **leaf)
     return NULL;
 }
 
-static char *utf8_path(const WCHAR *wide)
+static char *utf8_path_result(const WCHAR *wide, DWORD *error)
 {
     const int count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, NULL, 0, NULL, NULL);
-    char *path = count ? malloc((size_t)count) : NULL;
-    if (path && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, path, count, NULL, NULL) == count)
+    char *path;
+    DWORD code;
+    if (!count)
+        code = GetLastError();
+    else if ((path = malloc((size_t)count)) == NULL)
+        code = ERROR_NOT_ENOUGH_MEMORY;
+    else if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, path, count, NULL, NULL) == count)
+    {
+        if (error)
+            *error = ERROR_SUCCESS;
         return path;
-    free(path);
+    }
+    else
+    {
+        code = GetLastError();
+        free(path);
+    }
+    if (error)
+        *error = code;
     return NULL;
+}
+
+static char *utf8_path(const WCHAR *wide)
+{
+    return utf8_path_result(wide, NULL);
 }
 
 char *mm_native_absolute_path_utf8(const char *path)
@@ -193,6 +229,144 @@ char *mm_native_absolute_path_utf8(const char *path)
 char *mm_native_normalized_path_utf8(const char *path)
 {
     return mm_native_absolute_path_utf8(path);
+}
+
+static WCHAR *final_path_wide(HANDLE file, DWORD flags, DWORD *error)
+{
+    DWORD capacity = GetFinalPathNameByHandleW(file, NULL, 0, flags);
+    WCHAR *path;
+    for (;;)
+    {
+        DWORD used;
+        if (!capacity)
+        {
+            *error = GetLastError();
+            return NULL;
+        }
+        if (capacity > 32768)
+        {
+            *error = ERROR_FILENAME_EXCED_RANGE;
+            return NULL;
+        }
+        path = malloc((size_t)capacity * sizeof(*path));
+        if (!path)
+        {
+            *error = ERROR_NOT_ENOUGH_MEMORY;
+            return NULL;
+        }
+        used = GetFinalPathNameByHandleW(file, path, capacity, flags);
+        if (!used)
+        {
+            *error = GetLastError();
+            free(path);
+            return NULL;
+        }
+        if (used < capacity)
+        {
+            *error = ERROR_SUCCESS;
+            return path;
+        }
+        free(path);
+        capacity = used;
+    }
+}
+
+static char *canonical_path(HANDLE file, DWORD *error)
+{
+    static const WCHAR global_root[] = L"\\\\?\\GLOBALROOT";
+    WCHAR *path = final_path_wide(file, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS, error), *expanded;
+    const WCHAR *name;
+    char *result;
+    if (!path && *error == ERROR_PATH_NOT_FOUND)
+    {
+        path = final_path_wide(file, FILE_NAME_NORMALIZED | VOLUME_NAME_NT, error);
+        if (path)
+        {
+            const size_t length = wcslen(path) + 1;
+            expanded = malloc(sizeof(global_root) + length * sizeof(*path));
+            if (!expanded)
+            {
+                free(path);
+                *error = ERROR_NOT_ENOUGH_MEMORY;
+                return NULL;
+            }
+            memcpy(expanded, global_root, sizeof(global_root) - sizeof(*path));
+            memcpy(expanded + sizeof(global_root) / sizeof(*path) - 1, path, length * sizeof(*path));
+            free(path);
+            path = expanded;
+        }
+    }
+    if (!path)
+        return NULL;
+    name = path;
+    if (!wcsncmp(path, L"\\\\?\\UNC\\", 8))
+    {
+        path[6] = L'\\';
+        name = path + 6;
+    }
+    else if (!wcsncmp(path, L"\\\\?\\", 4) && path[4] && path[5] == L':')
+        name = path + 4;
+    result = utf8_path_result(name, error);
+    free(path);
+    return result;
+}
+
+char *mm_native_canonical_path_utf8(const char *path, int *error)
+{
+    int status;
+    WCHAR *wide = wide_path(path, &status);
+    char *resolved = NULL;
+    DWORD code;
+    if (wide)
+    {
+        HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, &code);
+        free(wide);
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            resolved = canonical_path(file, &code);
+            CloseHandle(file);
+        }
+    }
+    else
+        code = wide_path_error(status);
+    if (error)
+        *error = (int)code;
+    return resolved;
+}
+
+int mm_native_path_exists_utf8(const char *path, int *error)
+{
+    int status, result = -1;
+    WCHAR *wide = wide_path(path, &status);
+    DWORD code;
+    if (wide)
+    {
+        const DWORD attributes = GetFileAttributesW(wide);
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+            code = GetLastError();
+        else if (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+        {
+            HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, &code);
+            if (file != INVALID_HANDLE_VALUE)
+                CloseHandle(file);
+        }
+        else
+            code = ERROR_SUCCESS;
+        free(wide);
+        if (code == ERROR_SUCCESS)
+            result = 1;
+        else if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND || code == ERROR_BAD_NETPATH ||
+                 code == ERROR_INVALID_NAME || code == ERROR_DIRECTORY || code == ERROR_NETNAME_DELETED)
+        {
+            result = 0;
+            code = ERROR_SUCCESS;
+        }
+    }
+    else
+        code = wide_path_error(status);
+    if (error)
+        *error = (int)code;
+    return result;
 }
 
 int mm_native_path_size_utf8(const char *path, MMWide *size)
@@ -519,15 +693,6 @@ int mm_native_directory_publish_utf8(const char *source, const char *destination
     return mm_native_path_rename_utf8(source, destination);
 }
 
-static DWORD wide_path_error(int status)
-{
-    if (status == MM_NATIVE_FILE_OPEN_MEMORY)
-        return ERROR_NOT_ENOUGH_MEMORY;
-    if (status == MM_NATIVE_FILE_OPEN_ENCODING)
-        return ERROR_NO_UNICODE_TRANSLATION;
-    return ERROR_INVALID_NAME;
-}
-
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
 {
     int from_status, to_status;
@@ -687,16 +852,9 @@ static int same_stage_path(const WCHAR *expected, const WCHAR *actual)
 
 static WCHAR *verified_stage_path(HANDLE file, const WCHAR *expected)
 {
-    const DWORD capacity = GetFinalPathNameByHandleW(file, NULL, 0, FILE_NAME_NORMALIZED);
-    WCHAR *actual;
-    DWORD used;
-    if (!capacity || capacity > 32768)
-        return NULL;
-    actual = malloc(capacity * sizeof(*actual));
-    if (!actual)
-        return NULL;
-    used = GetFinalPathNameByHandleW(file, actual, capacity, FILE_NAME_NORMALIZED);
-    if (used && used < capacity && same_stage_path(expected, actual))
+    DWORD error;
+    WCHAR *actual = final_path_wide(file, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS, &error);
+    if (actual && same_stage_path(expected, actual))
         return actual;
     free(actual);
     return NULL;

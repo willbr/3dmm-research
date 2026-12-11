@@ -12,6 +12,14 @@ extern "C" {
 char *mm_native_absolute_path_utf8(const char *path);
 /* Lexically normalize an absolute UTF-8 path without opening it. Free with free(). */
 char *mm_native_normalized_path_utf8(const char *path);
+/* Resolve an existing UTF-8 path to its absolute path, following links.
+ * Free the returned path with free(). The optional error receives the
+ * native code on failure and zero on success. */
+char *mm_native_canonical_path_utf8(const char *path, int *error);
+/* Query the target of a UTF-8 path, following links. Return one for an
+ * existing object, zero for a missing target and minus one on a lookup
+ * failure. Report the native error on failure and zero otherwise. */
+int mm_native_path_exists_utf8(const char *path, int *error);
 /* Query the size of a regular file by UTF-8 path, following links. Publish
  * both words on success. This needs only metadata access and leaves the
  * output untouched on failure. */

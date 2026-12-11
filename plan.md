@@ -6375,10 +6375,16 @@ and removes descendant links without traversing them. A locked entry
 can leave a private remainder while the import still reports its
 original result.
 
-Next, move canonical cache-path lookup and target existence checks onto
-the shared native services. Preserve lookup diagnostics and the
-distinction between a temporarily absent target and an existing
-destination that blocks publication.
+Marcus now resolves the cache parent through the shared C89 file
+services when an import needs a stage. Publication checks the target
+through the same services after a failed rename and a scan for a
+complete pack. Existing objects block another attempt. A missing
+target, including a dangling link, allows a retry. The host formats
+native lookup errors with the original operation and path.
+
+Next, move media source resolution onto the shared native file services.
+Preserve explicit path diagnostics, the regular-file check for implicit
+sources and the canonical paths used in cache identities.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

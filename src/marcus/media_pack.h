@@ -42,22 +42,26 @@ typedef struct MarcusMediaPackServices
 
 MarcusMediaPackResult marcus_prepare_media_pack(const MMStockExpansionDefinition *, const MarcusMediaPackServices *);
 
+typedef enum MarcusMediaPackPathOperation
+{
+    MARCUS_MEDIA_PACK_CANONICAL, MARCUS_MEDIA_PACK_CREATE_DIRECTORY, MARCUS_MEDIA_PACK_TARGET_EXISTS
+} MarcusMediaPackPathOperation;
+
 typedef struct MarcusMediaPackFiles
 {
     void *context;
     void (*scan_error)(void *, const char *directory, MMNativeScanOperation, const char *leaf, int native_error);
     int (*names_equal)(const char *, const char *);
-    /* Borrow the canonical cache directory until preparation returns. */
-    const char *(*stage_parent)(void *);
     int (*populate)(void *, const char *stage, const char *output);
-    int (*target_exists)(void *, const char *);
     void (*wait)(unsigned milliseconds);
-    void (*directory_error)(void *, const char *, int native_error);
+    void (*path_error)(void *, MarcusMediaPackPathOperation, const char *, int native_error);
 } MarcusMediaPackFiles;
 
-/* Own the staging reservation and rename it to the UTF-8 target. On
- * publication error return the last rename's native error code. */
-MarcusMediaPackResult marcus_prepare_media_pack_files(const MMStockExpansionDefinition *, const char *target,
+/* Resolve the cache parent only when staging is needed. Rename the prepared
+ * pack to the UTF-8 target. On publication error return the last rename's
+ * native error code. */
+MarcusMediaPackResult marcus_prepare_media_pack_files(const MMStockExpansionDefinition *, const char *cache_parent,
+                                                     const char *target,
                                                      const MarcusMediaPackFiles *, int *publish_error);
 
 #ifdef __cplusplus

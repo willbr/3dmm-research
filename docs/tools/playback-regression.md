@@ -49960,3 +49960,30 @@ four retail sound requests. Studio and the x64 V3DMM test were linked
 with LLVM LLD to fit the available disk space. Marcus was relaunched
 after an x64 rebuild without debug symbols. Evidence is in
 `tmp/c89-marcus-pack-cleanup`.
+
+### Resolve Marcus pack cache paths in C89 (11 December 2026)
+
+The Windows native lookup probe matched the C++ filesystem results
+for Unicode and extended paths, files and directories, missing leaves,
+directory and file aliases, dangling links, a link loop and locked
+file metadata. The Linux headless test checked link resolution and
+raw lookup errors. The pack fixture also reused a complete cache when
+given an absent staging parent, confirming that reuse skips parent
+resolution.
+
+Native Windows imports from `4eaea1d6` and the rebuilt application
+published the same 16 Frankie archives and produced the same blocked
+destination diagnostics. An existing directory link blocked
+publication. A dangling directory link let the retry interval run.
+Both builds cleaned up an invalid community ZIP and reused a single
+completed pack when two Nickelodeon imports competed.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. The
+Linux x64 headless test passed under QEMU. Strict C89 compilation
+covered the changed Marcus C sources for Windows x86, Linux x64
+and arm64 macOS and the POSIX native file services for Linux and
+macOS. Both hosts matched 32 retained retail frame positions and
+reproduced the storyboard VMM seek pixels. Studio also matched all
+four retail sound requests. Studio and the x64 V3DMM test were linked
+with LLVM LLD. Marcus was relaunched after its x64 rebuild.
+Evidence is in `tmp/c89-marcus-cache-path`.
