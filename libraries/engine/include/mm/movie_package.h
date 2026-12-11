@@ -104,9 +104,10 @@ MMMoviePackageResult mm_movie_package_select_defaults(const MMMoviePackageCatalo
 
 /* The VFS is borrowed. The state owns the active selection and is retained by
  * its documents. Defaults consumes a selection on CHANGED. Open consumes
- * a selection on CHANGED or UNCHANGED. Only a successful
- * open consumes the working archive and its optional external library list
- * and publishes the movie container.
+ * a selection on CHANGED or UNCHANGED. A successful open also takes the
+ * working archive and optional external library list, clears their input
+ * slots, and publishes the movie container. Failure leaves each slot and
+ * the output intact.
  * Optional mount_error receives the MM_VFS status only on MOUNT_FAILED. */
 MMMoviePackageState *mm_movie_package_state_create(MMVfs *, const MMMoviePackageHost *);
 void mm_movie_package_state_close(MMMoviePackageState *);
@@ -114,7 +115,7 @@ MMMoviePackageResult mm_movie_package_defaults(MMMoviePackageState *, MMMoviePac
                                                int *mount_error);
 size_t mm_movie_package_active_count(const MMMoviePackageState *);
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *, MMMovieWorkingArchive *, int bundled,
-    MMMoviePackageSelection *, MMVmmDependencyList *libraries, void *context, MMMovieContainer *, int *mount_error);
+    MMMoviePackageSelection **, MMVmmDependencyList **libraries, void *context, MMMovieContainer *, int *mount_error);
 /* Resolve and mount the requested IDs in order for the attached movie.
  * The catalogue supplies its own context for resolution. The mount context
  * is passed to the host file services. A change invalidates source data,

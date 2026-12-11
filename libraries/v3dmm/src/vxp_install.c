@@ -1138,6 +1138,19 @@ MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const
     return result;
 }
 
+MMMoviePackageResult mm_vxp_writable_movie_activate(MMVxpWritableMovie *movie, MMMoviePackageState *state,
+                                                    void *mount_context, MMMovieContainer *out, int *mount_error)
+{
+    MMMoviePackageResult result;
+    if (!movie->bundle.archive.path)
+        return MM_MOVIE_PACKAGE_NO_DOCUMENT;
+    result = mm_movie_package_open(state, &movie->bundle.archive, 1, &movie->selection, &movie->libraries,
+                                   mount_context, out, mount_error);
+    if (result == MM_MOVIE_PACKAGE_CHANGED || result == MM_MOVIE_PACKAGE_UNCHANGED)
+        mm_vmm_admission_close(&movie->bundle);
+    return result;
+}
+
 typedef struct InstalledSelection
 {
     MMVxpInstalledCatalog *catalog;
@@ -1180,7 +1193,7 @@ MMMoviePackageResult mm_vxp_installed_select_defaults(MMVxpInstalledCatalog *cat
     return mm_movie_package_select_defaults(&provider, selected);
 }
 
-static MMMoviePackageResult open_loose_movie(MMMoviePackageState *state, MMMoviePackageSelection *selection,
+static MMMoviePackageResult open_loose_movie(MMMoviePackageState *state, MMMoviePackageSelection **selection,
     void *mount_context, MMMovieContainer *out, MMVxpReadStock *read_stock, void *stock_context, int *mount_error)
 {
     MMMovieWorkingArchive archive = {0};
@@ -1192,9 +1205,8 @@ static MMMoviePackageResult open_loose_movie(MMMoviePackageState *state, MMMovie
     libraries = create_stock_libraries(stock);
     if (!libraries)
         return MM_MOVIE_PACKAGE_MEMORY;
-    status = mm_movie_package_open(state, &archive, 0, selection, libraries, mount_context, out, mount_error);
-    if (status != MM_MOVIE_PACKAGE_CHANGED && status != MM_MOVIE_PACKAGE_UNCHANGED)
-        mm_vmm_dependency_list_close(libraries);
+    status = mm_movie_package_open(state, &archive, 0, selection, &libraries, mount_context, out, mount_error);
+    mm_vmm_dependency_list_close(libraries);
     return status;
 }
 
@@ -1207,7 +1219,7 @@ MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *c
     if (status != MM_MOVIE_PACKAGE_CHANGED)
         return status;
     if (out)
-        status = open_loose_movie(state, selected, mount_context, out, read_stock, stock_context, mount_error);
+        status = open_loose_movie(state, &selected, mount_context, out, read_stock, stock_context, mount_error);
     else
         status = mm_movie_package_defaults(state, selected, mount_context, mount_error);
     if (status != MM_MOVIE_PACKAGE_CHANGED && status != MM_MOVIE_PACKAGE_UNCHANGED)

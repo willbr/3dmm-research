@@ -47,6 +47,12 @@ MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const
                                         MMVxpWritableMovie *);
 void mm_vxp_writable_movie_close(MMVxpWritableMovie *);
 
+/* Activate an admitted bundle. Success moves its archive, selection and
+ * libraries into the document and releases the authored dependencies.
+ * Failure keeps the entire admission available for retry or disposal. */
+MMMoviePackageResult mm_vxp_writable_movie_activate(MMVxpWritableMovie *, MMMoviePackageState *,
+                                                    void *mount_context, MMMovieContainer *, int *mount_error);
+
 /* Select enabled installations in catalogue order. A null catalogue has
  * no defaults. On failure the caller keeps its previous output. */
 MMMoviePackageResult mm_vxp_installed_select_defaults(MMVxpInstalledCatalog *, const MMVxpSelectionServices *,

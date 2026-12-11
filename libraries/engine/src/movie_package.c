@@ -344,19 +344,23 @@ size_t mm_movie_package_active_count(const MMMoviePackageState *state)
 }
 
 MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, MMMovieWorkingArchive *archive, int is_bundled,
-    MMMoviePackageSelection *selection, MMVmmDependencyList *libraries, void *context, MMMovieContainer *out,
+    MMMoviePackageSelection **selection, MMVmmDependencyList **libraries, void *context, MMMovieContainer *out,
     int *mount_error)
 {
-    MMMoviePackageDocument *document = calloc(1, sizeof(*document));
+    MMMoviePackageDocument *document;
+    if (!selection || !*selection)
+        return MM_MOVIE_PACKAGE_NO_DOCUMENT;
+    document = calloc(1, sizeof(*document));
     if (!document)
         return MM_MOVIE_PACKAGE_MEMORY;
-    document->selection = selection;
-    document->libraries = libraries;
+    document->selection = *selection;
+    document->libraries = libraries ? *libraries : NULL;
     document->state = state;
     document->bundled = is_bundled;
-    if (!same_selection(state->active, selection))
+    if (!same_selection(state->active, document->selection))
     {
-        if (!activate(state->vfs, selection, &state->host.files, context, &document->previous_mounts, mount_error))
+        if (!activate(state->vfs, document->selection, &state->host.files, context, &document->previous_mounts,
+                      mount_error))
         {
             free(document);
             return MM_MOVIE_PACKAGE_MOUNT_FAILED;
@@ -368,6 +372,9 @@ MMMoviePackageResult mm_movie_package_open(MMMoviePackageState *state, MMMovieWo
         state->host.invalidate();
     }
     mm_movie_working_archive_take(&document->archive, archive);
+    *selection = NULL;
+    if (libraries)
+        *libraries = NULL;
     ++state->references;
     out->document = document;
     out->services = &services;

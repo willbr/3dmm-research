@@ -4404,6 +4404,11 @@ defaults at startup, and prepares the same ordered defaults for a loose
 movie. Loose movie opens also build the available stock declarations and
 hand them to the package document for later VMM saves. Startup leaves stock
 availability unread.
+`mm_vxp_writable_movie_activate` hands a staged bundle to the same package
+open used by loose movies. `mm_movie_package_open` clears the caller's
+archive, selection and library slots when the document takes ownership. A
+failed mount leaves those slots intact. Successful bundle activation also
+releases the retained authored dependency list.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

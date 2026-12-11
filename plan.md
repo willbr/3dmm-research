@@ -6636,9 +6636,15 @@ movie packages in C89. A loose movie owns the available stock declarations
 for later VMM saves. A failed preparation preserves the active mounts and
 does not publish a movie container.
 
-Next, move the remaining bundled movie activation and archive handoff into
-the native package transaction so both Studio open paths transfer ownership
-in C89.
+Studio's bundled and loose movie opens now transfer package ownership in
+the C89 activation transaction. The bundled path keeps the staged archive,
+authored dependencies and package selection available on failure. On
+success the document owns the working archive, selection and stock library
+list, and the temporary authored list is released.
+
+Next, move Studio's bundle probe and loose fallback into a single native
+open operation. Keep Studio's working filename binding and diagnostics at
+the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -730,6 +730,7 @@ static void package_activation(void)
     MMMoviePackageCatalog catalog = {NULL, NULL, package_resolve, package_release_choice};
     unsigned measurements = 0, before;
     MMMoviePackageSelection *failed_selection = package_selection(&missing);
+    MMMoviePackageSelection *next;
     MMVmmDependencyList *libraries = mm_vmm_dependency_list_create(NULL);
     const MMMoviePackageSelection *saved;
     const char *ids[2];
@@ -753,10 +754,11 @@ static void package_activation(void)
     assert(mm_movie_package_defaults(state, failed_selection, &measurements, &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
     assert(mount_error == MM_VFS_IO && mm_movie_package_active_count(state) == 1 && !missing.released);
     mount_error = MM_VFS_OK;
-    assert(mm_movie_package_open(state, &archive, 1, failed_selection, libraries, &measurements, &candidate, &mount_error) ==
-           MM_MOVIE_PACKAGE_MOUNT_FAILED);
+    assert(mm_movie_package_open(state, &archive, 1, &failed_selection, &libraries, &measurements, &candidate,
+                                 &mount_error) == MM_MOVIE_PACKAGE_MOUNT_FAILED);
     assert(mount_error == MM_VFS_IO && !candidate.document && !candidate.services && !missing.released && !failed.released);
     assert(archive.owner == &failed && archive.path && archive.release == package_release_document);
+    assert(failed_selection && libraries && mm_vmm_dependency_list_count(libraries) == 2);
     mm_movie_working_archive_close(&archive);
     assert(failed.released == 1 && !archive.owner && !archive.path && !archive.release);
     mm_movie_package_selection_close(failed_selection);
@@ -764,9 +766,10 @@ static void package_activation(void)
     assert(!strcmp(mm_vfs_resolve(vfs, "v3dmm", "prop.3cn"), "default") && package_invalidations == 1);
 
     archive = package_archive(&rejected);
-    assert(mm_movie_package_open(state, &archive, 1, package_selection(&first), NULL, &measurements, &candidate, NULL) ==
+    next = package_selection(&first);
+    assert(mm_movie_package_open(state, &archive, 1, &next, NULL, &measurements, &candidate, NULL) ==
            MM_MOVIE_PACKAGE_CHANGED);
-    assert(!archive.owner && !archive.path && !archive.release && !rejected.released);
+    assert(!next && !archive.owner && !archive.path && !archive.release && !rejected.released);
     assert(candidate.services->bundled(candidate.document) &&
            !strcmp(mm_vfs_resolve(vfs, "Virtual3DMM", "prop.3cn"), "first"));
     assert(mm_vfs_mount(vfs, "retail", &other, 1, 1) == MM_VFS_OK);
@@ -776,9 +779,10 @@ static void package_activation(void)
     assert(!strcmp(mm_vfs_resolve(vfs, "retail", "stock.3cn"), "stock"));
 
     archive = package_archive(&edited);
-    assert(mm_movie_package_open(state, &archive, 0, package_selection(&same), libraries, &measurements, current, NULL) ==
+    next = package_selection(&same);
+    assert(mm_movie_package_open(state, &archive, 0, &next, &libraries, &measurements, current, NULL) ==
            MM_MOVIE_PACKAGE_UNCHANGED);
-    assert(!archive.owner && !archive.path && !archive.release && !edited.released);
+    assert(!next && !libraries && !archive.owner && !archive.path && !archive.release && !edited.released);
     assert(!current->services->bundled(current->document) && !current->services->commit(current->document));
     saved = mm_movie_package_selection(&save);
     package_save_observer = &save;
@@ -830,10 +834,12 @@ static void package_activation(void)
     assert(edited.released == 1 && !mm_vfs_mounted(vfs, "v3dmm"));
 
     archive = package_archive(&old);
-    assert(mm_movie_package_open(state, &archive, 1, package_selection(&obsolete), NULL, &measurements, &stale, NULL) ==
+    next = package_selection(&obsolete);
+    assert(mm_movie_package_open(state, &archive, 1, &next, NULL, &measurements, &stale, NULL) ==
            MM_MOVIE_PACKAGE_CHANGED);
     archive = package_archive(&latest);
-    assert(mm_movie_package_open(state, &archive, 1, package_selection(&last), NULL, &measurements, &newer, NULL) ==
+    next = package_selection(&last);
+    assert(mm_movie_package_open(state, &archive, 1, &next, NULL, &measurements, &newer, NULL) ==
            MM_MOVIE_PACKAGE_CHANGED);
     assert(newer.services->commit(newer.document));
     newer.services->release(newer.document);

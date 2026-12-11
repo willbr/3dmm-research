@@ -379,17 +379,19 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     auto &container = saveState.container;
     StudioV3dmm::PackageFileAccess invalidPath{[](const char *) { throw std::runtime_error("Path rejected"); }, {}};
     int mountError = MM_VFS_OK;
-    Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), &invalidPath,
+    auto *selected = selection.get();
+    auto *external = libraries.get();
+    Check(mm_movie_package_open(state.get(), &working, 0, &selected, &external, &invalidPath,
                                &container, &mountError) == MM_MOVIE_PACKAGE_MOUNT_FAILED && mountError == MM_VFS_IO);
     Reject([&] { invalidPath.CheckMount(mountError); }, "Path rejected");
     Check(!mm_vfs_mounted(vfs.get(), "v3dmm"));
     StudioV3dmm::PackageFileAccess access;
-    Check(mm_movie_package_open(state.get(), &working, 0, selection.get(), libraries.get(), &access,
-                               &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
+    const auto opened = mm_movie_package_open(state.get(), &working, 0, &selected, &external, &access, &container, nullptr);
+    if (!selected) selection.release();
+    if (!external) libraries.release();
+    Check(opened == MM_MOVIE_PACKAGE_CHANGED);
     const auto *mounted = mm_vfs_resolve(vfs.get(), "v3dmm", "fixture.3cn");
     Check(mounted && fs::u8path(mounted).parent_path() == installedArchive.parent_path());
-    selection.release();
-    libraries.release();
     const std::unique_ptr<void, void (*)(void *)> document(container.document, container.services->release);
     const auto save = [&](fs::path output) {
         files.error = {};
@@ -813,6 +815,34 @@ void CatalogTests(const fs::path &root)
         Reject([&] { admit(broken); }, "Embedded VXP name does not match its VMM dependency");
         Check(output.selection == selection && output.libraries == libraries && output.bundle.archive.path == staged &&
               fs::exists(fs::u8path(staged)));
+
+        MM::Content::Vfs vfs;
+        const MMMoviePackageHost host{StudioV3dmm::PackageFileAccess::Services(true), nullptr, [] {}, nullptr};
+        const std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> state(
+            mm_movie_package_state_create(vfs.Handle(), &host), mm_movie_package_state_close);
+        Check(bool(state));
+        const auto stagedPath = fs::u8path(staged);
+        const auto *dependencies = output.bundle.dependencies;
+        MMMovieContainer container{};
+        StudioV3dmm::PackageFileAccess denied{[](const char *) { throw std::runtime_error("Rejected mount"); }, {}};
+        int mountError = MM_VFS_OK;
+        Check(mm_vxp_writable_movie_activate(&output, state.get(), &denied, &container, &mountError) ==
+              MM_MOVIE_PACKAGE_MOUNT_FAILED && mountError == MM_VFS_IO);
+        Check(output.selection == selection && output.libraries == libraries && output.bundle.archive.path == staged &&
+              output.bundle.dependencies == dependencies && fs::exists(stagedPath) && !container.document &&
+              !container.services && !mm_movie_package_active_count(state.get()));
+
+        StudioV3dmm::PackageFileAccess files;
+        Check(mm_vxp_writable_movie_activate(&output, state.get(), &files, &container, nullptr) == MM_MOVIE_PACKAGE_CHANGED);
+        std::unique_ptr<void, void (*)(void *)> document(container.document, container.services->release);
+        Check(!output.selection && !output.libraries && !output.bundle.archive.path && !output.bundle.dependencies &&
+              container.services->bundled(document.get()) && mm_movie_package_active_count(state.get()) == 2);
+        Check(mm_vxp_writable_movie_activate(&output, state.get(), &files, &container, nullptr) ==
+              MM_MOVIE_PACKAGE_NO_DOCUMENT && container.document == document.get());
+        mm_vxp_writable_movie_close(&output);
+        Check(Read(stagedPath) == Read(movie.file));
+        document.reset();
+        Check(!fs::exists(stagedPath.parent_path()) && mm_movie_package_active_count(state.get()) == 0);
     }
 #if defined(_WIN32) && defined(_MSVC_STL_VERSION)
     // Older Windows catalogues stored the MSVC filesystem clock count directly.

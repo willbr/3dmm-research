@@ -116,11 +116,8 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
             int mountError = MM_VFS_OK;
-            const auto status = mm_movie_package_open(packageState.get(), &movie.bundle.archive, true,
-                movie.selection, movie.libraries, &files, result, &mountError);
+            const auto status = mm_vxp_writable_movie_activate(&movie, packageState.get(), &files, result, &mountError);
             CheckActivation(status, files, mountError);
-            movie.libraries = nullptr;
-            movie.selection = nullptr;
         }
         else
             store->ActivateDefaultPackages(packageState.get(), files, result, AvailableStock);
