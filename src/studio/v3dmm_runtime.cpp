@@ -104,24 +104,14 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
     {
         const auto source = original ? fs::absolute(Path(static_cast<const MMFilenameValue *>(original))).u8string()
                                      : std::string{};
-        WritableMovieAdmission admission;
-        auto &movie = admission.value;
-        const bool isBundled = store->AdmitMovie(source.c_str(), original && *bundled, working != nullptr,
-                                                AvailableStock, movie);
         PackageFileAccess files{ValidatePackagePath, {}};
-        if (isBundled)
-        {
-            String path;
-            if (!StudioPacks::SetText(&path, movie.bundle.archive.path) ||
-                !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
-                throw std::runtime_error("VMM working path cannot be represented by the movie engine");
-            int mountError = MM_VFS_OK;
-            const auto status = mm_vxp_writable_movie_activate(&movie, packageState.get(), &files, result, &mountError);
-            CheckActivation(status, files, mountError);
-        }
-        else
-            store->ActivateDefaultPackages(packageState.get(), files, result, AvailableStock);
-        *bundled = isBundled;
+        *bundled = store->OpenMovie(source.c_str(), original && *bundled, packageState.get(), files, *result,
+            AvailableStock, working, [](void *filename, const char *staged) {
+                String path;
+                if (!StudioPacks::SetText(&path, staged) ||
+                    !mm_native_filename_build(static_cast<MMFilenameValue *>(filename), path.Psz(), MM_FILENAME_NIL))
+                    throw std::runtime_error("VMM working path cannot be represented by the movie engine");
+            });
         return true;
     }
     catch (const std::exception &error)

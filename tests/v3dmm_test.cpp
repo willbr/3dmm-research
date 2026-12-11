@@ -509,20 +509,22 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
         return (1u << MM_VMM_NICKELODEON) | (1u << MM_VMM_DORAEMON);
     };
     MMMovieSaveState loose{};
+    const auto looseSource = files.movie.u8string();
     invalidPath.error = {};
-    Reject([&] { applyStore.ActivateDefaultPackages(state.get(), invalidPath, &loose.container, readStock); },
+    Reject([&] { applyStore.OpenMovie(looseSource.c_str(), false, state.get(), invalidPath, loose.container,
+                                     readStock, nullptr, nullptr); },
            "Path rejected");
     Check(stockReads == 1 && !loose.container.document && !loose.container.services &&
           mm_movie_package_active_count(state.get()) == 0 && !mm_vfs_mounted(vfs.get(), "v3dmm"));
 
     applyStore.ActivateDefaultPackages(state.get(), access, nullptr, readStock);
     Check(stockReads == 1 && mm_movie_package_active_count(state.get()) == 1 && mm_vfs_mounted(vfs.get(), "v3dmm"));
-    Reject([&] { applyStore.ActivateDefaultPackages(state.get(), access, &loose.container,
-        []() -> MMVmmStockLibraries { throw std::runtime_error("Stock read failed"); }); }, "Stock read failed");
+    Reject([&] { applyStore.OpenMovie(looseSource.c_str(), false, state.get(), access, loose.container,
+        []() -> MMVmmStockLibraries { throw std::runtime_error("Stock read failed"); }, nullptr, nullptr); }, "Stock read failed");
     Check(!loose.container.document && mm_movie_package_active_count(state.get()) == 1 &&
           mm_vfs_mounted(vfs.get(), "v3dmm"));
 
-    applyStore.ActivateDefaultPackages(state.get(), access, &loose.container, readStock);
+    Check(!applyStore.OpenMovie(looseSource.c_str(), false, state.get(), access, loose.container, readStock, nullptr, nullptr));
     const std::unique_ptr<void, void (*)(void *)> looseDocument(loose.container.document, loose.container.services->release);
     const auto *looseSelection = mm_movie_package_selection(&loose);
     Check(stockReads == 2 && mm_movie_package_selection_count(looseSelection) == 1 &&
@@ -534,6 +536,34 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(looseBundle.DependencyCount() == 4 && looseBundle.DependencyAt(0).name == "3dmm" &&
           looseBundle.DependencyAt(1).name == "Nickelodeon" && looseBundle.DependencyAt(2).name == "Doraemon" &&
           looseBundle.DependencyAt(3).name == name);
+
+    const auto truncated = (root / "studio-truncated.vmm").u8string();
+    Write(fs::u8path(truncated), "v3dmm\1");
+    Reject([&] { applyStore.OpenMovie(truncated.c_str(), false, state.get(), access, loose.container,
+                                     readStock, nullptr, nullptr); }, "Truncated v3dmm data");
+    Reject([&] { applyStore.OpenMovie(looseSource.c_str(), true, state.get(), access, loose.container,
+                                     readStock, nullptr, nullptr); }, "Unsupported VMM signature or version");
+    Check(stockReads == 2 && loose.container.document == looseDocument.get() && mm_vfs_mounted(vfs.get(), "v3dmm"));
+
+    const auto bundleSource = bundle.u8string();
+    MMMovieContainer wrapped{};
+    Reject([&] { applyStore.OpenMovie(bundleSource.c_str(), false, state.get(), access, wrapped,
+                                     readStock, nullptr, nullptr); }, "VMM working path is unavailable");
+    fs::path staged;
+    Reject([&] { applyStore.OpenMovie(bundleSource.c_str(), false, state.get(), access, wrapped, readStock, &staged,
+        [](void *context, const char *path) {
+            *static_cast<fs::path *>(context) = fs::u8path(path);
+            Check(fs::exists(*static_cast<fs::path *>(context)));
+            throw std::runtime_error("VMM filename rejected");
+        }); }, "VMM filename rejected");
+    Check(stockReads == 4 && !wrapped.document && !wrapped.services && !staged.empty() && !fs::exists(staged.parent_path()) &&
+          mm_vfs_mounted(vfs.get(), "v3dmm"));
+    Check(applyStore.OpenMovie(bundleSource.c_str(), false, state.get(), access, wrapped, readStock, &staged,
+        [](void *context, const char *path) { *static_cast<fs::path *>(context) = fs::u8path(path); }));
+    std::unique_ptr<void, void (*)(void *)> wrappedDocument(wrapped.document, wrapped.services->release);
+    Check(stockReads == 5 && wrapped.services->bundled(wrappedDocument.get()) && Read(staged) == movieBytes);
+    wrappedDocument.reset();
+    Check(!fs::exists(staged.parent_path()));
 }
 
 void NativeMountTest(const fs::path &root, const fs::path &wide)

@@ -51038,3 +51038,20 @@ seven Studio Options checks passed. Retail pack comparison matched eight
 Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio and headless
 Marcus matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-vxp-bundle-handoff`.
+
+### Native bundle and loose movie routing in Studio
+
+The V3DMM test exercised the live Studio open path with a loose movie, a
+required bundle with a plain signature, a truncated recognized VMM, and a
+valid bundle. Rejected filename binding removed the staged workspace and
+preserved active mounts. Retrying the bundle succeeded. The Linux fixture
+checked the bundled flag and container on failure, loose fallback, and a
+successful retry. Headless Studio reopened the same installed package in
+both movie formats.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64. The seven
+Studio Options checks passed. Retail pack comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-vxp-open-routing`.

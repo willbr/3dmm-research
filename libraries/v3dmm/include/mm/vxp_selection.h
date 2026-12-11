@@ -65,6 +65,32 @@ MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *,
     MMMoviePackageState *, void *mount_context, MMMovieContainer *out, MMVxpReadStock *, void *stock_context,
     MMVxpCatalogResult *, int *mount_error);
 
+typedef struct MMVxpMovieOpenServices
+{
+    const MMVxpWritableMovieServices *writable;
+    MMVxpReadStock *read_loose_stock;
+    /* Optional host filename binding before a bundle's mounts are activated. */
+    int (*bind_working_path)(void *, const char *);
+    void *mount_context;
+} MMVxpMovieOpenServices;
+
+typedef struct MMVxpMovieOpenResult
+{
+    MMVmmResult admission;
+    /* Set after a successful admission or a non-bundle probe. */
+    MMMoviePackageResult activation;
+    MMVxpCatalogResult defaults;
+    int mount;
+} MMVxpMovieOpenResult;
+
+/* Open a bundle or, after a non-bundle probe, activate the loose
+ * movie defaults. The stock and filename callbacks use writable->context.
+ * Return one on success and publish bundled and out together. On failure
+ * retain the prior mounts, bundled flag and container. Durable imports
+ * remain in the catalogue. */
+int mm_vxp_installed_open_movie(const char *source, int required, const MMVxpMovieOpenServices *,
+    MMMoviePackageState *, int *bundled, MMMovieContainer *out, MMVxpMovieOpenResult *);
+
 /* Resolve requested IDs and publish their mounts for the current movie.
  * The mount context is borrowed separately from the catalogue services. */
 MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *, const MMVxpSelectionServices *,

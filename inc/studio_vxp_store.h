@@ -65,6 +65,8 @@ class Store
     InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
     bool AdmitMovie(const char *source, bool required, bool workingAvailable, MMVmmStockLibraries (*readStock)(),
                     MMVxpWritableMovie &);
+    bool OpenMovie(const char *source, bool required, MMMoviePackageState *, PackageFileAccess &, MMMovieContainer &,
+                   MMVmmStockLibraries (*readStock)(), void *working, void (*bindWorking)(void *, const char *));
     void ActivateDefaultPackages(MMMoviePackageState *, PackageFileAccess &, MMMovieContainer *,
                                  MMVmmStockLibraries (*readStock)());
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);

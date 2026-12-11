@@ -4409,6 +4409,10 @@ open used by loose movies. `mm_movie_package_open` clears the caller's
 archive, selection and library slots when the document takes ownership. A
 failed mount leaves those slots intact. Successful bundle activation also
 releases the retained authored dependency list.
+`mm_vxp_installed_open_movie` owns Studio's open decision. A non-bundle
+probe prepares installed defaults. A recognized bundle must pass admission
+and the host's working filename binding before activation. The operation
+publishes the container and bundled flag on success.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

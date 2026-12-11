@@ -6642,9 +6642,13 @@ authored dependencies and package selection available on failure. On
 success the document owns the working archive, selection and stock library
 list, and the temporary authored list is released.
 
-Next, move Studio's bundle probe and loose fallback into a single native
-open operation. Keep Studio's working filename binding and diagnostics at
-the host boundary.
+Studio now probes for a bundle and selects the bundled or loose open path
+in C89. A recognized bundle that fails validation or activation remains an
+open error. Studio supplies the legacy working filename binding, current
+stock availability and diagnostics at the host boundary.
+
+Next, move the VMM save-file setup into the shared native writer. Preserve
+Studio's filename and format checks, archive selection and atomic publication.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

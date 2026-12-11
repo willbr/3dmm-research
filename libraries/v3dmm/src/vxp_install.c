@@ -1227,6 +1227,33 @@ MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *c
     return status;
 }
 
+int mm_vxp_installed_open_movie(const char *source, int required, const MMVxpMovieOpenServices *services,
+    MMMoviePackageState *state, int *bundled, MMMovieContainer *out, MMVxpMovieOpenResult *result)
+{
+    const MMVxpWritableMovieServices *host = services->writable;
+    MMVxpWritableMovie movie = {0};
+    memset(result, 0, sizeof(*result));
+    result->mount = MM_VFS_OK;
+    result->admission = mm_vxp_installed_admit_movie(source, required, host, &movie);
+    if (result->admission == MM_VMM_NOT_BUNDLE)
+        result->activation = mm_vxp_installed_activate_defaults(host->catalog, &host->selection, state,
+            services->mount_context, out, services->read_loose_stock, host->context, &result->defaults, &result->mount);
+    else if (result->admission == MM_VMM_OK)
+    {
+        if (!services->bind_working_path || services->bind_working_path(host->context, movie.bundle.archive.path))
+            result->activation = mm_vxp_writable_movie_activate(&movie, state, services->mount_context, out, &result->mount);
+        else
+            result->activation = MM_MOVIE_PACKAGE_RESOLVE_FAILED;
+        mm_vxp_writable_movie_close(&movie);
+    }
+    else
+        return 0;
+    if (result->activation != MM_MOVIE_PACKAGE_CHANGED && result->activation != MM_MOVIE_PACKAGE_UNCHANGED)
+        return 0;
+    *bundled = result->admission == MM_VMM_OK;
+    return 1;
+}
+
 MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *catalog,
     const MMVxpSelectionServices *services, MMMovieSaveState *save, const char *const *ids, size_t count,
     void *mount_context, int *mount_error, MMVxpCatalogResult *result)
