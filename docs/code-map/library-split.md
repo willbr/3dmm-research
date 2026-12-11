@@ -3597,6 +3597,12 @@ weak references so completed previews can remove their workspaces.
 The same lease owns the bundled font catalogue. Preview helpers bind
 an explicit origin or font directory by retaining the selected input.
 
+`media_prepare.c` selects Marcus's explicit, executable-directory and
+workspace media paths. It validates the Nickelodeon mode, computes the cache
+key from the expansion paths and native metadata, and orders base and pack
+preparation. Its native binding supplies SDL preferences, file operations,
+installer extraction and the published paths.
+
 Marcus's C89 stock mount step detects retail media, reads the Studio
 preferences snapshot and applies the shared stock precedence rules.
 Studio and Marcus both stage regular `.3cn` and `.3th` directory members

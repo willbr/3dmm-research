@@ -6312,10 +6312,16 @@ source IDs, and ordered archive names. Source admission uses the same aliases.
 Both ISO importers use the catalogue's output names and retain Nickelodeon's
 archive indices in image fixups.
 
-Next, move Marcus's media preparation decisions into C89. Start with media
-input selection and the stock pack preparation order. Preserve explicit path
-precedence, cache identity and the existing diagnostics. Keep SDL and native
-file operations in the host bindings.
+C89 now selects Marcus's media inputs, checks the Nickelodeon options and
+computes the existing cache key from the resolved expansion identities. It
+prepares the base first, then Nickelodeon, Doraemon and Frankie when present.
+Marcus supplies native path probes, file metadata, cache preparation and
+publication of the final content paths.
+
+Next, move Marcus's individual media pack cache admission and publication
+sequence into C89. Preserve case-insensitive archive matching, duplicate
+rejection, staging cleanup, and retries when another process publishes the
+same pack.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

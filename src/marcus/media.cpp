@@ -1,11 +1,11 @@
-#include "media.h"
+#include "media_prepare.h"
 #include "iso_cache.h"
-#include "pack_hash.h"
 #include "studio_packs.h"
-#include "mm/stock_content.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <algorithm>
+#include <array>
+#include <exception>
 #include <fstream>
 #include <memory>
 #include <random>
@@ -21,24 +21,6 @@ void Require(bool ok, const char *message)
 {
     if (!ok)
         throw std::runtime_error(message);
-}
-
-fs::path FindMedia(const char *explicitPath, const fs::path &beside, const fs::path &workspace)
-{
-    if (explicitPath)
-        return fs::canonical(fs::u8path(explicitPath));
-    for (const auto &candidate : {beside, workspace})
-        if (!candidate.empty() && fs::is_regular_file(candidate))
-            return fs::canonical(candidate);
-    return {};
-}
-
-std::string Identity(const fs::path &path)
-{
-    if (path.empty())
-        return "\n";
-    return path.u8string() + '\n' + std::to_string(fs::file_size(path)) + '\n' +
-           std::to_string(fs::last_write_time(path).time_since_epoch().count()) + '\n';
 }
 
 struct Staging
@@ -172,6 +154,118 @@ void CopyPath(char *output, std::size_t capacity, const std::string &value)
     Require(value.size() < capacity, "A Marcus media path is too long");
     SDL_strlcpy(output, value.c_str(), capacity);
 }
+
+struct MediaOutput
+{
+    char *resources, *content, *description;
+    std::size_t resourcesSize, contentSize, descriptionSize;
+};
+
+struct MediaHost
+{
+    fs::path beside, workspace;
+    MediaOutput output;
+    std::array<fs::path, MARCUS_MEDIA_SOURCE_COUNT> paths{};
+    fs::path root{};
+    std::string identityPath{}, identitySize{}, identityModified{};
+    std::exception_ptr failure{};
+
+    template<class Operation> static int Attempt(void *context, int error, Operation operation)
+    {
+        auto &host = *static_cast<MediaHost *>(context);
+        try { return operation(host); }
+        catch (...) { host.failure = std::current_exception(); return error; }
+    }
+
+    const fs::path &Path(MarcusMediaSource source) const
+    {
+        static const fs::path empty;
+        return source == MARCUS_MEDIA_NO_SOURCE ? empty : paths[source];
+    }
+
+    static int Resolve(void *context, MarcusMediaSource source, MarcusMediaLocation location, const char *name)
+    {
+        return Attempt(context, -1, [&](MediaHost &host) {
+            if (location == MARCUS_MEDIA_EXPLICIT)
+                host.paths[source] = fs::canonical(fs::u8path(name));
+            else
+            {
+                const auto &base = location == MARCUS_MEDIA_BESIDE_EXECUTABLE ? host.beside : host.workspace;
+                const auto candidate = base / name;
+                if (!fs::is_regular_file(candidate))
+                    return 0;
+                host.paths[source] = fs::canonical(candidate);
+            }
+            return 1;
+        });
+    }
+
+    static int Identity(void *context, MarcusMediaSource source, MarcusMediaIdentity *identity)
+    {
+        return Attempt(context, 0, [&](MediaHost &host) {
+            const auto &path = host.Path(source);
+            host.identityPath = path.u8string();
+            host.identitySize = std::to_string(fs::file_size(path));
+            host.identityModified = std::to_string(fs::last_write_time(path).time_since_epoch().count());
+            *identity = {host.identityPath.c_str(), host.identitySize.c_str(), host.identityModified.c_str()};
+            return 1;
+        });
+    }
+
+    static int PrepareBase(void *context, const char *directory, const char *key)
+    {
+        return Attempt(context, 0, [&](MediaHost &host) {
+            const std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Marcus"), SDL_free);
+            Require(bool(preferences), "Cannot find the private Marcus media cache");
+            const auto cache = fs::u8path(preferences.get()) / directory / key;
+            host.root = StudioISO::Prepare(host.Path(MARCUS_MEDIA_BASE), cache, {}, StudioISO::ProductNames::Lowercase).root;
+            return 1;
+        });
+    }
+
+    static int PrepareIsoPack(void *context, MMStockExpansion pack, MarcusMediaSource image, MarcusMediaSource base,
+                              MarcusMediaSource fixups)
+    {
+        return Attempt(context, 0, [&](MediaHost &host) {
+            const auto &definition = *mm_stock_expansion_definition(pack);
+            PreparePack(definition, host.root, [&](const fs::path &, const fs::path &destination) {
+                StudioPacks::ImportISO(static_cast<StudioPacks::Id>(pack), host.Path(image), host.Path(base),
+                                       host.Path(fixups), destination);
+            });
+            return 1;
+        });
+    }
+
+    static int PrepareCommunityPack(void *context, MMStockExpansion pack, MarcusMediaSource archive, const char *member)
+    {
+        return Attempt(context, 0, [&](MediaHost &host) {
+            const auto &definition = *mm_stock_expansion_definition(pack);
+            PreparePack(definition, host.root, [&](const fs::path &staging, const fs::path &destination) {
+                ExtractCommunity(definition, host.Path(archive), member, staging, destination);
+            });
+            return 1;
+        });
+    }
+
+    static int Finish(void *context)
+    {
+        return Attempt(context, 0, [](MediaHost &host) {
+            const auto product = host.root / "3D Movie Maker";
+            std::ofstream marker(product / ".marcus-media", std::ios::app);
+            Require(bool(marker), "Cannot mark the VFS media root");
+            const auto &output = host.output;
+            if (output.resources)
+                CopyPath(output.resources, output.resourcesSize, (product / "3dmovie.chk").u8string());
+            CopyPath(output.content, output.contentSize, product.u8string());
+            auto summary = host.Path(MARCUS_MEDIA_BASE).u8string();
+            for (std::size_t i = MARCUS_MEDIA_DORAEMON; i < host.paths.size(); ++i)
+                if (!host.paths[i].empty())
+                    summary += "\n" + host.paths[i].u8string();
+            CopyPath(output.description, output.descriptionSize, summary);
+            return 1;
+        });
+    }
+};
 }
 
 extern "C" int marcus_prepare_media(const MarcusMediaOptions *options, const char *workspace,
@@ -180,61 +274,23 @@ extern "C" int marcus_prepare_media(const MarcusMediaOptions *options, const cha
 try
 {
     const auto executable = SDL_GetBasePath();
-    const auto beside = fs::u8path(executable ? executable : "");
-    const auto source = fs::u8path(workspace);
-    const auto iso = FindMedia(options->iso, beside / "3DMOVIE100.iso", source / "dist/3DMOVIE100.iso");
-    const bool useFixups = options->nick_iso || options->nick_fixups;
-    Require(!useFixups || (options->nick_iso && options->nick_fixups && !options->expansion_zip),
-            "Select either --expansion-zip or both --nick-iso and --nick-fixups");
-    if (iso.empty())
+    MediaHost host{fs::u8path(executable ? executable : ""), fs::u8path(workspace),
+                   {resources, content, description, resourcesSize, contentSize, descriptionSize}};
+    const MarcusMediaServices services{&host, MediaHost::Resolve, MediaHost::Identity, MediaHost::PrepareBase,
+                                        MediaHost::PrepareIsoPack, MediaHost::PrepareCommunityPack, MediaHost::Finish};
+    switch (marcus_prepare_media_inputs(options, &services))
     {
-        Require(!useFixups && !options->doraemon_iso && !options->expansion_zip && !options->frankie_zip,
-                "Select a base game with --iso");
+    case MARCUS_MEDIA_READY:
+    case MARCUS_MEDIA_SKIPPED:
         return 1;
+    case MARCUS_MEDIA_OPTION_CONFLICT:
+        throw std::runtime_error("Select either --expansion-zip or both --nick-iso and --nick-fixups");
+    case MARCUS_MEDIA_NEEDS_BASE:
+        throw std::runtime_error("Select a base game with --iso");
+    case MARCUS_MEDIA_HOST_ERROR:
+        std::rethrow_exception(host.failure);
     }
-    const auto doraemon = FindMedia(options->doraemon_iso, beside / "DORAEMON100.iso", source / "dist/DORAEMON100.iso");
-    const auto community = useFixups ? fs::path{} : FindMedia(options->expansion_zip, beside / "n3dmmexpb1a-1.zip",
-                                                            source / "expansions/n3dmmexpb1a-1.zip");
-    const auto nick = useFixups ? FindMedia(options->nick_iso, {}, {}) : fs::path{};
-    const auto fixups = useFixups ? FindMedia(options->nick_fixups, {}, {}) : fs::path{};
-    const auto frankie = FindMedia(options->frankie_zip, beside / "3dmmexp1v018.zip", source / "expansions/3dmmexp1v018.zip");
-    const auto identity = Identity(doraemon) + Identity(community) + Identity(nick) + Identity(fixups) + Identity(frankie);
-    const auto key = StudioPacks::Hash(identity.data(), identity.size()).substr(0, 24);
-    const std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Marcus"), SDL_free);
-    Require(bool(preferences), "Cannot find the private Marcus media cache");
-    const auto cache = fs::u8path(preferences.get()) / "media-cache-v1" / key;
-    const auto root = StudioISO::Prepare(iso, cache, {}, StudioISO::ProductNames::Lowercase).root;
-    const auto &nickPack = *mm_stock_expansion_definition(MM_STOCK_NICK);
-    const auto &doraemonPack = *mm_stock_expansion_definition(MM_STOCK_DORAEMON);
-    const auto &frankiePack = *mm_stock_expansion_definition(MM_STOCK_FRANKIE);
-    if (useFixups)
-        PreparePack(nickPack, root, [&](const auto &, const auto &output) {
-            StudioPacks::ImportISO(StudioPacks::Id::Nickelodeon, nick, iso, fixups, output);
-        });
-    else if (!community.empty())
-        PreparePack(nickPack, root, [&](const auto &staging, const auto &output) {
-            ExtractCommunity(nickPack, community, "N3DMMEXPb1a.exe", staging, output);
-        });
-    if (!doraemon.empty())
-        PreparePack(doraemonPack, root, [&](const auto &, const auto &output) {
-            StudioPacks::ImportISO(StudioPacks::Id::Doraemon, doraemon, {}, {}, output);
-        });
-    if (!frankie.empty())
-        PreparePack(frankiePack, root, [&](const auto &staging, const auto &output) {
-            ExtractCommunity(frankiePack, frankie, "3DMMEXP1v18.exe", staging, output);
-        });
-    const auto product = root / "3D Movie Maker";
-    std::ofstream marker(product / ".marcus-media", std::ios::app);
-    Require(bool(marker), "Cannot mark the VFS media root");
-    if (resources)
-        CopyPath(resources, resourcesSize, (product / "3dmovie.chk").u8string());
-    CopyPath(content, contentSize, product.u8string());
-    std::string summary = iso.u8string();
-    for (const auto &path : {doraemon, community, nick, fixups, frankie})
-        if (!path.empty())
-            summary += "\n" + path.u8string();
-    CopyPath(description, descriptionSize, summary);
-    return 1;
+    return 0;
 }
 catch (const std::exception &failure)
 {

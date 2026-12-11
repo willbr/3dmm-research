@@ -1,0 +1,55 @@
+#ifndef MARCUS_MEDIA_PREPARE_H
+#define MARCUS_MEDIA_PREPARE_H
+
+#include "media.h"
+#include "mm/stock_content.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum MarcusMediaSource
+{
+    MARCUS_MEDIA_BASE, MARCUS_MEDIA_DORAEMON, MARCUS_MEDIA_COMMUNITY, MARCUS_MEDIA_NICK_ISO,
+    MARCUS_MEDIA_NICK_FIXUPS, MARCUS_MEDIA_FRANKIE, MARCUS_MEDIA_SOURCE_COUNT,
+    MARCUS_MEDIA_NO_SOURCE = -1
+} MarcusMediaSource;
+
+typedef enum MarcusMediaLocation
+{
+    MARCUS_MEDIA_EXPLICIT, MARCUS_MEDIA_BESIDE_EXECUTABLE, MARCUS_MEDIA_WORKSPACE
+} MarcusMediaLocation;
+
+typedef struct MarcusMediaIdentity
+{
+    const char *path, *size, *modified;
+} MarcusMediaIdentity;
+
+typedef struct MarcusMediaServices
+{
+    void *context;
+    /* Keep a resolved path by source. Return one for a match, zero for a
+     * missing inferred candidate, or negative for a native error. */
+    int (*resolve)(void *, MarcusMediaSource, MarcusMediaLocation, const char *path);
+    /* Lend canonical UTF-8 path and decimal metadata through the next call.
+     * The remaining callbacks return nonzero on success. */
+    int (*identity)(void *, MarcusMediaSource, MarcusMediaIdentity *);
+    int (*prepare_base)(void *, const char *cache_directory, const char *cache_key);
+    int (*prepare_iso_pack)(void *, MMStockExpansion, MarcusMediaSource image, MarcusMediaSource base,
+                            MarcusMediaSource fixups);
+    int (*prepare_community_pack)(void *, MMStockExpansion, MarcusMediaSource, const char *installer);
+    int (*finish)(void *);
+} MarcusMediaServices;
+
+typedef enum MarcusMediaResult
+{
+    MARCUS_MEDIA_READY, MARCUS_MEDIA_SKIPPED, MARCUS_MEDIA_OPTION_CONFLICT, MARCUS_MEDIA_NEEDS_BASE,
+    MARCUS_MEDIA_HOST_ERROR
+} MarcusMediaResult;
+
+MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *, const MarcusMediaServices *);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
