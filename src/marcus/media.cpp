@@ -4,6 +4,7 @@
 #include "iso_cache.h"
 #include "studio_packs.h"
 #include "mm/native_files.h"
+#include "mm/native_path.h"
 #include <SDL3/SDL.h>
 #include <array>
 #include <cstdlib>
@@ -22,6 +23,33 @@ void Require(bool ok, const char *message)
         throw std::runtime_error(message);
 }
 
+std::error_code NativeError(int code)
+{
+#ifdef _WIN32
+    return {code, std::system_category()};
+#else
+    return {code, std::generic_category()};
+#endif
+}
+
+#ifdef _WIN32
+constexpr auto fileClock = MARCUS_MEDIA_WINDOWS_FILETIME;
+#elif defined(__GLIBCXX__)
+constexpr auto fileClock = MARCUS_MEDIA_GNU_NANOSECONDS;
+#else
+constexpr auto fileClock = MARCUS_MEDIA_UNIX_NANOSECONDS;
+#endif
+
+fs::filesystem_error MetadataError(const fs::path &path, bool size, int error)
+{
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+    const auto operation = size ? "cannot get file size" : "cannot get file time";
+#else
+    const auto operation = size ? "file_size" : "last_write_time";
+#endif
+    return fs::filesystem_error(operation, path, NativeError(error));
+}
+
 template<class Host, class Operation> int Attempt(void *context, int error, Operation operation)
 {
     auto &host = *static_cast<Host *>(context);
@@ -36,8 +64,11 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
 
 void ExtractInstaller(const fs::path &archive, const char *memberName, const fs::path &installer)
 {
-    const auto bytes = fs::file_size(archive);
-    const MMZipSize size{static_cast<MMU32>(bytes), static_cast<MMU32>(bytes >> 32)};
+    MMWide bytes;
+    const auto error = mm_native_path_file_size_utf8(archive.u8string().c_str(), &bytes);
+    if (error)
+        throw MetadataError(archive, true, error);
+    const MMZipSize size{bytes.low, static_cast<MMU32>(bytes.high)};
     switch (marcus_extract_installer_file(archive.c_str(), size, memberName, installer.c_str()))
     {
     case MARCUS_INSTALLER_OK:
@@ -76,15 +107,6 @@ void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &ar
     case MARCUS_INSTALLER_COMMAND_FAILED:
         throw std::runtime_error("7-Zip could not read the " + std::string(pack.label) + " installer");
     }
-}
-
-std::error_code NativeError(int code)
-{
-#ifdef _WIN32
-    return {code, std::system_category()};
-#else
-    return {code, std::generic_category()};
-#endif
 }
 
 template<class Prepare> struct PackHost
@@ -163,7 +185,8 @@ struct MediaHost
     std::array<std::string, MARCUS_MEDIA_SOURCE_COUNT> encodedPaths{};
     fs::path root{}, product{};
     std::unique_ptr<void, decltype(&mm_native_file_close)> marker{nullptr, mm_native_file_close};
-    std::string identitySize{}, identityModified{}, productPath{};
+    MarcusMediaMetadata metadata{};
+    std::string productPath{};
     std::exception_ptr failure{};
 
     const fs::path &Path(MarcusMediaSource source) const
@@ -214,10 +237,12 @@ struct MediaHost
     static int Identity(void *context, MarcusMediaSource source, MarcusMediaIdentity *identity)
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
-            const auto &path = host.Path(source);
-            host.identitySize = std::to_string(fs::file_size(path));
-            host.identityModified = std::to_string(fs::last_write_time(path).time_since_epoch().count());
-            *identity = {host.encodedPaths[source].c_str(), host.identitySize.c_str(), host.identityModified.c_str()};
+            const char *path = host.encodedPaths[source].c_str();
+            int error;
+            const auto result = marcus_read_media_metadata(path, fileClock, &host.metadata, &error);
+            if (result != MARCUS_MEDIA_METADATA_READY)
+                throw MetadataError(host.Path(source), result == MARCUS_MEDIA_METADATA_SIZE_ERROR, error);
+            *identity = {path, host.metadata.size, host.metadata.modified};
             return 1;
         });
     }

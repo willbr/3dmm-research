@@ -3602,9 +3602,13 @@ workspace media paths. It canonicalizes candidates through the native C89
 file service and admits only regular files during implicit lookup. It
 validates the Nickelodeon mode, computes the cache key from the canonical
 expansion paths and native metadata, and orders base and pack preparation.
-The host formats native errors, supplies SDL preferences and opens the
-media marker through the shared C89 append service. C89 writes the
-optional resource path and the content path before formatting the description
+The shared file services measure expansion inputs and installer ZIPs.
+C89 also formats the sizes and modification times in the decimal
+file-clock representation used by existing cache keys. The host selects
+the clock representation, formats native errors, supplies SDL
+preferences and opens the media marker through the shared C89 append
+service. C89 writes the optional resource path and the content path
+before formatting the description
 in source order. Each output is written only after its complete byte length
 fits, including the terminator.
 `media_pack.c` admits each cached pack by counting nonempty regular archive

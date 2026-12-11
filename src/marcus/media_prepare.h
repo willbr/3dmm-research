@@ -38,6 +38,26 @@ typedef struct MarcusMediaIdentity
     const char *path, *size, *modified;
 } MarcusMediaIdentity;
 
+typedef enum MarcusMediaFileClock
+{
+    MARCUS_MEDIA_UNIX_NANOSECONDS, MARCUS_MEDIA_GNU_NANOSECONDS, MARCUS_MEDIA_WINDOWS_FILETIME
+} MarcusMediaFileClock;
+
+typedef struct MarcusMediaMetadata
+{
+    char size[21], modified[31];
+} MarcusMediaMetadata;
+
+typedef enum MarcusMediaMetadataResult
+{
+    MARCUS_MEDIA_METADATA_READY, MARCUS_MEDIA_METADATA_SIZE_ERROR, MARCUS_MEDIA_METADATA_TIME_ERROR
+} MarcusMediaMetadataResult;
+
+/* Preserve the decimal values written by the original file-clock ABI.
+ * Publish both fields together and return native errors through error. */
+MarcusMediaMetadataResult marcus_read_media_metadata(const char *path, MarcusMediaFileClock clock,
+                                                    MarcusMediaMetadata *metadata, int *error);
+
 typedef struct MarcusMediaOutput
 {
     char *resources, *content, *description;

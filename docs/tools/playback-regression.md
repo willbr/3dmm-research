@@ -50008,3 +50008,24 @@ frame positions and reproduced their storyboard VMM seek pixels.
 Studio also matched all four retail sound requests.
 
 Evidence is in `tmp/c89-marcus-source-path`.
+
+### Read Marcus media metadata in C89 (11 December 2026)
+
+The Windows startup probe matched `dd0d80eb` in 22 cases. Four
+timestamps on one expansion produced the same four cache paths in
+both builds, including two timestamps one FILETIME tick apart.
+Empty and invalid installer ZIPs retained their diagnostics.
+A separate native probe matched MSVC's size, modification time and
+native error results in 11 cases, including a locked file, linked
+files and directories, a link loop and a sparse file larger than
+4 GiB.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed.
+The Linux x64 headless check under QEMU verified the decimal values
+for both Unix and GNU file clocks at a fractional pre-epoch timestamp.
+Strict C89 compilation covered Windows x86, Linux x64 and arm64
+macOS. Both hosts matched 32 retained retail frame positions and
+reproduced their storyboard VMM seek pixels. Studio matched all
+four retail sound requests.
+
+Evidence is in `tmp/c89-marcus-media-metadata`.

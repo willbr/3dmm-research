@@ -14,8 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 #ifndef _WIN32
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -741,6 +743,44 @@ static void test_native_pack_paths(void)
     CHECK(mm_native_stage_remove_tree(root));
 }
 
+static void test_native_media_metadata(void)
+{
+    char path[2048];
+    MMWide bytes = {17U, 3};
+    MarcusMediaMetadata metadata = {"old size", "old time"};
+    int status, error;
+    MMNativeStage *stage = mm_native_stage_open(".", "media-metadata-test-", NULL, &status);
+#ifdef _WIN32
+    const MarcusMediaFileClock clock = MARCUS_MEDIA_WINDOWS_FILETIME;
+#else
+    const MarcusMediaFileClock clock = MARCUS_MEDIA_UNIX_NANOSECONDS;
+    const struct timespec times[2] = {{0, 0}, {-1, 999999999L}};
+#endif
+    CHECK(stage && status == MM_NATIVE_STAGE_OK);
+    pack_path(path, sizeof(path), mm_native_stage_directory(stage), "source-\xe6\xbc\xa2.zip");
+    CHECK(mm_native_path_file_size_utf8(path, &bytes) && bytes.low == 17U && bytes.high == 3);
+    CHECK(marcus_read_media_metadata(path, clock, &metadata, &error) ==
+          MARCUS_MEDIA_METADATA_SIZE_ERROR && error > 0);
+    CHECK(!strcmp(metadata.size, "old size") && !strcmp(metadata.modified, "old time"));
+
+    write_installer_fixture(path, "payload", 7);
+#ifndef _WIN32
+    CHECK(utimensat(AT_FDCWD, path, times, 0) == 0);
+#endif
+    CHECK(mm_native_path_file_size_utf8(path, &bytes) == 0 && bytes.low == 7U && !bytes.high);
+    CHECK(marcus_read_media_metadata(path, clock, &metadata, &error) ==
+          MARCUS_MEDIA_METADATA_READY && !error && !strcmp(metadata.size, "7"));
+#ifdef _WIN32
+    CHECK(metadata.modified[0] >= '0' && metadata.modified[0] <= '9');
+#else
+    CHECK(!strcmp(metadata.modified, "-1"));
+    CHECK(marcus_read_media_metadata(path, MARCUS_MEDIA_GNU_NANOSECONDS, &metadata, &error) ==
+          MARCUS_MEDIA_METADATA_READY && !error && !strcmp(metadata.size, "7") &&
+          !strcmp(metadata.modified, "-6437664000000000001"));
+#endif
+    CHECK(mm_native_stage_remove_tree(stage));
+}
+
 static void test_stage_tree_cleanup(void)
 {
     char stage_path[2048], nested[2048], stored[2048], sibling[2048], sentinel[2048];
@@ -1074,6 +1114,7 @@ int main(void)
     test_media_pack();
     test_native_pack();
     test_native_pack_paths();
+    test_native_media_metadata();
     test_stage_tree_cleanup();
     test_native_pack_scan();
     test_media_installer();

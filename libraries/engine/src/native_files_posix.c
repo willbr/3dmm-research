@@ -167,12 +167,17 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     return resolved;
 }
 
+static int stat_path(const char *path, struct stat *info)
+{
+    int status;
+    do { status = stat(path, info); } while (status < 0 && errno == EINTR);
+    return status == 0 ? 0 : errno;
+}
+
 static int path_status_utf8(const char *path, int regular, int *error)
 {
     struct stat info;
-    int status, code;
-    do { status = stat(path, &info); } while (status < 0 && errno == EINTR);
-    code = status == 0 ? 0 : errno;
+    const int code = stat_path(path, &info);
     if (code == ENOENT || code == ENOTDIR)
     {
         if (error)
@@ -181,7 +186,7 @@ static int path_status_utf8(const char *path, int regular, int *error)
     }
     if (error)
         *error = code;
-    if (status != 0)
+    if (code)
         return -1;
     return !regular || S_ISREG(info.st_mode);
 }
@@ -196,18 +201,49 @@ int mm_native_path_is_regular_utf8(const char *path, int *error)
     return path_status_utf8(path, 1, error);
 }
 
-int mm_native_path_size_utf8(const char *path, MMWide *size)
+int mm_native_path_file_size_utf8(const char *path, MMWide *size)
 {
     struct stat info;
-    int status;
-    if (!path || !*path)
-        return 0;
-    do { status = stat(path, &info); } while (status < 0 && errno == EINTR);
-    if (status != 0 || !S_ISREG(info.st_mode) || info.st_size < 0)
-        return 0;
+    const int code = stat_path(path, &info);
+    if (code)
+        return code;
+    if (S_ISDIR(info.st_mode))
+        return EISDIR;
+    if (!S_ISREG(info.st_mode))
+        return ENOTSUP;
+    if (info.st_size < 0)
+        return EOVERFLOW;
     size->high = (MMI32)(info.st_size / 65536 / 65536);
     size->low = (MMU32)info.st_size;
-    return 1;
+    return 0;
+}
+
+int mm_native_path_size_utf8(const char *path, MMWide *size)
+{
+    return path && *path && mm_native_path_file_size_utf8(path, size) == 0;
+}
+
+static struct timespec stat_modified(const struct stat *info)
+{
+#ifdef __APPLE__
+    return info->st_mtimespec;
+#else
+    return info->st_mtim;
+#endif
+}
+
+int mm_native_path_modified_utf8(const char *path, MMNativeFileTime *modified)
+{
+    struct stat info;
+    struct timespec stamp;
+    const int code = stat_path(path, &info);
+    if (code)
+        return code;
+    stamp = stat_modified(&info);
+    modified->count.low = (MMU32)stamp.tv_sec;
+    modified->count.high = (MMI32)((stamp.tv_sec >> 16) >> 16);
+    modified->nanoseconds = (MMU32)stamp.tv_nsec;
+    return 0;
 }
 void mm_native_open_options_init(MMNativeOpenOptions *o)
 { o->write = o->deny_read = 0; o->deny_write = 1; o->creation = MM_NATIVE_OPEN_EXISTING; }
@@ -364,11 +400,7 @@ static MMNativeInputStatus open_input(MMNativeInput *input, const char *path, in
     input->length.high = (MMI32)((status.st_size >> 16) >> 16);
     if (stamp)
     {
-#ifdef __APPLE__
-        const struct timespec modified = status.st_mtimespec;
-#else
-        const struct timespec modified = status.st_mtim;
-#endif
+        const struct timespec modified = stat_modified(&status);
         /* Keep a stable OS stamp across C++ filesystem clock epochs. */
         sprintf(stamp, "P%08lx%08lx.%09lu", (unsigned long)(MMU32)((modified.tv_sec >> 16) >> 16),
                 (unsigned long)(MMU32)modified.tv_sec, (unsigned long)modified.tv_nsec);

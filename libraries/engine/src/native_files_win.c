@@ -334,17 +334,13 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     return resolved;
 }
 
-static DWORD status_attributes(const WCHAR *path, DWORD *attributes)
+static DWORD path_attribute_data(const WCHAR *path, WIN32_FILE_ATTRIBUTE_DATA *data)
 {
-    WIN32_FILE_ATTRIBUTE_DATA data;
     WIN32_FIND_DATAW found;
     HANDLE search;
     DWORD code;
-    if (GetFileAttributesExW(path, GetFileExInfoStandard, &data))
-    {
-        *attributes = data.dwFileAttributes;
+    if (GetFileAttributesExW(path, GetFileExInfoStandard, data))
         return ERROR_SUCCESS;
-    }
     code = GetLastError();
     if (code != ERROR_SHARING_VIOLATION)
         return code;
@@ -353,7 +349,10 @@ static DWORD status_attributes(const WCHAR *path, DWORD *attributes)
     if (search == INVALID_HANDLE_VALUE)
         return GetLastError();
     FindClose(search);
-    *attributes = found.dwFileAttributes;
+    data->dwFileAttributes = found.dwFileAttributes;
+    data->nFileSizeHigh = found.nFileSizeHigh;
+    data->nFileSizeLow = found.nFileSizeLow;
+    data->ftLastWriteTime = found.ftLastWriteTime;
     return ERROR_SUCCESS;
 }
 
@@ -366,7 +365,12 @@ static int path_status_utf8(const char *path, int regular, int *error)
     {
         DWORD attributes = 0;
         if (regular)
-            code = status_attributes(wide, &attributes);
+        {
+            WIN32_FILE_ATTRIBUTE_DATA data;
+            code = path_attribute_data(wide, &data);
+            if (code == ERROR_SUCCESS)
+                attributes = data.dwFileAttributes;
+        }
         else
         {
             attributes = GetFileAttributesW(wide);
@@ -419,6 +423,74 @@ int mm_native_path_is_regular_utf8(const char *path, int *error)
         return 0;
     }
     return path_status_utf8(path, 1, error);
+}
+
+static int path_metadata_utf8(const char *path, MMWide *size, MMNativeFileTime *modified)
+{
+    int status;
+    WCHAR *wide = wide_path(path, &status);
+    const WCHAR *name = wide ? wide : L"";
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    DWORD code;
+    if (!wide && (!path || *path))
+        return (int)wide_path_error(status);
+    code = path_attribute_data(name, &data);
+    if (code == ERROR_SUCCESS && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        HANDLE file = open_metadata_file(name, FILE_READ_ATTRIBUTES, &code);
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            if (size)
+            {
+                FILE_STANDARD_INFO info;
+                if (GetFileInformationByHandleEx(file, FileStandardInfo, &info, sizeof(info)))
+                {
+                    data.nFileSizeLow = info.EndOfFile.LowPart;
+                    data.nFileSizeHigh = (DWORD)info.EndOfFile.HighPart;
+                }
+                else
+                    code = GetLastError();
+            }
+            else
+            {
+                FILE_BASIC_INFO info;
+                if (GetFileInformationByHandleEx(file, FileBasicInfo, &info, sizeof(info)))
+                {
+                    data.ftLastWriteTime.dwLowDateTime = info.LastWriteTime.LowPart;
+                    data.ftLastWriteTime.dwHighDateTime = (DWORD)info.LastWriteTime.HighPart;
+                }
+                else
+                    code = GetLastError();
+            }
+            CloseHandle(file);
+        }
+    }
+    free(wide);
+    if (code == ERROR_SUCCESS)
+    {
+        if (size)
+        {
+            size->low = data.nFileSizeLow;
+            size->high = (MMI32)data.nFileSizeHigh;
+        }
+        else
+        {
+            modified->count.low = data.ftLastWriteTime.dwLowDateTime;
+            modified->count.high = (MMI32)data.ftLastWriteTime.dwHighDateTime;
+            modified->nanoseconds = 0;
+        }
+    }
+    return (int)code;
+}
+
+int mm_native_path_file_size_utf8(const char *path, MMWide *size)
+{
+    return path_metadata_utf8(path, size, NULL);
+}
+
+int mm_native_path_modified_utf8(const char *path, MMNativeFileTime *modified)
+{
+    return path_metadata_utf8(path, NULL, modified);
 }
 
 int mm_native_path_size_utf8(const char *path, MMWide *size)

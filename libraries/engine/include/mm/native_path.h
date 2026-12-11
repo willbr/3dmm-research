@@ -28,6 +28,17 @@ int mm_native_path_is_regular_utf8(const char *path, int *error);
  * both words on success. This needs only metadata access and leaves the
  * output untouched on failure. */
 int mm_native_path_size_utf8(const char *path, MMWide *size);
+typedef struct MMNativeFileTime
+{
+    /* Windows FILETIME ticks, or POSIX Unix seconds and fractional nanos. */
+    MMWide count;
+    MMU32 nanoseconds;
+} MMNativeFileTime;
+/* Follow links and return zero on success or a native error code on failure.
+ * The size is an unsigned count in two words. Windows also reports the native
+ * size of directories. Only publish the requested output on success. */
+int mm_native_path_file_size_utf8(const char *path, MMWide *size);
+int mm_native_path_modified_utf8(const char *path, MMNativeFileTime *modified);
 typedef enum MMNativeScanOperation
 {
     MM_NATIVE_SCAN_STATUS, MM_NATIVE_SCAN_OPEN, MM_NATIVE_SCAN_NEXT, MM_NATIVE_SCAN_ENTRY, MM_NATIVE_SCAN_NAME

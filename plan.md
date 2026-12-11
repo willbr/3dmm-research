@@ -6386,12 +6386,17 @@ Marcus now resolves media candidates through the shared C89 native
 file services. Explicit paths canonicalize directly. Implicit lookup
 admits regular targets, skips missing paths and other file types, and
 stops on a native error. The canonical UTF-8 paths feed the expansion
-cache keys and media description. The host still formats path
-diagnostics and supplies the size and modification time.
+cache keys and media description. The host formats native path diagnostics.
 
-Next, move the source size and modification-time lookup into C89.
-Preserve the on-disk cache keys and diagnostics, including the
-platform file-clock representation used in existing keys.
+Marcus now measures source size and modification time through the shared
+C89 file services. C89 formats the cache key fields using the original
+file-clock representations. The installer ZIP length also comes from the
+native file services, and the host retains the lookup diagnostics.
+
+Next, use those services for the nested retail ISO cache identity in
+`StudioISO::Prepare`, which both applications call. Preserve its
+source path, size and timestamp fields and the existing cache directory
+and manifest bytes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -134,6 +134,11 @@ The regular-file query follows links and treats an absent target or
 another file type as a miss. Windows queries attributes and follows
 reparse points through metadata handles. POSIX uses `stat`. Marcus
 checks inferred media sources with this query before canonicalizing them.
+The path metadata services follow links and return native errors for
+size and modification-time queries. Windows returns two-word sizes
+and FILETIME ticks. POSIX returns two-word sizes and Unix seconds with
+fractional nanoseconds. Marcus uses the native values to retain its
+existing media-cache keys.
 
 ## POSIX backend
 
