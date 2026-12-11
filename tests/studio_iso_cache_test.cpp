@@ -198,18 +198,15 @@ static void CheckDirectoryAdmission()
     CHECK(raw == directory.get());
 }
 
-static void CheckCacheScan()
+struct IsoReadLog
 {
-    auto image = Fixture();
-    struct ReadLog
+    const std::vector<unsigned char> &image;
+    std::vector<MMU32> sectors;
+    MMU32 failed = 0;
+
+    static int Read(void *context, MMWide at, void *output, std::size_t count)
     {
-        const std::vector<unsigned char> &image;
-        std::vector<MMU32> sectors;
-        MMU32 failed = 0;
-    } log{image, {}};
-    log.sectors.reserve(6);
-    const auto read = [](void *context, MMWide at, void *output, std::size_t count) -> int {
-        auto &log = *static_cast<ReadLog *>(context);
+        auto &log = *static_cast<IsoReadLog *>(context);
         if (at.high || at.low > log.image.size() || count > log.image.size() - at.low ||
             log.sectors.size() == log.sectors.capacity())
             return 0;
@@ -219,7 +216,14 @@ static void CheckCacheScan()
             return 0;
         std::memcpy(output, log.image.data() + at.low, count);
         return 1;
-    };
+    }
+};
+
+static void CheckCacheScan()
+{
+    auto image = Fixture();
+    IsoReadLog log{image, {}};
+    log.sectors.reserve(6);
     const auto replaceDirectory = [&](MMU32 sector, const std::vector<std::vector<unsigned char>> &records) {
         auto cursor = image.begin() + sector * MM_ISO_SECTOR_BYTES;
         std::fill_n(cursor, MM_ISO_SECTOR_BYTES, 0);
@@ -235,7 +239,7 @@ static void CheckCacheScan()
     MMIsoCachePlan *plan = nullptr;
     const auto scan = [&] {
         log.sectors.clear();
-        return mm_iso_cache_scan_disc(0, {MMU32(image.size()), 0}, read, &log, &root, &plan);
+        return mm_iso_cache_scan_disc(0, {MMU32(image.size()), 0}, IsoReadLog::Read, &log, &root, &plan);
     };
     replaceDirectory(18, {ignored, product, samples, setup, support});
     image[23 * MM_ISO_SECTOR_BYTES] = 1; // This directory is outside the cache selection.
@@ -266,6 +270,65 @@ static void CheckCacheScan()
     CHECK(result.directory == MM_ISO_OK && result.cache == MM_ISO_CACHE_OK && result.missing_file);
     CHECK(!std::strcmp(result.missing_file, "3dmovie.chk") && plan == saved.get());
     CHECK((log.sectors == std::vector<MMU32>{18, 21}));
+}
+
+static void CheckMemberRequests()
+{
+    auto image = Fixture();
+    IsoReadLog log{image, {}};
+    log.sectors.reserve(6);
+    const MMIsoRecord root = {18, MM_ISO_SECTOR_BYTES, true, {}};
+    struct Requests
+    {
+        const char *names[4];
+        char data[4][32] = {};
+        std::size_t sizes[4] = {};
+        std::size_t reject = 4;
+    } host{{"bldgdata.chk", "TMPLS.3CN", "BLDGDATA.CHK", "bldgdata.chk"}};
+    MMIsoMemberRequests requests{"3dMoViE", 7, 4, &host,
+        [](void *context, std::size_t index, std::size_t *length) {
+            const auto name = static_cast<Requests *>(context)->names[index];
+            *length = std::strlen(name);
+            return name;
+        },
+        [](void *context, std::size_t index, std::size_t bytes) -> void * {
+            auto &host = *static_cast<Requests *>(context);
+            if (index == host.reject || bytes > sizeof(host.data[index]))
+                return nullptr;
+            host.sizes[index] = bytes;
+            return host.data[index];
+        }};
+    constexpr std::size_t unassigned = 99;
+    std::size_t failed = unassigned;
+    const auto read = [&] {
+        log.sectors.clear();
+        failed = unassigned;
+        return mm_iso_read_members({MMU32(image.size()), 0}, IsoReadLog::Read, &log, &root, &requests, &failed);
+    };
+    CHECK(read() == MM_ISO_OK && failed == unassigned);
+    CHECK((log.sectors == std::vector<MMU32>{18, 19, 25, 33, 25, 25}));
+    CHECK(std::string(host.data[0], host.sizes[0]) == "ISO BLDGDATA.CHK");
+    CHECK(std::string(host.data[1], host.sizes[1]) == "ISO TMPLS.3CN");
+    CHECK(std::string(host.data[2], host.sizes[2]) == "ISO BLDGDATA.CHK");
+    CHECK(std::string(host.data[3], host.sizes[3]) == "ISO BLDGDATA.CHK");
+
+    host.names[1] = "missing.chk";
+    host.names[2] = "../invalid.chk";
+    CHECK(read() == MM_ISO_REQUEST_FILE && failed == 1);
+    CHECK((log.sectors == std::vector<MMU32>{18, 19, 25}));
+    host.reject = 0;
+    CHECK(read() == MM_ISO_MEMORY && failed == 0);
+    CHECK((log.sectors == std::vector<MMU32>{18, 19}));
+    host.reject = 4;
+    log.failed = 25;
+    CHECK(read() == MM_ISO_READ_FAILED && failed == 0);
+    CHECK((log.sectors == std::vector<MMU32>{18, 19, 25}));
+    log.failed = 0;
+
+    requests.count = 0;
+    image[19 * MM_ISO_SECTOR_BYTES] = 1;
+    CHECK(read() == MM_ISO_RECORD && failed == unassigned);
+    CHECK((log.sectors == std::vector<MMU32>{18, 19}));
 }
 
 struct CacheRace
@@ -401,19 +464,22 @@ int main(int argc, char **argv)
         CheckWideExtents();
         CheckDirectoryAdmission();
         CheckCacheScan();
+        CheckMemberRequests();
         CheckPublication();
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
         const auto image = root / "retail image.iso", cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());
-        const auto requested = StudioISO::ReadFiles(image, "3dMoViE", {"bldgdata.chk", "BLDGDATA.CHK"});
+        const auto requested = StudioISO::ReadFiles(image, "3dMoViE", {"bldgdata.chk", "BLDGDATA.CHK", "bldgdata.chk"});
         CHECK(requested.size() == 2 && requested.at("bldgdata.chk") == requested.at("BLDGDATA.CHK"));
         const auto &member = requested.at("bldgdata.chk");
         CHECK(std::string(member.begin(), member.end()) == "ISO BLDGDATA.CHK");
         Reject([&] { StudioISO::ReadFiles(image, std::string("3DMOVIE\0x", 9), {"BLDGDATA.CHK"}); },
                "Missing or invalid ISO file: BLDGDATA.CHK");
         Reject([&] { StudioISO::ReadFiles(image, "missing", {"../BLDGDATA.CHK"}); }, "Invalid requested ISO filename");
+        Reject([&] { StudioISO::ReadFiles(image, "3DMOVIE", {"mIsSiNg.ChK", "../BLDGDATA.CHK"}); },
+               "Missing or invalid ISO file: mIsSiNg.ChK");
         const unsigned char bank[] = {2, 4, 6, 8};
         const std::vector<StudioISO::Supplement> supplements = {{"assets/empty.chk", nullptr, 0},
                                                                  {"assets/bank.sf2", bank, sizeof(bank)}};

@@ -75,6 +75,22 @@ extern "C"
     MMIsoResult mm_iso_select_file(const MMIsoDirectory *directory, const char *name, size_t length,
                                    const MMIsoRecord **record);
 
+    typedef struct MMIsoMemberRequests
+    {
+        const char *directory;
+        size_t directory_length, count;
+        void *context;
+        const char *(*name_at)(void *, size_t index, size_t *length);
+        /* Return storage for the admitted member, or NULL if allocation failed. */
+        void *(*buffer_at)(void *, size_t index, size_t bytes);
+    } MMIsoMemberRequests;
+
+    /* Read the root and named folder, then select and read each requested
+     * file before advancing. The caller discards staged buffers on failure.
+     * Write failed_request only for a failure on a particular request. */
+    MMIsoResult mm_iso_read_members(MMWide image_bytes, MMIsoReadAt read_at, void *context,
+        const MMIsoRecord *root_record, const MMIsoMemberRequests *, size_t *failed_request);
+
 #ifdef __cplusplus
 }
 #endif

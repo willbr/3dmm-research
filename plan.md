@@ -6286,9 +6286,14 @@ files after traversal, and returns the first directory or plan error.
 The completed plan is published after all checks succeed. Studio supplies
 bounded file reads, cache metadata and diagnostics.
 
-Next, move the requested expansion member traversal into C89. Reuse the
-ISO directory reader and member size checks. Preserve request order,
-original filename spelling and the first failure reported to the importer.
+C89 now walks the requested expansion ISO members. It reads the root and
+selected folder, resolves and reads each member in request order, and
+reports the first failure and its request index. Studio supplies file
+reads and byte buffers keyed by the caller's original spelling.
+
+Next, move the stock expansion ISO request planning into C89. Reuse the
+Nickelodeon source catalogue to request its expansion and base-disc files,
+and keep Doraemon's archive set and the existing importer diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

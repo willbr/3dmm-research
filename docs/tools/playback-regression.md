@@ -49599,3 +49599,21 @@ hashes. Both hosts matched the storyboard VMM seek image and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 The planner compiled in strict C89 mode for Windows x86, Linux x64 and
 arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-cache-scan`.
+
+### Read requested ISO members in C89 (11 December 2026)
+
+The old and rebuilt import readers matched across eight cases using the
+retail ISO and the synthetic Doraemon ISO. They returned identical
+archive and font bytes, preserved the requested spellings and duplicate
+handling, and reported the same first error for absent and malformed
+requests. The cache test also checked the sector read order and injected
+buffer and read failures. Its full suite passed on Linux under headless
+QEMU, including fresh extraction of a synthetic disc.
+
+Thirteen selected x64 tests and ten x86 tests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports kept their dependency names, order and archive hashes.
+Both hosts matched the storyboard VMM seek image and 32 retained retail
+scene-cut positions. Studio matched all four retail sound requests. The
+member reader compiled in strict C89 mode for Windows x86, Linux x64 and
+arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-members`.

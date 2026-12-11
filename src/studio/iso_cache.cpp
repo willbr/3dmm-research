@@ -89,7 +89,6 @@ std::uint64_t SectorOffset(MMU32 sector)
     return std::uint64_t(sector) * MM_ISO_SECTOR_BYTES;
 }
 
-using IsoDirectory = std::unique_ptr<MMIsoDirectory, decltype(&mm_iso_directory_destroy)>;
 using CachePlan = std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)>;
 
 class Disc
@@ -133,17 +132,9 @@ class Disc
         if (!ReadAt(offset, destination, count))
             Fail("Cannot read ISO contents");
     }
-    IsoDirectory List(const MMIsoRecord &directory)
+    MMIsoResult ReadMembers(const MMIsoMemberRequests &requests, std::size_t &failed)
     {
-        MMIsoDirectory *records;
-        const auto result = mm_iso_read_directory(imageBytes, ReadExtent, this, &directory, &records);
-        if (result != MM_ISO_OK)
-            FailDecode(result);
-        return IsoDirectory(records, mm_iso_directory_destroy);
-    }
-    IsoDirectory Root()
-    {
-        return List(root);
+        return mm_iso_read_members(imageBytes, ReadExtent, this, &root, &requests, &failed);
     }
     CachePlan ScanCache(ProductNames names)
     {
@@ -350,24 +341,37 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
                                                             const std::vector<std::string> &names)
 {
     Disc disc(image);
-    auto root = disc.Root();
-    const auto folder = mm_iso_find_folder(root.get(), directory.data(), directory.size());
-    IsoDirectory entries(nullptr, mm_iso_directory_destroy);
-    if (folder)
-        entries = disc.List(*folder);
     std::map<std::string, std::vector<unsigned char>> result;
-    for (const auto &name : names)
+    struct MemberBuffers
     {
-        const MMIsoRecord *file;
-        const auto status = mm_iso_select_file(entries.get(), name.data(), name.size(), &file);
-        if (status == MM_ISO_REQUEST_FILE)
-            Fail("Missing or invalid ISO file: " + name);
-        if (status != MM_ISO_OK)
-            FailDecode(status);
-        auto &data = result[name];
-        data.resize(std::size_t(file->bytes));
-        disc.Read(SectorOffset(file->sector), data.data(), data.size());
-    }
+        const std::vector<std::string> &names;
+        decltype(result) &files;
+        std::exception_ptr error;
+    } host{names, result, {}};
+    const MMIsoMemberRequests requests{directory.data(), directory.size(), names.size(), &host,
+        [](void *context, std::size_t index, std::size_t *length) noexcept {
+            const auto &name = static_cast<MemberBuffers *>(context)->names[index];
+            *length = name.size();
+            return name.data();
+        },
+        [](void *context, std::size_t index, std::size_t bytes) noexcept -> void * {
+            auto &host = *static_cast<MemberBuffers *>(context);
+            try
+            {
+                auto &data = host.files[host.names[index]];
+                data.resize(bytes);
+                return data.data();
+            }
+            catch (...) { host.error = std::current_exception(); return nullptr; }
+        }};
+    std::size_t failed;
+    const auto status = disc.ReadMembers(requests, failed);
+    if (host.error)
+        std::rethrow_exception(host.error);
+    if (status == MM_ISO_REQUEST_FILE)
+        Fail("Missing or invalid ISO file: " + names[failed]);
+    if (status != MM_ISO_OK)
+        FailDecode(status);
     return result;
 }
 Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,

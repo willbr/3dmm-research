@@ -614,6 +614,10 @@ The ISO cache plan in `iso_cache_plan.c` owns the root and selected
 directory indexes during traversal. It visits them in disc order, checks
 the required retail files, and publishes the completed plan to Studio's
 cache writer. Studio supplies the image reader and reports the first error.
+`iso9660.c` also drives expansion ISO member requests. It owns the
+directory indexes and applies member admission and byte reads in request
+order. Studio supplies the request names and result buffers and publishes
+the map after every member succeeds.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

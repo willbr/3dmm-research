@@ -307,3 +307,42 @@ MMIsoResult mm_iso_select_file(const MMIsoDirectory *directory, const char *name
     *record = selected;
     return MM_ISO_OK;
 }
+
+MMIsoResult mm_iso_read_members(MMWide image_bytes, MMIsoReadAt read_at, void *context,
+    const MMIsoRecord *root_record, const MMIsoMemberRequests *requests, size_t *failed_request)
+{
+    MMIsoDirectory *root, *entries = NULL;
+    const MMIsoRecord *folder;
+    size_t index;
+    MMIsoResult result = mm_iso_read_directory(image_bytes, read_at, context, root_record, &root);
+    if (result != MM_ISO_OK)
+        return result;
+    folder = mm_iso_find_folder(root, requests->directory, requests->directory_length);
+    if (folder)
+        result = mm_iso_read_directory(image_bytes, read_at, context, folder, &entries);
+    mm_iso_directory_destroy(root);
+    if (result != MM_ISO_OK)
+        return result;
+    for (index = 0; index < requests->count; ++index)
+    {
+        size_t length;
+        const char *name = requests->name_at(requests->context, index, &length);
+        const MMIsoRecord *file;
+        result = mm_iso_select_file(entries, name, length, &file);
+        if (result == MM_ISO_OK)
+        {
+            void *buffer = requests->buffer_at(requests->context, index, file->bytes);
+            if (!buffer)
+                result = MM_ISO_MEMORY;
+            else if (!read_at(context, sector_offset(file->sector), buffer, file->bytes))
+                result = MM_ISO_READ_FAILED;
+        }
+        if (result != MM_ISO_OK)
+        {
+            *failed_request = index;
+            break;
+        }
+    }
+    mm_iso_directory_destroy(entries);
+    return result;
+}
