@@ -3,12 +3,14 @@
 #include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/nick_expansion.h"
+#include "mm/stock_content.h"
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <vector>
 #include "soc_core.h"
 #undef size
 ASSERTNAME
@@ -65,7 +67,8 @@ void Fixture(const fs::path &path)
     Check(file && file->FPutPv(bytes, 4, 'TEST', 1) && file->FSave(kctgSoc));
     ReleasePpo(&file);
 }
-void ManifestValidation(Store &store, const Definition &def, const Preference &pref, const fs::path &installed)
+void ManifestValidation(Store &store, Id id, const MMStockExpansionDefinition &def, const Preference &pref,
+                        const fs::path &installed)
 {
     const auto path = installed / "pack.json";
     const auto original = Read(path);
@@ -77,7 +80,7 @@ void ManifestValidation(Store &store, const Definition &def, const Preference &p
         auto manifest = original;
         manifest.replace(sizeStart, sizeEnd - sizeStart, value);
         Write(path, manifest);
-        const auto info = store.Inspect(def.id, pref, true);
+        const auto info = store.Inspect(id, pref, true);
         Check(!info.valid && info.error == error);
     };
     for (auto invalid : {"-0", "1.0", "true", "18446744073709551616"})
@@ -89,26 +92,26 @@ void ManifestValidation(Store &store, const Definition &def, const Preference &p
     repeated.replace(sizeStart, sizeEnd - sizeStart, "-0, \"s\\u0069ze\": " + firstSize);
     repeated.insert(1, "\"schema\": false, \"ignored\": {\"nested\": [\"escaped \\\" quote\"]},");
     Write(path, "\xef\xbb\xbf" + repeated + std::string("\0trailing", 9));
-    Check(store.Inspect(def.id, pref, true).valid);
+    Check(store.Inspect(id, pref, true).valid);
 
     auto foreign = original;
-    const auto name = foreign.find(def.files.back());
+    const std::string lastName = def.archives[def.archive_count - 1];
+    const auto name = foreign.find(lastName);
     Check(name != std::string::npos);
-    foreign.insert(name + def.files.back().size(), "\\u0000");
+    foreign.insert(name + lastName.size(), "\\u0000");
     Write(path, foreign);
-    Reject([&] { store.Remove(def.id, pref); });
-    Check(fs::exists(installed / def.files.front()) && fs::exists(installed / def.files.back()));
+    Reject([&] { store.Remove(id, pref); });
+    Check(fs::exists(installed / def.archives[0]) && fs::exists(installed / lastName));
     Write(path, original);
 }
-void ManifestBytes(const Definition &def, const fs::path &pending)
+void ManifestBytes(const MMStockExpansionDefinition &def, const fs::path &pending)
 {
     std::string expected = "{\n  \"files\": [";
-    bool first = true;
-    for (const auto &name : def.files)
+    for (std::size_t i = 0; i < def.archive_count; ++i)
     {
-        if (!first)
+        if (i)
             expected += ',';
-        first = false;
+        const std::string name = def.archives[i];
         const auto path = pending / name;
         expected += "\n    {\n      \"name\": \"" + name + "\",\n      \"sha256\": \"" + HashFile(path) +
                     "\",\n      \"size\": " + std::to_string(fs::file_size(path)) + "\n    }";
@@ -156,74 +159,74 @@ void Lifecycle(const fs::path &root)
     Check(Hash(million.data(), million.size()) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
     Write(root / "hash.bin", million);
     Check(HashFile(root / "hash.bin") == Hash(million.data(), million.size()));
-    Check(Identify("N3DMMExp") == 0 && Identify("DORAEMON") == 1 && Identify("Expansions") == 2 &&
-          Identify("unknown") == -1);
     PreferenceSettings();
     Fixture(root / "fixture.3cn");
     Store store(root / "store");
-    for (const auto &def : Definitions())
+    for (const auto id : {Id::Nickelodeon, Id::Doraemon, Id::Frankie})
     {
+        const auto &def = *mm_stock_expansion_definition(static_cast<MMStockExpansion>(id));
+        const auto firstName = def.archives[0], lastName = def.archives[def.archive_count - 1];
         auto source = root / def.key;
         fs::create_directory(source);
-        auto firstSourceName = def.files.front();
+        std::string firstSourceName = firstName;
         for (auto &character : firstSourceName)
             if (character >= 'A' && character <= 'Z')
                 character += 'a' - 'A';
-        for (const auto &name : def.files)
-            fs::copy_file(root / "fixture.3cn", source / (name == def.files.front() ? firstSourceName : name));
+        for (std::size_t i = 0; i < def.archive_count; ++i)
+            fs::copy_file(root / "fixture.3cn", source / (i == 0 ? firstSourceName : def.archives[i]));
         Write(source / "installer.exe", "unrelated source sentinel");
-        auto stage = store.StageFolder(def.id, source);
+        auto stage = store.StageFolder(id, source);
         auto pending = stage.path;
         Check(fs::exists(pending / "pack.json") && !fs::exists(pending / "installer.exe"));
         ManifestBytes(def, pending);
         store.Discard(stage);
         Check(!fs::exists(pending));
-        stage = store.StageFolder(def.id, source);
+        stage = store.StageFolder(id, source);
         auto generation = stage.generation;
         store.Publish(stage);
         Preference pref;
         pref.generation = generation;
-        auto info = store.Inspect(def.id, pref, true);
+        auto info = store.Inspect(id, pref, true);
         Check(info.valid);
         auto installed = fs::u8path(info.path);
-        Check(HashFile(installed / def.files.front()) == HashFile(source / firstSourceName));
-        if (def.id == Id::Nickelodeon)
-            ManifestValidation(store, def, pref, installed);
+        Check(HashFile(installed / firstName) == HashFile(source / firstSourceName));
+        if (id == Id::Nickelodeon)
+            ManifestValidation(store, id, def, pref, installed);
         Write(installed / "my-file.txt", "preserve unknown files");
         {
-            const auto changed = installed / def.files.front();
+            const auto changed = installed / firstName;
             Write(changed, std::string(fs::file_size(changed), 'x'));
         }
-        Check(store.Inspect(def.id, pref).valid);
-        Check(!store.Inspect(def.id, pref, true).valid);
-        Check(fs::remove(installed / def.files[1]));
-        Check(!store.Inspect(def.id, pref).valid);
-        Check(store.Remove(def.id, pref) == 1);
-        Check(fs::exists(installed / "my-file.txt") && fs::exists(installed / def.files.front()));
-        Check(!fs::exists(installed / def.files.back()) && fs::exists(source / "installer.exe"));
-        Check(store.Remove(def.id, pref) == 1); // Retry after manifest removal preserves unknown data.
+        Check(store.Inspect(id, pref).valid);
+        Check(!store.Inspect(id, pref, true).valid);
+        Check(fs::remove(installed / def.archives[1]));
+        Check(!store.Inspect(id, pref).valid);
+        Check(store.Remove(id, pref) == 1);
+        Check(fs::exists(installed / "my-file.txt") && fs::exists(installed / firstName));
+        Check(!fs::exists(installed / lastName) && fs::exists(source / "installer.exe"));
+        Check(store.Remove(id, pref) == 1); // Retry after manifest removal preserves unknown data.
         stage.generation.clear();
-        auto rollback = store.StageFolder(def.id, source);
+        auto rollback = store.StageFolder(id, source);
         pref.generation = rollback.generation;
         store.Publish(rollback);
-        auto published = store.Inspect(def.id, pref).path;
+        auto published = store.Inspect(id, pref).path;
         store.Discard(rollback);
         Check(!fs::exists(fs::u8path(published)));
 #ifdef _WIN32
-        auto lockedStage = store.StageFolder(def.id, source);
+        auto lockedStage = store.StageFolder(id, source);
         pref.generation = lockedStage.generation;
         store.Publish(lockedStage);
-        auto lockedPath = fs::u8path(store.Inspect(def.id, pref).path);
+        auto lockedPath = fs::u8path(store.Inspect(id, pref).path);
         {
-            std::ifstream locked(lockedPath / def.files[1], std::ios::binary);
+            std::ifstream locked(lockedPath / def.archives[1], std::ios::binary);
             Check(bool(locked));
-            Reject([&] { store.Remove(def.id, pref); });
-            Check(!fs::exists(lockedPath / def.files.front()) && fs::exists(lockedPath / "pack.json"));
+            Reject([&] { store.Remove(id, pref); });
+            Check(!fs::exists(lockedPath / firstName) && fs::exists(lockedPath / "pack.json"));
         }
-        Check(store.Remove(def.id, pref) == 0 && !fs::exists(lockedPath));
+        Check(store.Remove(id, pref) == 0 && !fs::exists(lockedPath));
 #endif
-        Write(source / def.files.back(), "bad archive");
-        Reject([&] { store.StageFolder(def.id, source); });
+        Write(source / lastName, "bad archive");
+        Reject([&] { store.StageFolder(id, source); });
         Check(fs::is_empty(root / "store/.pending"));
     }
 }
@@ -257,7 +260,9 @@ int main(int argc, char **argv)
         {
             Store store(root / "store");
             auto stage = store.StageISO(Id::Doraemon, argv[2], {}, {});
-            auto originals = StudioISO::ReadFiles(argv[2], "CONTENTS", Definitions()[1].files);
+            const auto &def = *mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+            const std::vector<std::string> names(def.archives, def.archives + def.archive_count);
+            auto originals = StudioISO::ReadFiles(argv[2], "CONTENTS", names);
             for (const auto &file : originals)
                 Check(HashFile(stage.path / file.first) == Hash(file.second.data(), file.second.size()));
             store.Discard(stage);

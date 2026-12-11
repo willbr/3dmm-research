@@ -49685,3 +49685,26 @@ Both hosts matched the prior storyboard VMM seek pixels and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 The stager passed strict C89 compilation on Windows x86, Linux x64 and
 arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-managed-iso-stage`.
+
+### Share the C89 stock expansion catalogue (11 December 2026)
+
+The compiled C89 catalogue matched all three pack labels, keys, legacy
+titles, folder aliases and default source IDs in `5cc49244`. All 34 archive
+names matched in order, including the ten Nickelodeon archive positions
+used in fixup identifiers. The C89 VFS suite passed under Linux x64 QEMU.
+The catalogue, preferences and import sources compiled in strict C89 mode
+for Windows x86, Linux x64 and arm64 macOS.
+
+With enough uncompressed scratch space, the x64 managed import of the
+original Nickelodeon ISO verified all 11,082 decoded chunks against the
+reference pixels and metadata. The x64 and x86 Doraemon imports matched
+the eight original disc archives byte for byte. The 20-case synthetic
+Nickelodeon suite passed on both Windows architectures.
+
+Thirteen selected x64 CTests and ten x86 CTests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports matched dependency names, order and archive hashes.
+Both hosts matched the prior storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+Marcus was relaunched after an x64 relink without debug symbols. Evidence
+is in `tmp/c89-stock-catalogue`.

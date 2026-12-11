@@ -10,7 +10,6 @@ extern "C" {
 
 typedef struct MarcusStockPreference
 {
-    const char *title, *folder;
     int enabled, remove;
 } MarcusStockPreference;
 

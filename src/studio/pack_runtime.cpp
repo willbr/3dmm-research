@@ -75,16 +75,12 @@ StudioContent::Text ProductText(const void *data, std::size_t count, unsigned un
 }
 Info External(const fs::path &contentRoot, std::size_t index)
 {
-    const auto &def = Definitions()[index];
+    const auto &def = *mm_stock_expansion_definition(static_cast<MMStockExpansion>(index));
     struct DirectoryProbe
     {
         const fs::path &root;
         std::exception_ptr error;
     } lookup{contentRoot, {}};
-    std::vector<const char *> required;
-    required.reserve(def.files.size());
-    for (const auto &name : def.files)
-        required.push_back(name.c_str());
     const char *folder;
     MMStockStatus status;
     const auto result = mm_stock_inspect_external(
@@ -98,7 +94,7 @@ Info External(const fs::path &contentRoot, std::size_t index)
             try { return MM::Content::ReadDirectory(host.root / child, visit, receiver); }
             catch (...) { host.error = std::current_exception(); return MM_VFS_IO; }
         },
-        &lookup, def.sourceTitle, def.sourceFolder, required.data(), required.size(), &status, &folder);
+        &lookup, def.source_title, def.source_folder, def.archives, def.archive_count, &status, &folder);
     if (lookup.error)
         std::rethrow_exception(lookup.error);
     if (result == MM_VFS_MEMORY)
@@ -144,7 +140,8 @@ struct StartupPacks
             try
             {
                 if (store->Remove(Id(pack), preference))
-                    std::fprintf(stderr, "Expansion removal preserved changed files: %s\n", Definitions()[pack].title);
+                    std::fprintf(stderr, "Expansion removal preserved changed files: %s\n",
+                                 mm_stock_expansion_definition(pack)->label);
                 return 1;
             }
             catch (const std::exception &failure)
@@ -257,9 +254,9 @@ void Initialize(const StudioContent::Text &contentRoot)
                 }
                 catch (...) { state.error = std::current_exception(); return -1; }
             }};
-        const auto &definition = Definitions()[i];
+        const auto &definition = *mm_stock_expansion_definition(static_cast<MMStockExpansion>(i));
         if (!mm_stock_mount_expansion(MM_STOCK_CATALOGUE, active[i].enabled, active[i].remove,
-                                      definition.sourceTitle, definition.sourceFolder, &services))
+                                      definition.source_title, definition.source_folder, &services))
             std::rethrow_exception(host.error);
     }
 }
@@ -276,9 +273,7 @@ StudioContent::Products Products()
     static_assert(std::tuple_size<decltype(packs)>::value == std::tuple_size<Preferences>::value);
     for (std::size_t i = 0; i < packs.size(); ++i)
     {
-        const auto &definition = Definitions()[i];
-        packs[i] = {definition.sourceTitle, definition.sourceFolder, active[i].sourceId,
-                    infos[i].valid, external[i].valid, active[i].enabled, active[i].remove};
+        packs[i] = {active[i].sourceId, infos[i].valid, external[i].valid, active[i].enabled, active[i].remove};
     }
     struct Publication
     {

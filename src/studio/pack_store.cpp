@@ -4,15 +4,14 @@
 #include "pack_hash.h"
 #include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
-#include "mm/nick_sources.h"
 #include "mm/stock_content.h"
-#include "mm/stock_iso.h"
 #include <algorithm>
 #include <exception>
 #include <fstream>
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include <vector>
 namespace StudioPacks
 {
 namespace
@@ -28,9 +27,13 @@ std::string NewGeneration()
     mm_managed_generation_format(words, text);
     return text;
 }
-const Definition &Def(Id id)
+const MMStockExpansionDefinition &Def(Id id)
 {
-    return Definitions().at(std::size_t(id));
+    static_assert(int(Id::Nickelodeon) == MM_STOCK_NICK && int(Id::Doraemon) == MM_STOCK_DORAEMON &&
+                  int(Id::Frankie) == MM_STOCK_FRANKIE);
+    if (const auto *definition = mm_stock_expansion_definition(static_cast<MMStockExpansion>(id)))
+        return *definition;
+    throw std::out_of_range("Unknown stock expansion");
 }
 fs::path Checked(const fs::path &root, const std::string &folder, const std::string &generation)
 {
@@ -181,11 +184,10 @@ struct ManagedFiles
             throw std::runtime_error(invalid);
         text.resize(static_cast<std::size_t>(stream.gcount()));
         const auto &definition = Def(id);
-        const auto names = NamePointers(definition.files);
         MMManagedManifest *decoded = nullptr;
         const char *detail = nullptr;
-        const auto result = mm_managed_manifest_read(text.data(), text.size(), definition.key, names.data(),
-                                                     names.size(), &decoded, &detail);
+        const auto result = mm_managed_manifest_read(text.data(), text.size(), definition.key, definition.archives,
+                                                     definition.archive_count, &decoded, &detail);
         Check(result, detail);
         return std::unique_ptr<MMManagedManifest, decltype(&mm_managed_manifest_destroy)>(decoded,
                                                                                        mm_managed_manifest_destroy);
@@ -383,14 +385,6 @@ unsigned Cleanup(const fs::path &directory, Id id)
     files.Check(mm_managed_cleanup(manifest.get(), &services, &kept));
     return static_cast<unsigned>(kept);
 }
-std::vector<std::string> NickOutputFiles()
-{
-    std::vector<std::string> files;
-    files.reserve(MM_NICK_ARCHIVE_COUNT);
-    for (std::size_t index = 0; index < MM_NICK_ARCHIVE_COUNT; ++index)
-        files.emplace_back(mm_nick_output_name(index));
-    return files;
-}
 void CheckPreferences(MMManagedPreferenceResult result, const char *detail = nullptr)
 {
     switch (result)
@@ -447,44 +441,6 @@ struct PreferenceOutput
     }
 };
 } // namespace
-const std::array<Definition, 3> &Definitions()
-{
-    static const std::array<Definition, 3> definitions = {
-        {{Id::Nickelodeon,
-          mm_managed_pack_key(MM_STOCK_NICK),
-          "Nickelodeon",
-          "N3DMM EXPANSION",
-          "N3DMMExp",
-          mm_managed_pack_default_source(MM_STOCK_NICK),
-          NickOutputFiles()},
-         {Id::Doraemon,
-          mm_managed_pack_key(MM_STOCK_DORAEMON),
-          "Doraemon",
-          "Doraemon Character Kit",
-          "DORAEMON",
-          mm_managed_pack_default_source(MM_STOCK_DORAEMON),
-          [] {
-              const auto batch = mm_stock_doraemon_iso();
-              return std::vector<std::string>(batch.names, batch.names + batch.count);
-          }()},
-         {Id::Frankie,
-          mm_managed_pack_key(MM_STOCK_FRANKIE),
-          "Frankie's Expansion",
-          "Expansions",
-          "EXPANSIONS",
-          mm_managed_pack_default_source(MM_STOCK_FRANKIE),
-          {"3DFONTPACK1.3CN", "3DFONTPACK1.3TH", "MTRLPACK1-2.3CN", "MTRLPACK1.3CN", "MTRLPACK1.3TH",
-           "MTRLPACK1old.3CN", "SCENEPACK1.3CN", "SCENEPACK1.3TH", "SOLIDMTRLPACK.3CN", "SOLIDMTRLPACK.3TH",
-           "SOUNDPACK1.3CN", "SOUNDPACK1.3TH", "TMPLPACK1.3CN", "TMPLPACK1actors.3TH", "WACKYDINGS.3CN",
-           "WACKYDINGS.3TH"}}}};
-    return definitions;
-}
-int Identify(const std::string &sourceName)
-{
-    static_assert(int(Id::Nickelodeon) == MM_STOCK_NICK && int(Id::Doraemon) == MM_STOCK_DORAEMON &&
-                  int(Id::Frankie) == MM_STOCK_FRANKIE);
-    return mm_stock_expansion_identify(sourceName.data(), sourceName.size());
-}
 std::string Serialize(const Preferences &preferences)
 {
     static_assert(std::tuple_size<Preferences>::value == MM_STOCK_EXPANSION_COUNT);
@@ -550,23 +506,22 @@ Staged Store::StageFolder(Id id, const fs::path &source)
     }
     const auto inputs = NamePointers(sourceNames);
     const auto &definition = Def(id);
-    const auto names = NamePointers(definition.files);
     Staged stage{id, {}, {}};
     FolderStaging binding{root, stage, sourcePaths, {stage.path, {}}};
     const auto services = binding.Services();
     const char *detail = nullptr;
-    const auto result = mm_managed_stage(definition.key, names.data(), names.size(), inputs.data(), inputs.size(),
+    const auto result = mm_managed_stage(definition.key, definition.archives, definition.archive_count, inputs.data(), inputs.size(),
                                          &services, &detail);
     binding.files.Check(result, detail);
     return stage;
 }
 Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups)
 {
-    const auto names = NamePointers(Def(id).files);
+    const auto &definition = Def(id);
     IsoStaging binding{*this, root, iso, baseISO, fixups, {id, {}, {}}, {}};
     const MMManagedIsoStageServices services{&binding, IsoStaging::Reserve, IsoStaging::Import, IsoStaging::StageFolder,
                                              IsoStaging::RemoveImport, IsoStaging::DiscardStage};
-    binding.files.Check(mm_managed_stage_iso(names.data(), names.size(), &services));
+    binding.files.Check(mm_managed_stage_iso(definition.archives, definition.archive_count, &services));
     return std::move(binding.stage);
 }
 void Store::Publish(Staged &stage)

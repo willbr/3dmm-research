@@ -3,20 +3,14 @@
 #include "package_json.h"
 #include <string.h>
 
-static const struct PreferenceDefaults
-{
-    const char *key;
-    MMI32 source_id;
-} defaults[MM_STOCK_EXPANSION_COUNT] = {{"nickelodeon", 3}, {"doraemon", 4}, {"frankie", 5}};
-
 const char *mm_managed_pack_key(MMStockExpansion pack)
 {
-    return defaults[pack].key;
+    return mm_stock_expansion_definition(pack)->key;
 }
 
 MMI32 mm_managed_pack_default_source(MMStockExpansion pack)
 {
-    return defaults[pack].source_id;
+    return mm_stock_expansion_definition(pack)->default_source_id;
 }
 
 int mm_managed_generation_valid(const char *text, size_t size)
@@ -173,7 +167,7 @@ MMManagedPreferenceResult mm_managed_preferences_read(const char *text, size_t s
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
         values[index].enabled = 1;
-        values[index].source_id = defaults[index].source_id;
+        values[index].source_id = mm_managed_pack_default_source((MMStockExpansion)index);
     }
     if (!size)
     {
@@ -194,7 +188,8 @@ MMManagedPreferenceResult mm_managed_preferences_read(const char *text, size_t s
         result = json_error(db);
     for (index = 0; result == MM_MANAGED_PREF_OK && index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
-        status = mm_package_json_find_field(pack, text + skip, (int)size - skip, defaults[index].key);
+        status = mm_package_json_find_field(pack, text + skip, (int)size - skip,
+                                            mm_managed_pack_key((MMStockExpansion)index));
         if (status == SQLITE_ROW)
         {
             result = read_row(pack, field, &values[index], detail);
@@ -230,7 +225,7 @@ MMManagedPreferenceResult mm_managed_preferences_write(const MMManagedPreference
     for (index = 0; index < MM_STOCK_EXPANSION_COUNT; ++index)
     {
         const MMManagedPreferenceView *value = &values[order[index]];
-        const char *key = defaults[order[index]].key;
+        const char *key = mm_managed_pack_key(order[index]);
         if (index)
             sqlite3_str_appendchar(json, 1, ',');
         mm_package_json_append_string(json, key, strlen(key));

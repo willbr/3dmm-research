@@ -630,6 +630,11 @@ the stock import, and stages the imported archives through folder admission.
 It retires the known temporary files in catalogue order and preserves the
 first error during best-effort cleanup. If the import cleanup fails after
 folder staging succeeds, it also discards the pending generation.
+`stock_content.c` supplies the shared expansion definitions. Studio uses their
+keys, source defaults and archive names for managed packs. Studio product
+admission and Marcus mount and media preparation use the same titles and
+folder aliases. Doraemon ISO import and Nickelodeon reconstruction use the
+same ordered output names as managed-pack validation.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

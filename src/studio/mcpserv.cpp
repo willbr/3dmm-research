@@ -24,6 +24,7 @@
 // legacy 3DMM convenience macro) which clobbers `std::vector::size()`,
 // `std::string::size()`, and friends if STL headers are processed under it.
 #include <string>
+#include "mm/stock_content.h"
 #include "../../tools/presentation_capture.h"
 #include <vector>
 #include <map>
@@ -1408,11 +1409,11 @@ static JVal Tool_GetState(const JVal &args)
     o.Set("iso_cache_root", JVal::MkStr(iso.root));
     JVal packs = JVal::MkArr();
     const auto &activePacks = StudioPacks::ActivePreferences();
-    for (std::size_t i = 0; i < StudioPacks::Definitions().size(); ++i)
+    for (std::size_t i = 0; i < activePacks.size(); ++i)
     {
-        const auto &definition = StudioPacks::Definitions()[i];
+        const auto &definition = *mm_stock_expansion_definition(static_cast<MMStockExpansion>(i));
         std::string directory;
-        auto access = StudioPacks::Resolve(definition.sourceTitle, definition.sourceFolder, directory);
+        auto access = StudioPacks::Resolve(definition.source_title, definition.source_folder, directory);
         JVal pack = JVal::MkObj();
         pack.Set("key", JVal::MkStr(definition.key));
         pack.Set("enabled", JVal::MkBool(activePacks[i].enabled));

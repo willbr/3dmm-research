@@ -295,29 +295,30 @@ static const char *write_archive(NickArchive *archive, MMPrivateArchive *file, c
 }
 
 static int save_output(NickArchive *archive, const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
-                       const NickArchiveNames *names, MMNickArchiveRole role, MMNickReconstructionError *error)
+                       const char *name, MMNickArchiveRole role, MMNickReconstructionError *error)
 {
-    MMPrivateArchive *output = host->open(host->context, MM_NICK_OUTPUT_PATH, names->expansion, profile);
+    MMPrivateArchive *output = host->open(host->context, MM_NICK_OUTPUT_PATH, name, profile);
     const char *message;
     if (!output)
-        return fail(error, "Cannot create output archive: ", MM_NICK_OUTPUT_PATH, names->expansion);
+        return fail(error, "Cannot create output archive: ", MM_NICK_OUTPUT_PATH, name);
     message = write_archive(archive, output, profile, role);
     mm_private_archive_close(output);
     return message ? describe_error(error, message) : 1;
 }
 
 static int convert_archive(const MMNickReconstructionHost *host, const MMPrivateArchiveProfile *profile,
-                           const NickArchiveNames *names, const MMNickPalette *palette, const MMNickImageMaps *maps,
+                           unsigned index, const MMNickPalette *palette, const MMNickImageMaps *maps,
                            MMNickReconstructionStats *stats, MMNickReconstructionError *error)
 {
+    const NickArchiveSource *source = mm_nick_archives + index;
     NickArchive archive;
     const char *message;
     int ok;
-    ok = read_archive(&archive, host, profile, MM_NICK_DISC_PATH, names->disc, error);
-    if (ok && (message = convert_chunks(&archive, names->role, palette, maps, stats)) != NULL)
+    ok = read_archive(&archive, host, profile, MM_NICK_DISC_PATH, source->disc, error);
+    if (ok && (message = convert_chunks(&archive, source->role, palette, maps, stats)) != NULL)
         ok = describe_error(error, message);
     if (ok)
-        ok = save_output(&archive, host, profile, names, names->role, error);
+        ok = save_output(&archive, host, profile, mm_nick_output_name(index), source->role, error);
     if (ok)
     {
         stats->chunks += archive.count;
@@ -345,7 +346,7 @@ int mm_nick_reconstruct(const MMNickReconstructionHost *host, const MMPrivateArc
         if (!host->has_disc_file(host->context, mm_nick_archives[i].disc))
             return fail(error, "Missing disc file: ", MM_NICK_DISC_LEAF, mm_nick_archives[i].disc);
     for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
-        if (!convert_archive(host, profile, &mm_nick_archives[i], &target, &maps, stats, error))
+        if (!convert_archive(host, profile, i, &target, &maps, stats, error))
             return 0;
     return 1;
 }
@@ -359,7 +360,7 @@ static void image_name(char name[MM_NICK_IMAGE_NAME_BYTES], unsigned archive, co
 static int read_pack_archive(NickArchive *archive, const MMNickReconstructionHost *host,
                              const MMPrivateArchiveProfile *profile, unsigned index, MMNickReconstructionError *error)
 {
-    return read_archive(archive, host, profile, MM_NICK_PACK_PATH, mm_nick_archives[index].expansion, error);
+    return read_archive(archive, host, profile, MM_NICK_PACK_PATH, mm_nick_output_name(index), error);
 }
 
 static int export_images(const NickArchive *archive, unsigned index, MMNickWriteImage write, void *context,
@@ -445,7 +446,7 @@ int mm_nick_replace_images(const MMNickReconstructionHost *host, const MMPrivate
     {
         NickArchive archive;
         int ok = read_pack_archive(&archive, host, profile, i, error) && replace_images(&archive, i, fixups, error) &&
-                 save_output(&archive, host, profile, &mm_nick_archives[i], MM_NICK_UNCHANGED, error);
+                 save_output(&archive, host, profile, mm_nick_output_name(i), MM_NICK_UNCHANGED, error);
         close_archive(&archive);
         if (!ok)
             return 0;
@@ -521,7 +522,7 @@ int mm_nick_compare(const MMNickReconstructionHost *host, const MMPrivateArchive
     for (i = 0; i < MM_NICK_ARCHIVE_COUNT; ++i)
     {
         NickArchive left, right;
-        const char *name = mm_nick_archives[i].expansion;
+        const char *name = mm_nick_output_name(i);
         int ok = read_pack_archive(&left, host, profile, i, error);
         if (ok)
         {

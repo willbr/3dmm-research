@@ -115,13 +115,14 @@ int marcus_mount_stock(MMVfs *vfs, const char *base, const char *adjacent, const
         return MARCUS_STOCK_SETTINGS;
     prepared = host->preferences(host->context, text ? text : "", length, &preferences, &count);
     free(text);
-    if (!prepared)
+    if (!prepared || count > MM_STOCK_EXPANSION_COUNT)
         return MARCUS_STOCK_FAILED;
     for (stock.pack = 0; stock.pack < count; ++stock.pack)
     {
         const MarcusStockPreference *pack = preferences + stock.pack;
+        const MMStockExpansionDefinition *definition = mm_stock_expansion_definition((MMStockExpansion)stock.pack);
         if (!mm_stock_mount_expansion(media ? MM_STOCK_MEDIA : MM_STOCK_LOOSE, pack->enabled, pack->remove,
-                                      pack->title, pack->folder, &expansion))
+                                      definition->source_title, definition->source_folder, &expansion))
             return MARCUS_STOCK_FAILED;
     }
     return MARCUS_STOCK_OK;

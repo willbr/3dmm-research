@@ -52,7 +52,6 @@ typedef struct MMStockIsoImportError
     MMNickFixupApplyResult fixup;
 } MMStockIsoImportError;
 
-MMStockIsoBatch mm_stock_doraemon_iso(void);
 /* Import into an empty stage. The caller owns stage cleanup on failure.
  * Read error details only for their corresponding result category. */
 MMStockIsoResult mm_stock_import_iso(MMStockExpansion, int has_base, int has_fixups,

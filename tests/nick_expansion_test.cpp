@@ -255,7 +255,10 @@ void CheckSourceDigests()
     {
         const auto input = mm_nick_input(index);
         if (index < MM_NICK_ARCHIVE_COUNT)
+        {
             Check(!std::strcmp(input.leaf, discNames[index]) && !std::strcmp(input.key, discNames[index]));
+            Check(!std::strcmp(mm_nick_output_name(index), expNames[index]));
+        }
         else if (index == MM_NICK_PALETTE_INPUT)
             Check(!std::strcmp(input.leaf, "NICK3D.CHK") && !std::strcmp(input.key, "NICK3D.CHK"));
         else

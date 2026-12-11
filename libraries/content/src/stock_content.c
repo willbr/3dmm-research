@@ -6,6 +6,32 @@
 #include <stdlib.h>
 #include <string.h>
 
+static const char *const nick_archives[] = {
+    "NICKACTOR.3TH", "NICKBKGDS.3CN", "NICKBKGDS.3TH", "NICKMTRL.3TH", "NICKMTRLS.3CN",
+    "NICKPROP.3TH", "NICKSNDS.3CN", "NICKSOUND.3TH", "NICKTDFS.3CN", "NICKTMPLS.3CN"};
+static const char *const doraemon_archives[] = {
+    "DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN", "DORAPROP.3TH", "DORASNDS.3CN",
+    "DORASNDS.3TH", "DORATMPL.3CN"};
+static const char *const frankie_archives[] = {
+    "3DFONTPACK1.3CN", "3DFONTPACK1.3TH", "MTRLPACK1-2.3CN", "MTRLPACK1.3CN", "MTRLPACK1.3TH",
+    "MTRLPACK1old.3CN", "SCENEPACK1.3CN", "SCENEPACK1.3TH", "SOLIDMTRLPACK.3CN", "SOLIDMTRLPACK.3TH",
+    "SOUNDPACK1.3CN", "SOUNDPACK1.3TH", "TMPLPACK1.3CN", "TMPLPACK1actors.3TH", "WACKYDINGS.3CN",
+    "WACKYDINGS.3TH"};
+
+typedef char NickArchiveCountMatches[sizeof(nick_archives) / sizeof(*nick_archives) == MM_NICK_ARCHIVE_COUNT ? 1 : -1];
+
+static const MMStockExpansionDefinition definitions[MM_STOCK_EXPANSION_COUNT] = {
+    {"nickelodeon", "Nickelodeon", "N3DMM EXPANSION", "N3DMMExp", 3, nick_archives, MM_NICK_ARCHIVE_COUNT},
+    {"doraemon", "Doraemon", "Doraemon Character Kit", "DORAEMON", 4, doraemon_archives,
+     sizeof(doraemon_archives) / sizeof(*doraemon_archives)},
+    {"frankie", "Frankie's Expansion", "Expansions", "EXPANSIONS", 5, frankie_archives,
+     sizeof(frankie_archives) / sizeof(*frankie_archives)}};
+
+const MMStockExpansionDefinition *mm_stock_expansion_definition(MMStockExpansion pack)
+{
+    return pack >= MM_STOCK_NICK && pack < MM_STOCK_EXPANSION_COUNT ? definitions + pack : NULL;
+}
+
 static unsigned short native_character(const void *units, unsigned unit, size_t index)
 {
     return unit == 1 ? ((const unsigned char *)units)[index] : ((const unsigned short *)units)[index];
@@ -140,17 +166,15 @@ static int product_text_equal(const void *units, unsigned unit, size_t offset,
 
 static MMStockExpansion identify(const void *text, unsigned unit, size_t offset, size_t length)
 {
-    static const char *const names[MM_STOCK_EXPANSION_COUNT][2] = {
-        {"n3dmm expansion", "n3dmmexp"}, {"doraemon character kit", "doraemon"}, {"expansions", NULL}
-    };
-    int expansion, alias;
+    int expansion;
     for (expansion = 0; expansion < MM_STOCK_EXPANSION_COUNT; ++expansion)
-        for (alias = 0; alias < 2; ++alias)
-        {
-            const char *name = names[expansion][alias];
-            if (name && strlen(name) == length && product_text_equal(text, unit, offset, name, length, 1))
-                return (MMStockExpansion)expansion;
-        }
+    {
+        const MMStockExpansionDefinition *definition = definitions + expansion;
+        const char *title = definition->source_title, *folder = definition->source_folder;
+        if ((strlen(title) == length && product_text_equal(text, unit, offset, title, length, 1)) ||
+            (strlen(folder) == length && product_text_equal(text, unit, offset, folder, length, 1)))
+            return (MMStockExpansion)expansion;
+    }
     return MM_STOCK_UNKNOWN_EXPANSION;
 }
 
@@ -350,18 +374,18 @@ static int has_id(const MMStockProduct *product, const char *id, size_t length)
     return product->id_length == length && product_text_equal(product->id, product->unit, 0, id, length, 0);
 }
 
-static char *expansion_title(const MMStockExpansionProduct *expansion)
+static char *expansion_title(const MMStockExpansionDefinition *definition)
 {
-    const size_t title = strlen(expansion->title), folder = strlen(expansion->folder);
+    const size_t title = strlen(definition->source_title), folder = strlen(definition->source_folder);
     char *combined;
     if (title > (size_t)-1 - 2 || folder > (size_t)-1 - 2 - title)
         return NULL;
     combined = malloc(title + folder + 2);
     if (combined)
     {
-        memcpy(combined, expansion->title, title);
+        memcpy(combined, definition->source_title, title);
         combined[title] = '/';
-        memcpy(combined + title + 1, expansion->folder, folder + 1);
+        memcpy(combined + title + 1, definition->source_folder, folder + 1);
     }
     return combined;
 }
@@ -406,7 +430,7 @@ MMStockProductsResult mm_stock_publish_products(const MMStockProduct *legacy, si
                 result = MM_STOCK_PRODUCTS_SOURCE_CONFLICT;
                 goto done;
             }
-        titles[pack] = expansion_title(expansion);
+        titles[pack] = expansion_title(definitions + pack);
         if (!titles[pack])
         {
             result = MM_STOCK_PRODUCTS_MEMORY;

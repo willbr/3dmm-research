@@ -83,6 +83,20 @@ typedef enum MMStockExpansion
     MM_STOCK_UNKNOWN_EXPANSION = -1
 } MMStockExpansion;
 
+/* Nickelodeon image fixups store archive positions in this order. */
+enum { MM_NICK_ARCHIVE_COUNT = 10 };
+
+typedef struct MMStockExpansionDefinition
+{
+    const char *key, *label, *source_title, *source_folder;
+    int default_source_id;
+    const char *const *archives;
+    size_t archive_count;
+} MMStockExpansionDefinition;
+
+/* Borrow the static definition. An unknown expansion returns NULL. */
+const MMStockExpansionDefinition *mm_stock_expansion_definition(MMStockExpansion);
+
 /* Studio recognizes the legacy long and short names for each expansion. */
 MMStockExpansion mm_stock_expansion_identify(const char *, size_t);
 
@@ -127,7 +141,6 @@ MMStockExpansion mm_stock_product_source_id(const MMStockProduct *, int *source_
 
 typedef struct MMStockExpansionProduct
 {
-    const char *title, *folder;
     int source_id, managed_valid, external_valid, enabled, remove;
 } MMStockExpansionProduct;
 
@@ -169,7 +182,7 @@ typedef enum MMStockTsvResult
 MMStockTsvResult mm_stock_parse_products_tsv(const char *, size_t, MMStockProductVisit *, void *);
 
 /* Validate the merged list, then visit borrowed rows in publication order.
- * Legacy rows keep their original native units. Generated rows are ASCII.
+ * Legacy rows keep their original native units. Stock titles use the definitions.
  * The expansions array is in MMStockExpansion order. On visitor failure,
  * discard any rows staged by the visitor. */
 MMStockProductsResult mm_stock_publish_products(const MMStockProduct *, size_t,

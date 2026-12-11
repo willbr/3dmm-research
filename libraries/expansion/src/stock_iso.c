@@ -2,14 +2,6 @@
 #include "mm/stock_iso.h"
 #include <stdlib.h>
 
-MMStockIsoBatch mm_stock_doraemon_iso(void)
-{
-    static const char *const files[] = {"DORAACTR.3TH", "DORABKGD.3CN", "DORABKGD.3TH", "DORAPROP.3CN",
-        "DORAPROP.3TH", "DORASNDS.3CN", "DORASNDS.3TH", "DORATMPL.3CN"};
-    const MMStockIsoBatch batch = {"CONTENTS", files, sizeof(files) / sizeof(files[0])};
-    return batch;
-}
-
 static int read_nick_sources(const MMStockIsoImportServices *host, MMNickSourceBytes *sources)
 {
     const char *leaves[MM_NICK_BASE_INPUT];
@@ -31,8 +23,12 @@ static int read_nick_sources(const MMStockIsoImportServices *host, MMNickSourceB
 
 static MMStockIsoResult import_doraemon(const MMStockIsoImportServices *host)
 {
-    const MMStockIsoBatch batch = mm_stock_doraemon_iso();
+    const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+    MMStockIsoBatch batch;
     size_t i;
+    batch.directory = "CONTENTS";
+    batch.names = definition->archives;
+    batch.count = definition->archive_count;
     if (host->read_disc(host->context, MM_STOCK_ISO_EXPANSION_DISC, &batch, NULL) <= 0)
         return MM_STOCK_ISO_IO;
     for (i = 0; i < batch.count; ++i)

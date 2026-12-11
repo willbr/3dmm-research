@@ -1,7 +1,7 @@
 /* Licensed under the MIT License. */
 #ifndef MM_NICK_SOURCES_H
 #define MM_NICK_SOURCES_H
-#include <stddef.h>
+#include "mm/stock_content.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -10,7 +10,6 @@ extern "C"
 
     enum
     {
-        MM_NICK_ARCHIVE_COUNT = 10,
         MM_NICK_PALETTE_INPUT = MM_NICK_ARCHIVE_COUNT,
         MM_NICK_BASE_INPUT,
         MM_NICK_INPUT_COUNT

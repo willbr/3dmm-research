@@ -5,6 +5,7 @@
 #include "studio_vxp_store.h"
 #include "studio_settings_reader.h"
 #include "mm/movie_content_resolver.h"
+#include "mm/stock_content.h"
 #include "mm/vmm_dependencies.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
@@ -248,10 +249,10 @@ void RejectDefaultMount(const fs::path &root)
 }
 void StockMounts(const fs::path &root, const fs::path &privateSettings)
 {
-    const auto &nick = StudioPacks::Definitions()[0];
+    const auto &nick = *mm_stock_expansion_definition(MM_STOCK_NICK);
     const auto disc = root / fs::u8path(u8"disc-\u6f22");
     const auto base = disc / "3D Movie Maker";
-    const auto shortName = base / nick.sourceFolder, title = base / nick.sourceTitle, sibling = disc / nick.sourceTitle;
+    const auto shortName = base / nick.source_folder, title = base / nick.source_title, sibling = disc / nick.source_title;
     for (const auto &directory : {shortName, title, sibling})
         fs::create_directories(directory);
     for (const auto &directory : {title, sibling})
@@ -260,7 +261,7 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
         // The empty short-name directory wins at its root, then the sibling
         // supplies the pack. The title inside the first root is skipped.
-        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), sibling / "stock.3cn"));
+        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));
     }
     fs::copy_file(root / "second.3cn", shortName / "stock.3cn");
     fs::copy_file(root / "first.3cn", shortName / "cover.3TH");
@@ -269,9 +270,9 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     Write(shortName / "readme.txt", "ignored");
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), shortName / "stock.3cn"));
-        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "cover.3th"), shortName / "cover.3TH"));
-        Check(content.files.Entries(nick.sourceFolder).size() == 2);
+        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), shortName / "stock.3cn"));
+        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "cover.3th"), shortName / "cover.3TH"));
+        Check(content.files.Entries(nick.source_folder).size() == 2);
     }
     const std::string malformed = "[User]\nExpansionPacks=\"{}\"\n";
     if (!privateSettings.empty())
@@ -284,19 +285,19 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         Write(privateSettings, disabled);
         {
             MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-            Check(!content.files.Mounted(nick.sourceFolder));
+            Check(!content.files.Mounted(nick.source_folder));
         }
         Check(Read(privateSettings) == disabled);
 
         const auto packFiles = root / "managed-source";
         fs::create_directory(packFiles);
-        for (const auto &name : nick.files)
-            fs::copy_file(root / "first.3cn", packFiles / name);
+        for (std::size_t i = 0; i < nick.archive_count; ++i)
+            fs::copy_file(root / "first.3cn", packFiles / nick.archives[i]);
         StudioPacks::Store store(root / "packs");
-        auto stage = store.StageFolder(nick.id, packFiles);
+        auto stage = store.StageFolder(StudioPacks::Id::Nickelodeon, packFiles);
         const auto generation = stage.generation;
         store.Publish(stage);
-        const auto installed = store.Inspect(nick.id, {generation});
+        const auto installed = store.Inspect(StudioPacks::Id::Nickelodeon, {generation});
         Check(installed.valid);
         const auto managedSettings =
             "[User]\nExpansionPacks=\"{\\\"nickelodeon\\\":{\\\"enabled\\\":true,"
@@ -305,14 +306,14 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         Write(privateSettings, managedSettings);
         {
             MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-            Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, nick.files.front()),
-                                 fs::u8path(installed.path) / nick.files.front()));
-            Check(content.files.Entries(nick.sourceFolder).size() == nick.files.size());
+            Check(fs::equivalent(content.files.Resolve(nick.source_folder, nick.archives[0]),
+                                 fs::u8path(installed.path) / nick.archives[0]));
+            Check(content.files.Entries(nick.source_folder).size() == nick.archive_count);
         }
-        Check(fs::remove(fs::u8path(installed.path) / nick.files.front()));
+        Check(fs::remove(fs::u8path(installed.path) / nick.archives[0]));
         {
             MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-            Check(!content.files.Mounted(nick.sourceFolder));
+            Check(!content.files.Mounted(nick.source_folder));
         }
         Check(Read(privateSettings) == managedSettings);
 
@@ -326,7 +327,7 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     Write(base / ".marcus-media", "");
     {
         MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-        Check(fs::equivalent(content.files.Resolve(nick.sourceFolder, "stock.3cn"), sibling / "stock.3cn"));
+        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));
     }
     if (!privateSettings.empty())
     {

@@ -4,7 +4,6 @@
 #include <array>
 #include <filesystem>
 #include <string>
-#include <vector>
 namespace StudioPacks
 {
 enum class Id
@@ -13,15 +12,6 @@ enum class Id
     Doraemon,
     Frankie
 };
-struct Definition
-{
-    Id id;
-    const char *key, *title, *sourceTitle, *sourceFolder;
-    int sourceId;
-    std::vector<std::string> files;
-};
-const std::array<Definition, 3> &Definitions();
-int Identify(const std::string &sourceName);
 struct Preference
 {
     std::string generation;

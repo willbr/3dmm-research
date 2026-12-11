@@ -59,12 +59,10 @@ struct StockStoreHost
     {
         return Run(context, 0, [&](auto &host) {
             host.preferences = StudioPacks::Parse(std::string(text, bytes));
-            const auto &definitions = StudioPacks::Definitions();
             for (std::size_t i = 0; i < host.rows.size(); ++i)
             {
-                const auto &definition = definitions[i];
                 const auto &preference = host.preferences[i];
-                host.rows[i] = {definition.sourceTitle, definition.sourceFolder, preference.enabled, preference.remove};
+                host.rows[i] = {preference.enabled, preference.remove};
             }
             *rows = host.rows.data();
             *count = host.rows.size();
@@ -74,7 +72,7 @@ struct StockStoreHost
     static MMStockStatus Managed(void *context, size_t pack, const char **path)
     {
         return Run(context, MM_STOCK_ERROR, [&](auto &host) {
-            host.installation = host.store->Inspect(StudioPacks::Definitions()[pack].id, host.preferences[pack]);
+            host.installation = host.store->Inspect(static_cast<StudioPacks::Id>(pack), host.preferences[pack]);
             if (!host.installation.installed)
                 return MM_STOCK_MISSING;
             if (!host.installation.valid)

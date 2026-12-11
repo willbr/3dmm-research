@@ -637,6 +637,24 @@ static int stock_product_source_ids(void)
     return 0;
 }
 
+static int stock_definitions(void)
+{
+    const MMStockExpansionDefinition *nick = mm_stock_expansion_definition(MM_STOCK_NICK);
+    const MMStockExpansionDefinition *doraemon = mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+    const MMStockExpansionDefinition *frankie = mm_stock_expansion_definition(MM_STOCK_FRANKIE);
+    CHECK(nick && doraemon && frankie && !mm_stock_expansion_definition(MM_STOCK_UNKNOWN_EXPANSION));
+    CHECK(!strcmp(nick->label, "Nickelodeon") && !strcmp(doraemon->label, "Doraemon") &&
+          !strcmp(frankie->label, "Frankie's Expansion"));
+    CHECK(nick->default_source_id == 3 && doraemon->default_source_id == 4 && frankie->default_source_id == 5);
+    CHECK(nick->archive_count == 10 && doraemon->archive_count == 8 && frankie->archive_count == 16);
+    CHECK(!strcmp(frankie->archives[5], "MTRLPACK1old.3CN") && !strcmp(frankie->archives[13], "TMPLPACK1actors.3TH"));
+    CHECK(mm_stock_expansion_identify(nick->source_folder, strlen(nick->source_folder)) == MM_STOCK_NICK);
+    CHECK(mm_stock_expansion_identify(doraemon->source_title, strlen(doraemon->source_title)) == MM_STOCK_DORAEMON);
+    CHECK(mm_stock_expansion_identify("Expansions", 10) == MM_STOCK_FRANKIE &&
+          mm_stock_expansion_identify("EXPANSIONS", 10) == MM_STOCK_FRANKIE);
+    return 0;
+}
+
 static int stock_products(void)
 {
     static const unsigned short padded[] = {'0', '2', '3'};
@@ -647,9 +665,7 @@ static int stock_products(void)
         {"6", "Virtual3dmm/v3dmm", 1, 17, 1}
     };
     MMStockExpansionProduct packs[MM_STOCK_EXPANSION_COUNT] = {
-        {"N3DMM EXPANSION", "N3DMMExp", 17, 1, 0, 0, 0},
-        {"Doraemon Character Kit", "DORAEMON", 23, 0, 1, 1, 0},
-        {"Expansions", "EXPANSIONS", 29, 1, 0, 1, 1}
+        {17, 1, 0, 0, 0}, {23, 0, 1, 1, 0}, {29, 1, 0, 1, 1}
     };
     static const MMStockProduct expected[] = {
         {padded, custom, 3, 4, 2},
@@ -774,6 +790,7 @@ int main(void)
     CHECK(stock_content_roots() == 0);
     CHECK(stock_products_tsv() == 0);
     CHECK(stock_product_source_ids() == 0);
+    CHECK(stock_definitions() == 0);
     CHECK(stock_products() == 0);
     CHECK(retail_mounts() == 0);
     puts("C89 VFS: aliases, namespaces, precedence, atomic mounts, portable budgets, casing, traversal and 64-bit streams passed.");

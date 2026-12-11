@@ -4,12 +4,12 @@
 #include "mm/nick_sources.h"
 #include "nick_metadata.h"
 
-typedef struct NickArchiveNames
+typedef struct NickArchiveSource
 {
-    const char *disc, *expansion;
+    const char *disc;
     MMNickArchiveRole role;
-} NickArchiveNames;
+} NickArchiveSource;
 
-extern const NickArchiveNames mm_nick_archives[MM_NICK_ARCHIVE_COUNT];
+extern const NickArchiveSource mm_nick_archives[MM_NICK_ARCHIVE_COUNT];
 
 #endif

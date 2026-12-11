@@ -6306,9 +6306,16 @@ first failure during cleanup and rolls back a completed folder stage if
 retiring the import directory fails. Studio supplies native paths and file
 operations.
 
-Next, move the stock expansion definitions used by Studio into C89. Share
-the product labels and folder aliases with source admission and preserve
-archive names, order, and managed source IDs.
+C89 now owns the stock expansion definitions used by Studio and Marcus.
+The catalogue supplies product labels and folder aliases, managed keys and
+source IDs, and ordered archive names. Source admission uses the same aliases.
+Both ISO importers use the catalogue's output names and retain Nickelodeon's
+archive indices in image fixups.
+
+Next, move Marcus's media preparation decisions into C89. Start with media
+input selection and the stock pack preparation order. Preserve explicit path
+precedence, cache identity and the existing diagnostics. Keep SDL and native
+file operations in the host bindings.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

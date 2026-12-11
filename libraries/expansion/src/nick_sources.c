@@ -3,17 +3,17 @@
 #include "mm/sha256.h"
 #include <string.h>
 
-const NickArchiveNames mm_nick_archives[MM_NICK_ARCHIVE_COUNT] = {
-    {"ACTOR.NTH", "NICKACTOR.3TH", MM_NICK_UNCHANGED},
-    {"BKGDS.3CN", "NICKBKGDS.3CN", MM_NICK_BACKGROUND_CONTENT},
-    {"BKGDS.NTH", "NICKBKGDS.3TH", MM_NICK_BACKGROUND_BROWSER},
-    {"MTRL.NTH", "NICKMTRL.3TH", MM_NICK_MATERIAL_BROWSER},
-    {"MTRLS.3CN", "NICKMTRLS.3CN", MM_NICK_MATERIAL_CONTENT},
-    {"PROP.NTH", "NICKPROP.3TH", MM_NICK_PROP_BROWSER},
-    {"SNDS.3CN", "NICKSNDS.3CN", MM_NICK_UNCHANGED},
-    {"SOUND.NTH", "NICKSOUND.3TH", MM_NICK_SOUND_BROWSER},
-    {"TDFS.3CN", "NICKTDFS.3CN", MM_NICK_UNCHANGED},
-    {"TMPLS.3CN", "NICKTMPLS.3CN", MM_NICK_TEMPLATE_CONTENT}};
+const NickArchiveSource mm_nick_archives[MM_NICK_ARCHIVE_COUNT] = {
+    {"ACTOR.NTH", MM_NICK_UNCHANGED},
+    {"BKGDS.3CN", MM_NICK_BACKGROUND_CONTENT},
+    {"BKGDS.NTH", MM_NICK_BACKGROUND_BROWSER},
+    {"MTRL.NTH", MM_NICK_MATERIAL_BROWSER},
+    {"MTRLS.3CN", MM_NICK_MATERIAL_CONTENT},
+    {"PROP.NTH", MM_NICK_PROP_BROWSER},
+    {"SNDS.3CN", MM_NICK_UNCHANGED},
+    {"SOUND.NTH", MM_NICK_SOUND_BROWSER},
+    {"TDFS.3CN", MM_NICK_UNCHANGED},
+    {"TMPLS.3CN", MM_NICK_TEMPLATE_CONTENT}};
 
 MMNickInput mm_nick_input(size_t index)
 {
@@ -36,7 +36,7 @@ MMNickInput mm_nick_input(size_t index)
 
 const char *mm_nick_output_name(size_t index)
 {
-    return mm_nick_archives[index].expansion;
+    return mm_stock_expansion_definition(MM_STOCK_NICK)->archives[index];
 }
 
 static size_t input_index(const char *key, size_t length)

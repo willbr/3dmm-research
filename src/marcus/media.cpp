@@ -2,6 +2,7 @@
 #include "iso_cache.h"
 #include "pack_hash.h"
 #include "studio_packs.h"
+#include "mm/stock_content.h"
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <algorithm>
@@ -15,7 +16,6 @@
 namespace
 {
 namespace fs = std::filesystem;
-using StudioPacks::Definition;
 
 void Require(bool ok, const char *message)
 {
@@ -92,7 +92,7 @@ void ExtractInstaller(const fs::path &archive, const char *memberName, const fs:
     Require(bool(output), "Cannot write the private installer payload");
 }
 
-void ExtractCommunity(const Definition &pack, const fs::path &archive, const char *memberName,
+void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &archive, const char *memberName,
                       const fs::path &staging, const fs::path &output)
 {
     const auto installer = staging / "installer.exe";
@@ -100,8 +100,8 @@ void ExtractCommunity(const Definition &pack, const fs::path &archive, const cha
     const auto input = installer.u8string();
     const auto destination = "-o" + output.u8string();
     std::vector<std::string> names;
-    for (const auto &name : pack.files)
-        names.push_back(std::string(pack.sourceTitle) + "/" + name);
+    for (std::size_t i = 0; i < pack.archive_count; ++i)
+        names.push_back(std::string(pack.source_title) + "/" + pack.archives[i]);
     const char *programs[] = {"7z", "7zz", "C:/Program Files/7-Zip/7z.exe", "C:/Program Files (x86)/7-Zip/7z.exe"};
     for (const auto *program : programs)
     {
@@ -121,13 +121,13 @@ void ExtractCommunity(const Definition &pack, const fs::path &archive, const cha
         const auto exited = SDL_WaitProcess(process, true, &status);
         SDL_DestroyProcess(process);
         if (!exited || status != 0)
-            throw std::runtime_error("7-Zip could not read the " + std::string(pack.title) + " installer");
+            throw std::runtime_error("7-Zip could not read the " + std::string(pack.label) + " installer");
         return;
     }
-    throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.title) + " ZIP");
+    throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.label) + " ZIP");
 }
 
-bool Complete(const fs::path &directory, const Definition &pack)
+bool Complete(const fs::path &directory, const MMStockExpansionDefinition &pack)
 {
     if (!fs::is_directory(fs::symlink_status(directory)))
         return false;
@@ -137,24 +137,24 @@ bool Complete(const fs::path &directory, const Definition &pack)
         if (fs::is_regular_file(entry.symlink_status()) && entry.file_size())
             names.push_back(entry.path().filename().u8string());
     }
-    return std::all_of(pack.files.begin(), pack.files.end(), [&](const auto &name) {
+    return std::all_of(pack.archives, pack.archives + pack.archive_count, [&](const char *name) {
         return std::count_if(names.begin(), names.end(), [&](const auto &actual) {
-            return SDL_strcasecmp(actual.c_str(), name.c_str()) == 0;
+            return SDL_strcasecmp(actual.c_str(), name) == 0;
         }) == 1;
     });
 }
 
-template<class Prepare> void PreparePack(const Definition &pack, const fs::path &root, Prepare prepare)
+template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack, const fs::path &root, Prepare prepare)
 {
-    const auto target = root / pack.sourceTitle;
+    const auto target = root / pack.source_title;
     if (Complete(target, pack))
         return;
     Staging staging(root);
-    const auto output = staging.path / pack.sourceTitle;
+    const auto output = staging.path / pack.source_title;
     fs::create_directory(output);
     prepare(staging.path, output);
     if (!Complete(output, pack))
-        throw std::runtime_error("The selected " + std::string(pack.title) + " media is missing expansion archives");
+        throw std::runtime_error("The selected " + std::string(pack.label) + " media is missing expansion archives");
     for (unsigned attempt = 0; ; ++attempt)
     {
         std::error_code error;
@@ -162,7 +162,7 @@ template<class Prepare> void PreparePack(const Definition &pack, const fs::path 
         if (!error || Complete(target, pack))
             return;
         if (attempt == 19 || fs::exists(target))
-            throw std::runtime_error("Cannot publish " + std::string(pack.title) + " media: " + error.message());
+            throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + error.message());
         SDL_Delay(50);
     }
 }
@@ -204,22 +204,24 @@ try
     Require(bool(preferences), "Cannot find the private Marcus media cache");
     const auto cache = fs::u8path(preferences.get()) / "media-cache-v1" / key;
     const auto root = StudioISO::Prepare(iso, cache, {}, StudioISO::ProductNames::Lowercase).root;
-    const auto &packs = StudioPacks::Definitions();
+    const auto &nickPack = *mm_stock_expansion_definition(MM_STOCK_NICK);
+    const auto &doraemonPack = *mm_stock_expansion_definition(MM_STOCK_DORAEMON);
+    const auto &frankiePack = *mm_stock_expansion_definition(MM_STOCK_FRANKIE);
     if (useFixups)
-        PreparePack(packs[0], root, [&](const auto &, const auto &output) {
-            StudioPacks::ImportISO(packs[0].id, nick, iso, fixups, output);
+        PreparePack(nickPack, root, [&](const auto &, const auto &output) {
+            StudioPacks::ImportISO(StudioPacks::Id::Nickelodeon, nick, iso, fixups, output);
         });
     else if (!community.empty())
-        PreparePack(packs[0], root, [&](const auto &staging, const auto &output) {
-            ExtractCommunity(packs[0], community, "N3DMMEXPb1a.exe", staging, output);
+        PreparePack(nickPack, root, [&](const auto &staging, const auto &output) {
+            ExtractCommunity(nickPack, community, "N3DMMEXPb1a.exe", staging, output);
         });
     if (!doraemon.empty())
-        PreparePack(packs[1], root, [&](const auto &, const auto &output) {
-            StudioPacks::ImportISO(packs[1].id, doraemon, {}, {}, output);
+        PreparePack(doraemonPack, root, [&](const auto &, const auto &output) {
+            StudioPacks::ImportISO(StudioPacks::Id::Doraemon, doraemon, {}, {}, output);
         });
     if (!frankie.empty())
-        PreparePack(packs[2], root, [&](const auto &staging, const auto &output) {
-            ExtractCommunity(packs[2], frankie, "3DMMEXP1v18.exe", staging, output);
+        PreparePack(frankiePack, root, [&](const auto &staging, const auto &output) {
+            ExtractCommunity(frankiePack, frankie, "3DMMEXP1v18.exe", staging, output);
         });
     const auto product = root / "3D Movie Maker";
     std::ofstream marker(product / ".marcus-media", std::ios::app);
