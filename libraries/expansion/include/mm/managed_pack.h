@@ -97,6 +97,22 @@ extern "C"
                                      const char *const *inputs, size_t input_count, const MMManagedStageServices *,
                                      const char **detail);
 
+    typedef struct MMManagedIsoStageServices
+    {
+        void *context;
+        /* Reserve a private import directory. Failure grants no ownership. */
+        int (*reserve)(void *);
+        int (*import_archives)(void *);
+        int (*stage_folder)(void *);
+        /* A NULL name requests non-recursive removal of the import directory.
+         * An absent path counts as success. Best effort preserves the first error. */
+        int (*remove_import)(void *, const char *name, int best_effort);
+        /* Best-effort rollback of a completed folder stage. */
+        void (*discard_stage)(void *);
+    } MMManagedIsoStageServices;
+
+    MMManagedResult mm_managed_stage_iso(const char *const *names, size_t count, const MMManagedIsoStageServices *);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,4 +1,5 @@
 /* Licensed under the MIT License. */
+#include "mm/managed_pack.h"
 #include "mm/managed_runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +40,70 @@ static void expect(Fixture *fixture, const char *calls)
     CHECK(!strcmp(fixture->calls, calls));
     fixture->steps = 0;
     fixture->calls[0] = '\0';
+}
+
+typedef struct IsoStageFixture
+{
+    const char *expected;
+    char failure;
+} IsoStageFixture;
+
+static int iso_step(void *context, char step)
+{
+    IsoStageFixture *fixture = (IsoStageFixture *)context;
+    CHECK(*fixture->expected++ == step);
+    return fixture->failure != step;
+}
+
+static int iso_reserve(void *context)
+{
+    return iso_step(context, 'R');
+}
+
+static int iso_import(void *context)
+{
+    return iso_step(context, 'I');
+}
+
+static int iso_stage_folder(void *context)
+{
+    return iso_step(context, 'S');
+}
+
+static int iso_remove(void *context, const char *name, int best_effort)
+{
+    if (!name)
+        return iso_step(context, best_effort ? 'x' : 'X');
+    CHECK(!strcmp(name, "first.3CN") || !strcmp(name, "second.3TH"));
+    if (name[0] == 'f')
+    {
+        const int removed = iso_step(context, best_effort ? 'a' : 'A');
+        return !best_effort && removed;
+    }
+    return iso_step(context, best_effort ? 'b' : 'B');
+}
+
+static void iso_discard_stage(void *context)
+{
+    iso_step(context, 'D');
+}
+
+static void test_iso_staging(void)
+{
+    const char *const names[] = {"first.3CN", "second.3TH"};
+    const IsoStageFixture cases[] = {{"RISABX", 0}, {"R", 'R'}, {"RIabx", 'I'}, {"RISabx", 'S'},
+                                     {"RISAabxD", 'A'}, {"RISABXabxD", 'X'}};
+    IsoStageFixture fixture;
+    MMManagedIsoStageServices host = {NULL, iso_reserve, iso_import, iso_stage_folder, iso_remove, iso_discard_stage};
+    size_t i;
+    host.context = &fixture;
+    for (i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
+    {
+        fixture = cases[i];
+        CHECK(mm_managed_stage_iso(names, sizeof(names) / sizeof(*names), &host) ==
+              (fixture.failure ? MM_MANAGED_HOST_ERROR : MM_MANAGED_OK));
+        CHECK(!*fixture.expected);
+    }
 }
 
 static int stage(void *context, MMStockExpansion pack, char *generation)
@@ -274,6 +339,7 @@ static void test_startup(void)
 
 int main(void)
 {
+    test_iso_staging();
     test_commit();
     test_edits();
     test_startup();

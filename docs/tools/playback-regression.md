@@ -49662,3 +49662,26 @@ Both hosts matched the prior storyboard VMM seek pixels and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 The importer passed strict C89 compile checks on Windows x86, Linux x64 and
 arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-stock-iso-import`.
+
+### Sequence managed ISO staging in C89 (11 December 2026)
+
+The staging test injected failures during reservation, import, folder
+staging, archive removal and directory removal. It checked that cleanup
+continued after a best-effort removal failure and discarded a pending
+generation if the final cleanup failed. The same checks ran on Windows
+and on Linux x64 under headless QEMU.
+
+A native Doraemon test inserted an unrelated file after the first archive
+appeared. Both x64 importers reported the directory-removal error and
+preserved that file. The pre-change importer left one pending generation.
+The rebuilt importer removed it. The unmodified Doraemon disc produced all
+eight original archives byte for byte. The 20-case synthetic Nickelodeon
+suite passed on both Windows architectures.
+
+Thirteen selected x64 CTests and ten x86 CTests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports matched dependency names, order and archive hashes.
+Both hosts matched the prior storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+The stager passed strict C89 compilation on Windows x86, Linux x64 and
+arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-managed-iso-stage`.

@@ -299,6 +299,81 @@ struct FolderStaging
     }
 };
 
+struct IsoStaging
+{
+    Store &store;
+    const fs::path &root, &iso, &baseISO, &fixups;
+    Staged stage;
+    fs::path temporary;
+    ManagedFiles files{temporary, {}};
+
+    static int Reserve(void *context)
+    {
+        auto &binding = *static_cast<IsoStaging *>(context);
+        return binding.files.Attempt([&](const fs::path &) {
+            binding.temporary = Checked(binding.root, ".imports", NewGeneration());
+            fs::create_directories(binding.temporary.parent_path());
+            if (!fs::create_directory(binding.temporary))
+                throw std::runtime_error("ISO staging directory already exists");
+            return 1;
+        });
+    }
+
+    static int Import(void *context)
+    {
+        auto &binding = *static_cast<IsoStaging *>(context);
+        return binding.files.Attempt([&](const fs::path &directory) {
+            ImportISO(binding.stage.id, binding.iso, binding.baseISO, binding.fixups, directory);
+            return 1;
+        });
+    }
+
+    static int StageFolder(void *context)
+    {
+        auto &binding = *static_cast<IsoStaging *>(context);
+        return binding.files.Attempt([&](const fs::path &directory) {
+            binding.stage = binding.store.StageFolder(binding.stage.id, directory);
+            return 1;
+        });
+    }
+
+    static int RemoveImport(void *context, const char *name, int bestEffort)
+    {
+        auto &binding = *static_cast<IsoStaging *>(context);
+        try
+        {
+            const auto path = name ? binding.temporary / name : binding.temporary;
+            if (!bestEffort)
+            {
+                fs::remove(path);
+                return 1;
+            }
+            std::error_code error;
+            fs::remove(path, error);
+            return !error;
+        }
+        catch (...)
+        {
+            if (!bestEffort)
+                binding.files.failure = std::current_exception();
+            return 0;
+        }
+    }
+
+    static void DiscardStage(void *context)
+    {
+        auto &binding = *static_cast<IsoStaging *>(context);
+        try
+        {
+            binding.store.Discard(binding.stage);
+        }
+        catch (...)
+        {
+            // Preserve the import cleanup error if the pending stage cannot be discarded.
+        }
+    }
+};
+
 unsigned Cleanup(const fs::path &directory, Id id)
 {
     ManagedFiles files{directory, {}};
@@ -487,32 +562,12 @@ Staged Store::StageFolder(Id id, const fs::path &source)
 }
 Staged Store::StageISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups)
 {
-    auto generation = NewGeneration();
-    auto temporary = Checked(root, ".imports", generation);
-    fs::create_directories(temporary.parent_path());
-    if (!fs::create_directory(temporary))
-        throw std::runtime_error("ISO staging directory already exists");
-    try
-    {
-        ImportISO(id, iso, baseISO, fixups, temporary);
-        auto result = StageFolder(id, temporary);
-        // ImportISO creates only this pack's known output archives.
-        for (const auto &name : Def(id).files)
-            fs::remove(temporary / name);
-        fs::remove(temporary);
-        return result;
-    }
-    catch (...)
-    {
-        for (const auto &name : Def(id).files)
-        {
-            std::error_code error;
-            fs::remove(temporary / name, error);
-        }
-        std::error_code error;
-        fs::remove(temporary, error);
-        throw;
-    }
+    const auto names = NamePointers(Def(id).files);
+    IsoStaging binding{*this, root, iso, baseISO, fixups, {id, {}, {}}, {}};
+    const MMManagedIsoStageServices services{&binding, IsoStaging::Reserve, IsoStaging::Import, IsoStaging::StageFolder,
+                                             IsoStaging::RemoveImport, IsoStaging::DiscardStage};
+    binding.files.Check(mm_managed_stage_iso(names.data(), names.size(), &services));
+    return std::move(binding.stage);
 }
 void Store::Publish(Staged &stage)
 {

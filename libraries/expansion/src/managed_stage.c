@@ -198,3 +198,28 @@ done:
     free(files);
     return result;
 }
+
+static int remove_iso_import(const char *const *names, size_t count, const MMManagedIsoStageServices *services,
+                             int best_effort)
+{
+    size_t index;
+    for (index = 0; index < count; ++index)
+        if (!services->remove_import(services->context, names[index], best_effort) && !best_effort)
+            return 0;
+    return services->remove_import(services->context, NULL, best_effort);
+}
+
+MMManagedResult mm_managed_stage_iso(const char *const *names, size_t count, const MMManagedIsoStageServices *services)
+{
+    void *context = services->context;
+    int staged;
+    if (!services->reserve(context))
+        return MM_MANAGED_HOST_ERROR;
+    staged = services->import_archives(context) && services->stage_folder(context);
+    if (staged && remove_iso_import(names, count, services, 0))
+        return MM_MANAGED_OK;
+    remove_iso_import(names, count, services, 1);
+    if (staged)
+        services->discard_stage(context);
+    return MM_MANAGED_HOST_ERROR;
+}

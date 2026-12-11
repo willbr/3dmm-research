@@ -625,6 +625,11 @@ the fixup ZIP reader and manifest plan. It opens a workspace only after
 the plan is admitted, runs `mm_nick_import`, and closes the workspace on
 success or failure. Studio owns the source and fixup buffers and supplies
 the native path, file and diagnostic bindings.
+`managed_stage.c` reserves the ISO import directory through the host, runs
+the stock import, and stages the imported archives through folder admission.
+It retires the known temporary files in catalogue order and preserves the
+first error during best-effort cleanup. If the import cleanup fails after
+folder staging succeeds, it also discards the pending generation.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

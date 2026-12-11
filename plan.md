@@ -6299,10 +6299,16 @@ Doraemon writes its eight archives in filename order and uses the same
 catalogue for managed-pack validation. Studio supplies native filesystem
 operations and reports importer diagnostics.
 
-Next, move the outer managed ISO staging sequence into C89. Open the private
-import directory, import the stock archives, stage them through the same
-managed-pack path as a folder, and retire the temporary files. Preserve
-the first failure and the current cleanup on both paths.
+C89 now sequences managed ISO staging. It reserves the import directory,
+imports the stock archives, stages them through the existing folder path,
+and removes the known temporary files in catalogue order. It preserves the
+first failure during cleanup and rolls back a completed folder stage if
+retiring the import directory fails. Studio supplies native paths and file
+operations.
+
+Next, move the stock expansion definitions used by Studio into C89. Share
+the product labels and folder aliases with source admission and preserve
+archive names, order, and managed source IDs.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
