@@ -1002,6 +1002,29 @@ int mm_native_directory_publish_utf8_result(const char *source, const char *dest
     return (int)rename_utf8(source, destination, 0);
 }
 
+int mm_native_copy_file_utf8(const char *source, const char *destination, int *cleanup)
+{
+    int status;
+    WCHAR *from = wide_path(source, &status), *to;
+    DWORD result;
+    *cleanup = 0;
+    if (!from)
+        return (int)wide_path_error(status);
+    to = wide_path(destination, &status);
+    if (!to)
+        result = wide_path_error(status);
+    else if (GetFileAttributesW(to) != INVALID_FILE_ATTRIBUTES)
+        result = ERROR_FILE_EXISTS;
+    else
+    {
+        result = CopyFileW(from, to, TRUE) ? ERROR_SUCCESS : GetLastError();
+        *cleanup = result != ERROR_FILE_EXISTS && result != ERROR_ALREADY_EXISTS;
+    }
+    free(to);
+    free(from);
+    return (int)result;
+}
+
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
 {
     const DWORD result = rename_utf8(source, destination, MOVEFILE_REPLACE_EXISTING);

@@ -155,6 +155,104 @@ static void write_pack_fixture(const char *path, const char *text)
     CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
 }
 
+typedef struct FolderFixture
+{
+    const char *path, *generation;
+    int reserve_calls, occupy;
+    MMManagedDirectoryOperation expected_error;
+    int errors;
+} FolderFixture;
+
+static const char *folder_generation(void *context)
+{
+    FolderFixture *fixture = context;
+    ++fixture->reserve_calls;
+    return fixture->generation;
+}
+
+static int bind_folder(void *context, const char *directory)
+{
+    FolderFixture *fixture = context;
+    char path[1024];
+    CHECK(!strcmp(directory, fixture->path));
+    if (fixture->occupy)
+    {
+        iso_fixture_path(path, sizeof(path), directory, "DEMO.3CN");
+        write_pack_fixture(path, "foreign");
+    }
+    return 1;
+}
+
+static void folder_error(void *context, MMManagedDirectoryOperation operation, const char *path,
+                         const char *other, int error)
+{
+    FolderFixture *fixture = context;
+    CHECK(operation == fixture->expected_error);
+    CHECK(path && (operation == MM_MANAGED_FILE_COPY ? other && error : !other && !error));
+    ++fixture->errors;
+}
+
+static void test_folder_admission(void)
+{
+    static const char *const names[] = {"DEMO.3CN"};
+    static const MMStockExpansionDefinition definition = {"fixture", NULL, NULL, NULL, 0, names, 1};
+    static const char generation[] = "g-0123456789abcdef0123456789abcdef";
+    char source[1024], archive[1024], parent[1024], pending[1024], output[1024];
+    const char *root, *detail;
+    int status, error;
+    FolderFixture fixture = {0};
+    MMManagedStageServices services = {NULL, folder_generation, folder_error, bind_folder};
+    MMNativeStage *stage = mm_native_stage_open(".", "folder-stage-", "store", &status);
+    FILE *sentinel;
+    CHECK(stage && status == MM_NATIVE_STAGE_OK);
+    root = mm_native_stage_path(stage);
+    iso_fixture_path(source, sizeof(source), mm_native_stage_directory(stage), "source-\xc3\xa9");
+    CHECK(mm_native_directory_ensure_utf8(source, NULL) == 1);
+    iso_fixture_path(archive, sizeof(archive), source, "demo.3cn");
+    iso_fixture_path(parent, sizeof(parent), root, ".pending");
+    iso_fixture_path(pending, sizeof(pending), parent, generation);
+    iso_fixture_path(output, sizeof(output), pending, names[0]);
+    fixture.path = pending;
+    fixture.generation = generation;
+    services.context = &fixture;
+    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_INVALID_SOURCE);
+    CHECK(detail == names[0] && !fixture.reserve_calls && !fixture.errors);
+#ifndef _WIN32
+    CHECK(symlink("absent.3cn", archive) == 0);
+    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_INVALID_SOURCE);
+    CHECK(detail == names[0] && !fixture.reserve_calls && !fixture.errors);
+    CHECK(mm_native_remove_entry_utf8(archive, &error) == 1);
+    {
+        char first[1024], second[1024];
+        void *duplicate;
+        iso_fixture_path(first, sizeof(first), source, "Extra.txt");
+        iso_fixture_path(second, sizeof(second), source, "extra.TXT");
+        write_pack_fixture(first, "first");
+        duplicate = mm_native_file_create_output(second);
+        if (duplicate)
+        {
+            CHECK(mm_native_file_close_checked(duplicate));
+            CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_AMBIGUOUS_SOURCE);
+            CHECK(!detail && !fixture.reserve_calls && !fixture.errors);
+            CHECK(mm_native_remove_entry_utf8(second, &error) == 1);
+        }
+        CHECK(mm_native_remove_entry_utf8(first, &error) == 1);
+    }
+#endif
+    CHECK(mm_native_path_exists_utf8(parent, &error) == 0);
+    write_pack_fixture(archive, "not a content archive");
+    fixture.expected_error = MM_MANAGED_FILE_ARCHIVE_INDEX;
+    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_HOST_ERROR);
+    CHECK(fixture.reserve_calls == 1 && fixture.errors == 1 && mm_native_path_exists_utf8(pending, &error) == 0);
+    fixture.occupy = 1;
+    fixture.expected_error = MM_MANAGED_FILE_COPY;
+    CHECK(mm_managed_stage(root, source, &definition, &services, &detail) == MM_MANAGED_HOST_ERROR);
+    CHECK(fixture.reserve_calls == 2 && fixture.errors == 2);
+    sentinel = mm_native_stdio_open_input_utf8(output);
+    CHECK(sentinel && fgetc(sentinel) == 'f' && fclose(sentinel) == 0);
+    CHECK(mm_native_stage_remove_tree(stage));
+}
+
 static void test_pack_inspection_and_retirement(void)
 {
     static const char *const names[] = {"owned.3CN", "changed.3CN"};
@@ -597,6 +695,7 @@ int main(void)
 {
     test_generation_paths();
     test_directory_publication();
+    test_folder_admission();
     test_pack_inspection_and_retirement();
     test_iso_staging();
     test_commit();

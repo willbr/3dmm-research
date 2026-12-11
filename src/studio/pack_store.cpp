@@ -1,20 +1,15 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_packs.h"
-#include "pack_archive.h"
-#include "pack_hash.h"
 #include "mm/file_identity.hpp"
 #include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
 #include "mm/stock_content.h"
 #include "mm/stock_iso_diagnostics.hpp"
-#include <algorithm>
 #include <cstdlib>
 #include <exception>
-#include <fstream>
 #include <memory>
 #include <random>
 #include <stdexcept>
-#include <vector>
 namespace StudioPacks
 {
 namespace
@@ -37,33 +32,6 @@ const MMStockExpansionDefinition &Def(Id id)
     if (const auto *definition = mm_stock_expansion_definition(static_cast<MMStockExpansion>(id)))
         return *definition;
     throw std::out_of_range("Unknown stock expansion");
-}
-std::vector<const char *> NamePointers(const std::vector<std::string> &names)
-{
-    std::vector<const char *> pointers;
-    pointers.reserve(names.size());
-    for (const auto &name : names)
-        pointers.push_back(name.c_str());
-    return pointers;
-}
-MMWide FileSize(const fs::path &path)
-{
-    const auto size = fs::file_size(path);
-    return {static_cast<MMU32>(size), mm_signed_word(static_cast<MMU32>(size >> 32))};
-}
-void FileInfo(const fs::path &path, bool withSize, MMManagedFileInfo &out)
-{
-    const auto status = fs::symlink_status(path);
-    if (!fs::exists(status))
-        out.type = MM_MANAGED_MISSING;
-    else if (fs::is_regular_file(status))
-    {
-        out.type = MM_MANAGED_REGULAR;
-        if (withSize)
-            out.size = FileSize(path);
-    }
-    else
-        out.type = MM_MANAGED_OTHER;
 }
 struct ManagedFiles
 {
@@ -135,6 +103,19 @@ struct ManagedFiles
                 throw std::runtime_error(std::string("Cannot hash file: ") + path);
             case MM_MANAGED_FILE_HASH_READ:
                 throw std::runtime_error("Cannot finish hashing file");
+            case MM_MANAGED_DIRECTORY_SCAN:
+                throw fs::filesystem_error("directory_iterator", fs::u8path(path), MM::NativeFileError(error));
+            case MM_MANAGED_FILE_COPY:
+                throw fs::filesystem_error("copy_file", fs::u8path(path), fs::u8path(other),
+                                           MM::NativeFileError(error));
+            case MM_MANAGED_FILE_ARCHIVE_INDEX:
+                throw std::runtime_error(std::string("Invalid content archive: ") + path);
+            case MM_MANAGED_FILE_ARCHIVE_GRAPH:
+                throw std::runtime_error("Content archive has an invalid child graph");
+            case MM_MANAGED_FILE_ARCHIVE_PAYLOAD:
+                throw std::runtime_error("Cannot decode content archive: " + fs::u8path(path).filename().u8string());
+            case MM_MANAGED_FILE_MANIFEST_WRITE:
+                throw std::runtime_error("Cannot save the pack manifest");
             }
             return 0;
         });
@@ -152,15 +133,6 @@ struct ManagedFiles
         return static_cast<ManagedFiles *>(context)->Attempt([&](const fs::path &path) {
             if (path != fs::u8path(directory))
                 throw std::runtime_error("Invalid staged pack path");
-            return 1;
-        });
-    }
-
-    static int HashOwned(void *context, const char *name, char *out)
-    {
-        return static_cast<ManagedFiles *>(context)->Attempt([&](const fs::path &directory) {
-            const auto digest = HashFile(directory / name);
-            std::copy_n(digest.c_str(), MM_SHA256_TEXT_BYTES, out);
             return 1;
         });
     }
@@ -198,34 +170,11 @@ struct ManagedFiles
             std::rethrow_exception(failure);
         }
     }
-
-
 };
-void ValidateArchive(const fs::path &path, MMU32 maxPackedBytes)
-{
-    const auto result = CheckArchive(path, maxPackedBytes, false);
-    if (result == MM_CHUNK_ARCHIVE_GRAPH)
-        throw std::runtime_error("Content archive has an invalid child graph");
-    if (result == MM_CHUNK_ARCHIVE_PAYLOAD)
-        throw std::runtime_error("Cannot decode content archive: " + path.filename().u8string());
-    if (result != MM_CHUNK_ARCHIVE_OK)
-        throw std::runtime_error("Invalid content archive: " + path.filename().u8string());
-}
-
 struct FolderStaging
 {
     Staged &stage;
-    const std::vector<fs::path> &sourcePaths;
     ManagedFiles files;
-
-    static int SourceInfo(void *context, std::size_t index, MMManagedFileInfo *out)
-    {
-        auto &binding = *static_cast<FolderStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &) {
-            FileInfo(binding.sourcePaths[index], true, *out);
-            return 1;
-        });
-    }
 
     static const char *Generate(void *context)
     {
@@ -240,8 +189,7 @@ struct FolderStaging
     static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
                                const char *other, int error)
     {
-        static_cast<FolderStaging *>(context)->files.DirectoryError(operation, path, other, error,
-                                                                   "Pack staging directory already exists");
+        ManagedFiles::OperationError(&static_cast<FolderStaging *>(context)->files, operation, path, other, error);
     }
 
     static int StagePath(void *context, const char *directory)
@@ -251,53 +199,6 @@ struct FolderStaging
             binding.stage.path = fs::u8path(directory);
             return 1;
         });
-    }
-
-    static int Copy(void *context, std::size_t index, const char *name)
-    {
-        auto &binding = *static_cast<FolderStaging *>(context);
-        return binding.files.Attempt([&](const fs::path &directory) {
-            fs::copy_file(binding.sourcePaths[index], directory / name);
-            return 1;
-        });
-    }
-
-    static int Validate(void *context, const char *name, MMU32 maxPackedBytes)
-    {
-        return static_cast<FolderStaging *>(context)->files.Attempt([&](const fs::path &directory) {
-            ValidateArchive(directory / name, maxPackedBytes);
-            return 1;
-        });
-    }
-
-    static int Size(void *context, const char *name, MMWide *out)
-    {
-        return static_cast<FolderStaging *>(context)->files.Attempt([&](const fs::path &directory) {
-            *out = FileSize(directory / name);
-            return 1;
-        });
-    }
-
-    static int Hash(void *context, const char *name, char *out)
-    {
-        return ManagedFiles::HashOwned(&static_cast<FolderStaging *>(context)->files, name, out);
-    }
-
-    static int WriteManifest(void *context, const char *text, std::size_t bytes)
-    {
-        return static_cast<FolderStaging *>(context)->files.Attempt([&](const fs::path &directory) {
-            std::ofstream stream(directory / "pack.json", std::ios::binary);
-            stream.write(text, bytes);
-            stream.close();
-            if (!stream)
-                throw std::runtime_error("Cannot save the pack manifest");
-            return 1;
-        });
-    }
-
-    MMManagedStageServices Services()
-    {
-        return {this, SourceInfo, Generate, DirectoryError, StagePath, Copy, Validate, Size, Hash, WriteManifest};
     }
 };
 
@@ -460,21 +361,13 @@ Info Store::Inspect(Id id, const Preference &preference, bool hashes) const
 }
 Staged Store::StageFolder(Id id, const fs::path &source)
 {
-    std::vector<fs::path> sourcePaths;
-    std::vector<std::string> sourceNames;
-    for (const auto &entry : fs::directory_iterator(source))
-    {
-        sourcePaths.push_back(entry.path());
-        sourceNames.push_back(entry.path().filename().u8string());
-    }
-    const auto inputs = NamePointers(sourceNames);
-    const auto &definition = Def(id);
     Staged stage{id, {}, {}};
-    FolderStaging binding{stage, sourcePaths, {stage.path, {}}};
-    const auto services = binding.Services();
+    FolderStaging binding{stage, {stage.path, {}}};
+    const MMManagedStageServices services{&binding, FolderStaging::Generate, FolderStaging::DirectoryError,
+                                           FolderStaging::StagePath};
     const char *detail = nullptr;
-    const auto result = mm_managed_stage(root.u8string().c_str(), definition.key, definition.archives,
-                                        definition.archive_count, inputs.data(), inputs.size(), &services, &detail);
+    const auto result = mm_managed_stage(root.u8string().c_str(), source.u8string().c_str(), &Def(id),
+                                         &services, &detail);
     binding.files.Check(result, detail);
     return stage;
 }

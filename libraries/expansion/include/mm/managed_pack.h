@@ -38,55 +38,37 @@ extern "C"
                                              const char **detail);
     void mm_managed_manifest_destroy(MMManagedManifest *);
 
-    typedef enum MMManagedFileType
-    {
-        MM_MANAGED_MISSING,
-        MM_MANAGED_REGULAR,
-        MM_MANAGED_OTHER
-    } MMManagedFileType;
-
-    typedef struct MMManagedFileInfo
-    {
-        MMManagedFileType type;
-        MMWide size;
-    } MMManagedFileInfo;
-
     typedef enum MMManagedDirectoryOperation
     {
         MM_MANAGED_DIRECTORY_GENERATION, MM_MANAGED_DIRECTORY_LINK, MM_MANAGED_DIRECTORY_OUTSIDE_ROOT,
         MM_MANAGED_DIRECTORY_CREATE_PARENT, MM_MANAGED_DIRECTORY_CANONICAL, MM_MANAGED_DIRECTORY_CREATE,
         MM_MANAGED_DIRECTORY_COLLISION, MM_MANAGED_DIRECTORY_REMOVE, MM_MANAGED_DIRECTORY_PATH_STATUS,
         MM_MANAGED_DIRECTORY_PUBLISH_COLLISION, MM_MANAGED_DIRECTORY_RENAME, MM_MANAGED_DIRECTORY_EXISTS,
-        MM_MANAGED_DIRECTORY_IS_EMPTY, MM_MANAGED_FILE_SIZE, MM_MANAGED_FILE_HASH_OPEN, MM_MANAGED_FILE_HASH_READ
+        MM_MANAGED_DIRECTORY_IS_EMPTY, MM_MANAGED_FILE_SIZE, MM_MANAGED_FILE_HASH_OPEN, MM_MANAGED_FILE_HASH_READ,
+        MM_MANAGED_DIRECTORY_SCAN, MM_MANAGED_FILE_COPY, MM_MANAGED_FILE_ARCHIVE_INDEX, MM_MANAGED_FILE_ARCHIVE_GRAPH,
+        MM_MANAGED_FILE_ARCHIVE_PAYLOAD, MM_MANAGED_FILE_MANIFEST_WRITE
     } MMManagedDirectoryOperation;
 
     /* Borrow path details until the callback returns. Other identifies an ISO
-     * cleanup leaf or the destination for a failed rename. */
+     * cleanup leaf or the destination for a failed copy or rename. */
     typedef void (*MMManagedDirectoryError)(void *, MMManagedDirectoryOperation, const char *path,
                                             const char *other, int native_error);
 
     typedef struct MMManagedStageServices
     {
         void *context;
-        int (*source_info)(void *, size_t source_index, MMManagedFileInfo *);
         /* Supply the generation after source admission. Lend it to this call. */
         const char *(*new_generation)(void *);
         MMManagedDirectoryError directory_error;
         /* Bind a successfully reserved stage before the first copy. */
         int (*stage_path)(void *, const char *);
-        int (*copy_file)(void *, size_t source_index, const char *name);
-        int (*validate_archive)(void *, const char *name, MMU32 max_packed_bytes);
-        int (*file_size)(void *, const char *name, MMWide *);
-        int (*hash_file)(void *, const char *name, char digest[MM_SHA256_TEXT_BYTES]);
-        int (*write_manifest)(void *, const char *text, size_t bytes);
     } MMManagedStageServices;
 
-    /* Input names follow the host enumeration order and borrow the caller's
-     * storage. Validate every required source before reserving a directory.
-     * On an invalid source, detail is the borrowed canonical filename. */
-    MMManagedResult mm_managed_stage(const char *root, const char *pack, const char *const *names, size_t count,
-                                     const char *const *inputs, size_t input_count, const MMManagedStageServices *,
-                                     const char **detail);
+    /* Inventory source and validate each required file before reserving a
+     * pending generation. On an invalid source, detail is its borrowed
+     * canonical filename. */
+    MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *,
+                                     const MMManagedStageServices *, const char **detail);
 
     typedef enum MMManagedPathResult
     {

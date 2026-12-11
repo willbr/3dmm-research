@@ -96,6 +96,11 @@ int mm_native_remove_stage_entry_utf8(const char *parent, const char *stage, con
 /* Remove one entry without following its final link. Directories must be
  * empty. Return one on removal, zero if absent, or minus one with a native error. */
 int mm_native_remove_entry_utf8(const char *path, int *error);
+/* Copy a regular file to a new path, preserving source access bits on POSIX
+ * and the native copy attributes on Windows. Return zero or a native error.
+ * Set cleanup when the copy created the output or may have left a partial
+ * output on failure. A detected destination collision has no cleanup. */
+int mm_native_copy_file_utf8(const char *source, const char *destination, int *cleanup);
 /* Rename a directory on its filesystem using the operating system's
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */

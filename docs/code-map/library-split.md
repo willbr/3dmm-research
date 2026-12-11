@@ -566,11 +566,12 @@ manifests through native text streams. It inspects installed archive sizes
 and digests, verifies pending digests before publication, and retires owned
 files through the native nonrecursive removal service. Studio compares the
 pending path with its staged handle and formats native diagnostics.
-`managed_stage.c` selects the source archives, reserves the pending
-generation, and sequences archive staging and failure cleanup. It produces
-the ownership manifest in the existing JSON layout. The Studio store
-enumerates source paths, supplies generation entropy, copies and opens the
-archives, and writes the manifest bytes.
+`managed_stage.c` enumerates the UTF-8 source directory and rejects
+case-folded ambiguities before reserving a pending generation. It copies
+stock archives to canonical names, validates the compact archive graph and
+payloads, hashes the staged files, and writes the existing ownership JSON
+through checked native output. Studio supplies generation entropy, path
+conversion and diagnostics.
 `managed_preferences.c` owns the stock setting keys and source defaults,
 generation identifiers, and compact settings JSON. The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric

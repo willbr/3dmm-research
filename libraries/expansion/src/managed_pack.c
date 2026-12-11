@@ -2,6 +2,7 @@
 #include "mm/managed_pack.h"
 #include "mm/native_path.h"
 #include "mm/native_stdio.h"
+#include "managed_files.h"
 #include "managed_path.h"
 #include "package_json.h"
 #include "stock_files.h"
@@ -255,27 +256,27 @@ static MMManagedResult file_error(const ManagedDirectory *directory, MMManagedDi
     return MM_MANAGED_HOST_ERROR;
 }
 
-static MMManagedResult file_type(const ManagedDirectory *directory, const char *path, MMManagedFileType *type)
+MMManagedResult mm_managed_file_type(const char *path, MMManagedFileType *type, MMManagedDirectoryError report,
+                                     void *context)
 {
     int error, status = mm_native_path_symlink_status_utf8(path, &error);
-    if (status < 0)
-        return file_error(directory, MM_MANAGED_DIRECTORY_PATH_STATUS, path, error);
-    if (status)
+    if (status > 0)
         *type = MM_MANAGED_OTHER;
-    else
+    else if (!status)
     {
         status = mm_native_path_is_regular_utf8(path, &error);
-        if (status < 0)
-            return file_error(directory, MM_MANAGED_DIRECTORY_PATH_STATUS, path, error);
-        if (status)
+        if (status > 0)
             *type = MM_MANAGED_REGULAR;
-        else
+        else if (!status)
         {
             status = mm_native_path_exists_utf8(path, &error);
-            if (status < 0)
-                return file_error(directory, MM_MANAGED_DIRECTORY_PATH_STATUS, path, error);
             *type = status ? MM_MANAGED_OTHER : MM_MANAGED_MISSING;
         }
+    }
+    if (status < 0)
+    {
+        report(context, MM_MANAGED_DIRECTORY_PATH_STATUS, path, NULL, error);
+        return MM_MANAGED_HOST_ERROR;
     }
     return MM_MANAGED_OK;
 }
@@ -290,7 +291,7 @@ static MMManagedResult load_manifest(const ManagedDirectory *directory, const ch
     size_t bytes;
     int error;
     MMManagedFileType type;
-    MMManagedResult result = file_type(directory, path, &type);
+    MMManagedResult result = mm_managed_file_type(path, &type, directory->report, directory->context);
     if (result != MM_MANAGED_OK)
         return result;
     if (type != MM_MANAGED_REGULAR)
@@ -318,24 +319,40 @@ static MMManagedResult load_manifest(const ManagedDirectory *directory, const ch
     return result;
 }
 
-static MMManagedResult check_digest(const ManagedDirectory *directory, const char *path, const OwnedFile *owned)
+MMManagedResult mm_managed_hash_file(const char *path, char digest[MM_SHA256_TEXT_BYTES],
+                                     MMManagedDirectoryError report, void *context)
 {
     MMSha256 hash;
-    char digest[MM_SHA256_TEXT_BYTES], buffer[65536];
+    char buffer[65536];
     size_t count;
     int complete;
     FILE *file = mm_native_stdio_open_input_utf8(path);
     if (!file)
-        return file_error(directory, MM_MANAGED_FILE_HASH_OPEN, path, 0);
+    {
+        report(context, MM_MANAGED_FILE_HASH_OPEN, path, NULL, 0);
+        return MM_MANAGED_HOST_ERROR;
+    }
     mm_sha256_init(&hash);
     while ((count = fread(buffer, 1, sizeof(buffer), file)) != 0)
         mm_sha256_update(&hash, buffer, count);
     complete = feof(file) && !ferror(file);
     fclose(file);
     if (!complete)
-        return file_error(directory, MM_MANAGED_FILE_HASH_READ, path, 0);
+    {
+        report(context, MM_MANAGED_FILE_HASH_READ, path, NULL, 0);
+        return MM_MANAGED_HOST_ERROR;
+    }
     mm_sha256_digest(&hash, digest);
-    return memcmp(digest, owned->digest, MM_SHA256_TEXT_BYTES - 1) ? MM_MANAGED_FILE_CHANGED : MM_MANAGED_OK;
+    return MM_MANAGED_OK;
+}
+
+static MMManagedResult check_digest(const ManagedDirectory *directory, const char *path, const OwnedFile *owned)
+{
+    char digest[MM_SHA256_TEXT_BYTES];
+    const MMManagedResult result = mm_managed_hash_file(path, digest, directory->report, directory->context);
+    if (result != MM_MANAGED_OK)
+        return result;
+    return memcmp(digest, owned->digest, sizeof(digest) - 1) ? MM_MANAGED_FILE_CHANGED : MM_MANAGED_OK;
 }
 
 static MMManagedResult verify_file(const ManagedDirectory *directory, const char *path, const OwnedFile *file,
@@ -346,7 +363,7 @@ static MMManagedResult verify_file(const ManagedDirectory *directory, const char
         MMManagedFileType type;
         MMWide size;
         int error;
-        const MMManagedResult result = file_type(directory, path, &type);
+        const MMManagedResult result = mm_managed_file_type(path, &type, directory->report, directory->context);
         if (result != MM_MANAGED_OK)
             return result;
         if (type != MM_MANAGED_REGULAR)
@@ -421,7 +438,7 @@ static MMManagedResult retire_file(const ManagedDirectory *directory, const Owne
     char *path = mm_stock_path_utf8(directory->path, file->name);
     if (!path)
         return MM_MANAGED_MEMORY;
-    result = file_type(directory, path, &type);
+    result = mm_managed_file_type(path, &type, directory->report, directory->context);
     if (result == MM_MANAGED_OK && type != MM_MANAGED_MISSING)
     {
         result = type == MM_MANAGED_REGULAR ? check_digest(directory, path, file) : MM_MANAGED_FILE_CHANGED;

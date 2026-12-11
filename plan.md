@@ -6539,8 +6539,15 @@ unowned entries, and leaves the manifest available when a removal fails.
 Publication uses the same manifest reader and digest checker. Studio
 supplies the staged-path comparison and formats native errors.
 
-Next, move managed-folder source enumeration, archive copy and validation,
-and manifest writing to native C89 services.
+C89 now enumerates UTF-8 source directories, checks for case-folded name
+collisions, and admits the stock archives before reserving a generation.
+It copies archives to canonical names, validates the compact archive index,
+graph and payloads, hashes the staged files, and writes the ownership manifest
+through checked native output. Studio supplies generation entropy, path
+conversion and diagnostics for folder staging.
+
+Next, call the native managed-folder staging and retirement directly from
+the managed ISO workflow so import rollback also stays in C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

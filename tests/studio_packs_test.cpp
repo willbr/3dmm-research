@@ -1,10 +1,11 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_packs.h"
-#include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/managed_pack.h"
 #include "mm/nick_expansion.h"
 #include "mm/stock_content.h"
+#include "mm/sha256.h"
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -30,6 +31,37 @@ void Check(bool value)
 {
     if (!value)
         throw std::runtime_error("Pack test failed");
+}
+
+std::string Digest(const MMSha256 &hash)
+{
+    char text[MM_SHA256_TEXT_BYTES];
+    mm_sha256_digest(&hash, text);
+    return text;
+}
+
+std::string Hash(const void *bytes, std::size_t size)
+{
+    MMSha256 hash;
+    mm_sha256_init(&hash);
+    mm_sha256_update(&hash, bytes, size);
+    return Digest(hash);
+}
+
+std::string HashFile(const fs::path &path)
+{
+    std::ifstream stream(path, std::ios::binary);
+    Check(bool(stream));
+    MMSha256 hash;
+    mm_sha256_init(&hash);
+    std::array<char, 65536> buffer;
+    while (stream)
+    {
+        stream.read(buffer.data(), buffer.size());
+        mm_sha256_update(&hash, buffer.data(), std::size_t(stream.gcount()));
+    }
+    Check(stream.eof());
+    return Digest(hash);
 }
 template <class F> void Reject(F action)
 {

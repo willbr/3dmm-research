@@ -189,6 +189,11 @@ inventory the replacement input directory. The replacement operation
 tests each entry as a regular file and rejects symbolic links. The archive
 rename service preserves normal replacement behavior and reports the native
 error.
+Managed-folder staging uses the same visitor to match canonical archive
+names. The UTF-8 file copy leaves occupied destinations in place. Windows
+uses the native copy attributes, and POSIX preserves source permission bits.
+The manifest is written through an exclusive output and the close result is
+checked before the stage is returned.
 ISO stage reservation uses ordinary directory permissions and treats a
 directory at the reserved name as a collision. Cleanup uses the canonical
 parent recorded at reservation, retaining the Windows extended path for

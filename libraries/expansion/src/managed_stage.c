@@ -1,8 +1,10 @@
 /* Licensed under the MIT License. */
 #include "mm/iso9660.h"
 #include "mm/managed_pack.h"
+#include "mm/chunk_storage.h"
 #include "mm/native_files.h"
 #include "mm/native_path.h"
+#include "managed_files.h"
 #include "managed_path.h"
 #include "package_json.h"
 #include "stock_files.h"
@@ -12,15 +14,17 @@
 #define SOURCE_LIMIT (256UL * 1024 * 1024)
 #define ARCHIVE_LIMIT (128UL * 1024 * 1024)
 
-typedef struct InputName
+typedef struct SourceNames
 {
-    const char *name;
-    size_t index;
-} InputName;
+    const char *path;
+    const MMManagedStageServices *services;
+    const char **names;
+    size_t count, capacity;
+} SourceNames;
 
 typedef struct StagedFile
 {
-    size_t source;
+    char *source;
     MMWide size;
     char digest[MM_SHA256_TEXT_BYTES];
 } StagedFile;
@@ -35,59 +39,100 @@ static MMManagedResult prepare_stage(const char *root, const char *folder, const
 
 static int compare_inputs(const void *first, const void *second)
 {
-    return mm_iso_compare_names(((const InputName *)first)->name, ((const InputName *)second)->name);
+    return mm_iso_compare_names(*(const char *const *)first, *(const char *const *)second);
 }
 
-static MMManagedResult find_sources(const char *const *names, size_t count, const char *const *inputs,
-                                    size_t input_count, const MMManagedStageServices *services, StagedFile *files,
-                                    const char **detail)
+static int collect_source(void *context, const char *name)
 {
-    InputName *sorted = NULL;
-    size_t index;
-    MMManagedResult result = MM_MANAGED_OK;
-    if (input_count)
+    SourceNames *source = context;
+    char *copy;
+    if (source->count == source->capacity)
     {
-        if (input_count > (size_t)-1 / sizeof(*sorted))
-            return MM_MANAGED_MEMORY;
-        sorted = (InputName *)malloc(input_count * sizeof(*sorted));
-        if (!sorted)
-            return MM_MANAGED_MEMORY;
-        for (index = 0; index < input_count; ++index)
-        {
-            sorted[index].name = inputs[index];
-            sorted[index].index = index;
-        }
-        qsort(sorted, input_count, sizeof(*sorted), compare_inputs);
-        for (index = 1; index < input_count; ++index)
-            if (!compare_inputs(sorted + index - 1, sorted + index))
+        const char **grown;
+        const size_t capacity = source->capacity ? source->capacity * 2 : 16;
+        if (capacity < source->capacity || capacity > (size_t)-1 / sizeof(*grown))
+            return 0;
+        grown = realloc(source->names, capacity * sizeof(*grown));
+        if (!grown)
+            return 0;
+        source->names = grown;
+        source->capacity = capacity;
+    }
+    copy = mm_stock_path_utf8("", name);
+    if (!copy)
+        return 0;
+    source->names[source->count++] = copy;
+    return 1;
+}
+
+static void source_scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int error)
+{
+    const SourceNames *source = context;
+    (void)operation;
+    (void)leaf;
+    source->services->directory_error(source->services->context, MM_MANAGED_DIRECTORY_SCAN, source->path, NULL, error);
+}
+
+static MMManagedResult check_source(const SourceNames *source, const char *name, StagedFile *file)
+{
+    const MMManagedStageServices *services = source->services;
+    const char *const *input;
+    MMManagedFileType type;
+    MMWide size;
+    int error;
+    MMManagedResult result;
+    input = source->count ? bsearch(&name, source->names, source->count, sizeof(*source->names), compare_inputs) : NULL;
+    if (!input)
+        return MM_MANAGED_INVALID_SOURCE;
+    file->source = mm_stock_path_utf8(source->path, *input);
+    if (!file->source)
+        return MM_MANAGED_MEMORY;
+    result = mm_managed_file_type(file->source, &type, services->directory_error, services->context);
+    if (result != MM_MANAGED_OK)
+        return result;
+    if (type != MM_MANAGED_REGULAR)
+        return MM_MANAGED_INVALID_SOURCE;
+    error = mm_native_path_file_size_utf8(file->source, &size);
+    if (error)
+    {
+        services->directory_error(services->context, MM_MANAGED_FILE_SIZE, file->source, NULL, error);
+        return MM_MANAGED_HOST_ERROR;
+    }
+    return size.high || !size.low || size.low > SOURCE_LIMIT ? MM_MANAGED_INVALID_SOURCE : MM_MANAGED_OK;
+}
+
+static MMManagedResult find_sources(const char *path, const MMStockExpansionDefinition *definition,
+                                    const MMManagedStageServices *services, StagedFile *files, const char **detail)
+{
+    SourceNames source = {NULL, NULL, NULL, 0, 0};
+    size_t index;
+    int visited;
+    MMManagedResult result = MM_MANAGED_OK;
+    source.path = path;
+    source.services = services;
+    visited = mm_native_visit_entries_utf8(path, collect_source, source_scan_error, &source);
+    if (visited != 1)
+        result = visited < 0 ? MM_MANAGED_HOST_ERROR : MM_MANAGED_MEMORY;
+    if (result == MM_MANAGED_OK && source.count > 1)
+    {
+        qsort(source.names, source.count, sizeof(*source.names), compare_inputs);
+        for (index = 1; index < source.count; ++index)
+            if (!compare_inputs(source.names + index - 1, source.names + index))
             {
                 result = MM_MANAGED_AMBIGUOUS_SOURCE;
-                goto done;
+                break;
             }
     }
-    for (index = 0; index < count; ++index)
+    for (index = 0; index < definition->archive_count && result == MM_MANAGED_OK; ++index)
     {
-        InputName key = {NULL, 0};
-        const InputName *input;
-        MMManagedFileInfo info;
-        key.name = names[index];
-        input = sorted ? (const InputName *)bsearch(&key, sorted, input_count, sizeof(*sorted), compare_inputs) : NULL;
-        if (input && !services->source_info(services->context, input->index, &info))
-        {
-            result = MM_MANAGED_HOST_ERROR;
-            break;
-        }
-        if (!input || info.type != MM_MANAGED_REGULAR || info.size.high || !info.size.low ||
-            info.size.low > SOURCE_LIMIT)
-        {
-            *detail = names[index];
-            result = MM_MANAGED_INVALID_SOURCE;
-            break;
-        }
-        files[index].source = input->index;
+        const char *name = definition->archives[index];
+        result = check_source(&source, name, &files[index]);
+        if (result == MM_MANAGED_INVALID_SOURCE)
+            *detail = name;
     }
-done:
-    free(sorted);
+    for (index = 0; index < source.count; ++index)
+        free((void *)source.names[index]);
+    free(source.names);
     return result;
 }
 
@@ -115,10 +160,30 @@ static void append_size(sqlite3_str *out, MMWide size)
     sqlite3_str_append(out, start, (int)(decimal + sizeof(decimal) - start));
 }
 
-static MMManagedResult save_manifest(const char *pack, const char *const *names, size_t count, const StagedFile *files,
-                                     const MMManagedStageServices *services, int *attempted)
+static MMManagedResult write_manifest(const char *directory, const char *text, size_t length,
+                                      const MMManagedStageServices *services, int *created)
+{
+    char *path = mm_stock_path_utf8(directory, "pack.json");
+    void *file;
+    int written, closed;
+    if (!path)
+        return MM_MANAGED_MEMORY;
+    file = mm_native_file_create_output(path);
+    *created = file != NULL;
+    written = file && mm_native_file_write_exact(file, text, length);
+    closed = mm_native_file_close_checked(file);
+    if (!written || !closed)
+        services->directory_error(services->context, MM_MANAGED_FILE_MANIFEST_WRITE, path, NULL, 0);
+    free(path);
+    return written && closed ? MM_MANAGED_OK : MM_MANAGED_HOST_ERROR;
+}
+
+static MMManagedResult save_manifest(const char *directory, const MMStockExpansionDefinition *definition,
+                                     const StagedFile *files, const MMManagedStageServices *services, int *created)
 {
     sqlite3_str *out = sqlite3_str_new(NULL);
+    const char *const *names = definition->archives;
+    const size_t count = definition->archive_count;
     char *text;
     int length, status;
     size_t index;
@@ -139,7 +204,7 @@ static MMManagedResult save_manifest(const char *pack, const char *const *names,
     if (count)
         sqlite3_str_appendall(out, "\n  ");
     sqlite3_str_appendall(out, "],\n  \"pack\": ");
-    mm_package_json_append_string(out, pack, strlen(pack));
+    mm_package_json_append_string(out, definition->key, strlen(definition->key));
     sqlite3_str_appendall(out, ",\n  \"schema\": \"3dmm-managed-pack-1\"\n}\n");
     status = sqlite3_str_errcode(out);
     length = sqlite3_str_length(out);
@@ -149,36 +214,83 @@ static MMManagedResult save_manifest(const char *pack, const char *const *names,
     else if (!text)
         result = MM_MANAGED_MEMORY;
     else
-    {
-        *attempted = 1;
-        result =
-            services->write_manifest(services->context, text, (size_t)length) ? MM_MANAGED_OK : MM_MANAGED_HOST_ERROR;
-    }
+        result = write_manifest(directory, text, (size_t)length, services, created);
     sqlite3_free(text);
     return result;
 }
 
-MMManagedResult mm_managed_stage(const char *root, const char *pack, const char *const *names, size_t count,
-                                 const char *const *inputs, size_t input_count, const MMManagedStageServices *services,
-                                 const char **detail)
+static MMChunkArchiveResult validate_archive(const char *path)
+{
+    const unsigned short one = 1;
+    MMChunkPolicy policy = {0, 0, 516};
+    MMNativeOpenOptions options;
+    MMReadStream stream;
+    MMChunkArchiveResult result = MM_CHUNK_ARCHIVE_INDEX;
+    void *file;
+    policy.native_big_endian = *(const unsigned char *)&one == 0;
+    mm_native_open_options_init(&options);
+    options.deny_write = 0;
+    file = mm_native_file_open_utf8(path, &options);
+    if (mm_native_file_read_stream(file, &stream))
+        result = mm_chunk_archive_validate(&stream, &policy, ARCHIVE_LIMIT, 0);
+    mm_native_file_close(file);
+    return result;
+}
+
+static MMManagedResult stage_archive(const char *directory, const char *name, StagedFile *file,
+                                     const MMManagedStageServices *services, int *cleanup)
 {
     void *context = services->context;
+    MMManagedDirectoryError report = services->directory_error;
+    MMChunkArchiveResult archive;
+    MMManagedDirectoryOperation operation;
+    int error;
+    MMManagedResult result = MM_MANAGED_HOST_ERROR;
+    char *path = mm_stock_path_utf8(directory, name);
+    *cleanup = 0;
+    if (!path)
+        return MM_MANAGED_MEMORY;
+    error = mm_native_copy_file_utf8(file->source, path, cleanup);
+    if (error)
+        report(context, MM_MANAGED_FILE_COPY, file->source, path, error);
+    else if ((archive = validate_archive(path)) != MM_CHUNK_ARCHIVE_OK)
+    {
+        operation = MM_MANAGED_FILE_ARCHIVE_INDEX;
+        if (archive == MM_CHUNK_ARCHIVE_GRAPH)
+            operation = MM_MANAGED_FILE_ARCHIVE_GRAPH;
+        else if (archive == MM_CHUNK_ARCHIVE_PAYLOAD)
+            operation = MM_MANAGED_FILE_ARCHIVE_PAYLOAD;
+        report(context, operation, path, NULL, 0);
+    }
+    else if ((error = mm_native_path_file_size_utf8(path, &file->size)) != 0)
+        report(context, MM_MANAGED_FILE_SIZE, path, NULL, error);
+    else
+        result = mm_managed_hash_file(path, file->digest, report, context);
+    free(path);
+    return result;
+}
+
+MMManagedResult mm_managed_stage(const char *root, const char *source, const MMStockExpansionDefinition *definition,
+                                 const MMManagedStageServices *services, const char **detail)
+{
+    void *context = services->context;
+    const size_t count = definition->archive_count;
     StagedFile *files = NULL;
     StageDirectory directory = {NULL, NULL};
     const char *generation;
     size_t index, copied = 0;
-    int manifest_attempted = 0;
+    int manifest_created = 0;
     MMManagedResult result;
     *detail = NULL;
     if (count)
     {
         if (count > (size_t)-1 / sizeof(*files))
             return MM_MANAGED_MEMORY;
-        files = (StagedFile *)malloc(count * sizeof(*files));
+        files = calloc(count, sizeof(*files));
         if (!files)
             return MM_MANAGED_MEMORY;
     }
-    result = find_sources(names, count, inputs, input_count, services, files, detail);
+    result = find_sources(source, definition, services, files, detail);
     if (result != MM_MANAGED_OK)
         goto done;
     generation = services->new_generation(context);
@@ -194,27 +306,25 @@ MMManagedResult mm_managed_stage(const char *root, const char *pack, const char 
         result = MM_MANAGED_HOST_ERROR;
     for (index = 0; index < count && result == MM_MANAGED_OK; ++index)
     {
-        const char *name = names[index];
-        StagedFile *file = &files[index];
-        ++copied;
-        if (!services->copy_file(context, file->source, name) ||
-            !services->validate_archive(context, name, ARCHIVE_LIMIT) ||
-            !services->file_size(context, name, &file->size) || !services->hash_file(context, name, file->digest))
-            result = MM_MANAGED_HOST_ERROR;
+        int cleanup;
+        result = stage_archive(directory.output, definition->archives[index], &files[index], services, &cleanup);
+        copied += (size_t)cleanup;
     }
     if (result == MM_MANAGED_OK)
-        result = save_manifest(pack, names, count, files, services, &manifest_attempted);
+        result = save_manifest(directory.output, definition, files, services, &manifest_created);
     if (result != MM_MANAGED_OK)
     {
         for (index = 0; index < copied; ++index)
-            mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, names[index]);
-        if (manifest_attempted)
+            mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, definition->archives[index]);
+        if (manifest_created)
             mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, "pack.json");
         mm_native_remove_stage_entry_utf8(directory.canonical_parent, generation, NULL);
     }
 done:
     free(directory.canonical_parent);
     free(directory.output);
+    for (index = 0; index < count; ++index)
+        free(files[index].source);
     free(files);
     return result;
 }

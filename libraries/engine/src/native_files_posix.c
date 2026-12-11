@@ -669,6 +669,54 @@ int mm_native_path_replace_utf8(const char *source, const char *destination)
 {
     return rename(source, destination) == 0;
 }
+
+int mm_native_copy_file_utf8(const char *source, const char *destination, int *cleanup)
+{
+    struct stat info;
+    unsigned char buffer[65536];
+    ssize_t count;
+    int from, to, error = 0;
+    *cleanup = 0;
+    do { from = open(source, O_RDONLY | O_NONBLOCK | O_NOFOLLOW); } while (from < 0 && errno == EINTR);
+    if (from < 0)
+        return errno;
+    if (fstat(from, &info) != 0)
+        error = errno;
+    else if (!S_ISREG(info.st_mode))
+        error = EINVAL;
+    if (!error)
+    {
+        do { to = open(destination, O_WRONLY | O_CREAT | O_EXCL, 0600); } while (to < 0 && errno == EINTR);
+        if (to < 0)
+            error = errno;
+        else
+        {
+            *cleanup = 1;
+            for (;;)
+            {
+                do { count = read(from, buffer, sizeof(buffer)); } while (count < 0 && errno == EINTR);
+                if (count <= 0)
+                {
+                    if (count < 0)
+                        error = errno;
+                    break;
+                }
+                if (!mm_native_file_write(file_handle(to), buffer, (MMU32)count))
+                {
+                    error = errno ? errno : EIO;
+                    break;
+                }
+            }
+            if (!error && fchmod(to, info.st_mode & 07777) != 0)
+                error = errno;
+            if (close(to) != 0 && !error)
+                error = errno;
+        }
+    }
+    close(from);
+    return error;
+}
+
 int mm_native_directory_create_utf8(const char *path, int private_directory, int *error)
 {
     const int code = mkdir(path, private_directory ? 0700 : 0777) == 0 ? 0 : errno;

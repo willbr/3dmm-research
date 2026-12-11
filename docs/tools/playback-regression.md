@@ -50653,3 +50653,27 @@ playback positions on Text Acid from the retail base-game ISO.
 
 Evidence is in `tmp/c89-managed-pack-retirement`. The retail outputs and
 temporary build and playback working files were removed after verification.
+
+### Stage managed folders through native C89 file services (11 December 2026)
+
+The C-only test used a Unicode source path and a case-variant archive name.
+It verified that an incomplete source left the pending root uncreated, an
+invalid archive rolled back its copy, and an occupied output kept its data
+after a failed copy. Linux also checked a dangling source link and a
+case-folded ambiguity between unrelated names. The Studio lifecycle checked
+the generated manifest byte for byte and compared staged archive digests.
+
+The rebuilt Studio matched the prior executable on the managed-pack
+lifecycle and retail imports. All eight Doraemon archives matched the disc
+bytes and all 11,082 Nickelodeon chunks matched the reference decoded pixels
+and metadata. No pending or import generations remained after the runs.
+
+All 51 selected x64 and 22 selected x86 Windows tests passed. The changed C
+sources compiled in strict C89 mode for Windows x86, Linux x64 and arm64
+macOS. The managed runtime passed under Linux x64 QEMU. The Studio adapter
+compiled for arm64 macOS. Marcus was rebuilt and relaunched. SDL Studio and
+headless Marcus matched three seeks and all 240 authored playback positions
+on Text Acid from the retail base-game ISO.
+
+Evidence is in `tmp/c89-managed-folder-io`. Temporary retail, build and
+playback working files were removed after verification.

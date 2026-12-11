@@ -631,8 +631,7 @@ target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89 mm-zip
 add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
 target_link_libraries(mm-v3dmm PUBLIC mm-v3dmm-native PRIVATE mm-native-movie-publish)
-add_library(studio-pack-store STATIC src/studio/pack_store.cpp src/studio/pack_hash.cpp
-  src/studio/pack_archive.cpp)
+add_library(studio-pack-store STATIC src/studio/pack_store.cpp)
 target_sources(studio-pack-store PRIVATE src/studio/vxp_store.cpp src/studio/vmm_content.cpp)
 target_link_libraries(studio-pack-store PUBLIC mm-v3dmm)
 target_link_libraries(studio-pack-store PUBLIC mm-content)
