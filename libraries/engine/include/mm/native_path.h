@@ -24,6 +24,9 @@ int mm_native_path_exists_utf8(const char *path, int *error);
  * zero for a missing target or a different file type, and minus one on
  * lookup failure. Report the native error on failure and zero otherwise. */
 int mm_native_path_is_regular_utf8(const char *path, int *error);
+/* Check the symbolic-link type at the leaf, without following that leaf.
+ * Windows junctions have a distinct type. Return zero if lookup fails. */
+int mm_native_path_is_symlink_utf8(const char *path);
 /* Query the size of a regular file by UTF-8 path, following links. Publish
  * both words on success. This needs only metadata access and leaves the
  * output untouched on failure. */

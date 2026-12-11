@@ -95,12 +95,22 @@ static DWORD wide_path_error(int status)
     return ERROR_INVALID_NAME;
 }
 
-FILE *mm_native_stdio_open_output_utf8(const char *path)
+static FILE *open_stdio_utf8(const char *path, const WCHAR *mode)
 {
     WCHAR *wide = wide_path(path, NULL);
-    FILE *stream = wide ? _wfsopen(wide, L"wb", _SH_DENYNO) : NULL;
+    FILE *stream = wide ? _wfsopen(wide, mode, _SH_DENYNO) : NULL;
     free(wide);
     return stream;
+}
+
+FILE *mm_native_stdio_open_input_utf8(const char *path)
+{
+    return open_stdio_utf8(path, L"rb");
+}
+
+FILE *mm_native_stdio_open_output_utf8(const char *path)
+{
+    return open_stdio_utf8(path, L"wb");
 }
 
 void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)
@@ -139,13 +149,13 @@ void *mm_native_file_open_utf8(const char *path, const MMNativeOpenOptions *o)
     return mm_native_file_open_utf8_result(path, o, NULL);
 }
 
-static HANDLE open_metadata_file(const WCHAR *path, DWORD access, DWORD *error)
+static HANDLE open_metadata_file(const WCHAR *path, DWORD access, DWORD flags, DWORD *error)
 {
     DWORD previous;
     const BOOL changed = SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX,
                                             &previous);
     const HANDLE file = CreateFileW(path, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                    NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+                                    NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | flags, NULL);
     *error = file == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
     if (changed)
         SetThreadErrorMode(previous, NULL);
@@ -155,7 +165,7 @@ static HANDLE open_metadata_file(const WCHAR *path, DWORD access, DWORD *error)
 static int open_identity_path(const WCHAR *path, HANDLE *output)
 {
     DWORD error;
-    const HANDLE file = open_metadata_file(path, 0, &error);
+    const HANDLE file = open_metadata_file(path, 0, 0, &error);
     if (file == INVALID_HANDLE_VALUE)
         return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_DIRECTORY
             ? MM_NATIVE_MISSING : MM_NATIVE_ERROR;
@@ -329,7 +339,7 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     DWORD code;
     if (wide)
     {
-        HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, &code);
+        HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, 0, &code);
         free(wide);
         if (file != INVALID_HANDLE_VALUE)
         {
@@ -388,7 +398,7 @@ static int path_status_utf8(const char *path, int regular, int *error)
         }
         if (code == ERROR_SUCCESS && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
         {
-            HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, &code);
+            HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, 0, &code);
             if (file != INVALID_HANDLE_VALUE)
             {
                 if (regular)
@@ -435,6 +445,28 @@ int mm_native_path_is_regular_utf8(const char *path, int *error)
     return path_status_utf8(path, 1, error);
 }
 
+int mm_native_path_is_symlink_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    int link = 0;
+    if (wide && path_attribute_data(wide, &data) == ERROR_SUCCESS &&
+        (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+    {
+        DWORD error;
+        HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, FILE_FLAG_OPEN_REPARSE_POINT, &error);
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            FILE_ATTRIBUTE_TAG_INFO info;
+            link = GetFileInformationByHandleEx(file, FileAttributeTagInfo, &info, sizeof(info)) &&
+                   info.ReparseTag == IO_REPARSE_TAG_SYMLINK;
+            CloseHandle(file);
+        }
+    }
+    free(wide);
+    return link;
+}
+
 static int path_metadata_utf8(const char *path, MMWide *size, MMNativeFileTime *modified)
 {
     int status;
@@ -447,7 +479,7 @@ static int path_metadata_utf8(const char *path, MMWide *size, MMNativeFileTime *
     code = path_attribute_data(name, &data);
     if (code == ERROR_SUCCESS && (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
     {
-        HANDLE file = open_metadata_file(name, FILE_READ_ATTRIBUTES, &code);
+        HANDLE file = open_metadata_file(name, FILE_READ_ATTRIBUTES, 0, &code);
         if (file != INVALID_HANDLE_VALUE)
         {
             if (size)

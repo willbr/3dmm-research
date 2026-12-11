@@ -34,6 +34,11 @@
 #endif
 
 typedef struct NativeDirectory { DIR *stream; char *path; } NativeDirectory;
+FILE *mm_native_stdio_open_input_utf8(const char *path)
+{
+    return fopen(path, "rb");
+}
+
 FILE *mm_native_stdio_open_output_utf8(const char *path)
 {
     return fopen(path, "wb");
@@ -205,6 +210,14 @@ int mm_native_path_exists_utf8(const char *path, int *error)
 int mm_native_path_is_regular_utf8(const char *path, int *error)
 {
     return path_status_utf8(path, 1, error);
+}
+
+int mm_native_path_is_symlink_utf8(const char *path)
+{
+    struct stat info;
+    int result;
+    do { result = lstat(path, &info); } while (result < 0 && errno == EINTR);
+    return result == 0 && S_ISLNK(info.st_mode);
 }
 
 int mm_native_path_file_size_utf8(const char *path, MMWide *size)

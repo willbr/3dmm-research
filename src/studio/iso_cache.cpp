@@ -11,7 +11,6 @@
 #include <chrono>
 #include <cstdint>
 #include <exception>
-#include <fstream>
 #include <map>
 #include <memory>
 #include <optional>
@@ -165,37 +164,38 @@ class CacheFiles
     }
     static int Exists(void *context, const char *directory)
     {
-        return Perform(context, -1, [&](CacheFiles &self) { return fs::exists(self.parent / directory); });
+        return Perform(context, -1, [&](CacheFiles &self) {
+            const auto path = self.parent / directory;
+            int error;
+            const auto exists = mm_native_path_exists_utf8(path.u8string().c_str(), &error);
+            if (exists < 0)
+#ifdef _WIN32
+                throw fs::filesystem_error("exists", path, MM::NativeFileError(error));
+#else
+                throw MM::FileStatusError(path, error);
+#endif
+            return exists;
+        });
     }
     static int IsLink(void *context, const char *directory)
     {
         return Perform(context, -1, [&](CacheFiles &self) {
-            std::error_code error;
-            return fs::is_symlink(self.parent / directory, error);
+            const auto path = self.parent / directory;
+            return mm_native_path_is_symlink_utf8(path.u8string().c_str());
         });
     }
     static int FileInfo(void *context, const char *directory, const char *name, std::size_t *bytes, int *link)
     {
         return Perform(context, -1, [&](CacheFiles &self) {
-            auto path = self.parent / directory / fs::u8path(name);
-            std::error_code error;
-            if (link && (*link = fs::is_symlink(path, error)))
-                return true;
-            if (!fs::is_regular_file(path, error))
-                return false;
-            const auto size = fs::file_size(path, error);
-            if (error || size > SIZE_MAX)
-                return false;
-            *bytes = static_cast<std::size_t>(size);
-            return true;
+            const auto path = self.parent / directory / fs::u8path(name);
+            return mm_native_iso_cache_file_info(path.u8string().c_str(), bytes, link);
         });
     }
     static int ReadFile(void *context, const char *directory, const char *name, void *buffer, std::size_t count)
     {
         return Perform(context, -1, [&](CacheFiles &self) {
-            std::ifstream input(self.parent / directory / fs::u8path(name), std::ios::binary);
-            return input.read(static_cast<char *>(buffer), static_cast<std::streamsize>(count)) &&
-                   input.peek() == std::char_traits<char>::eof() && !input.bad();
+            const auto path = self.parent / directory / fs::u8path(name);
+            return mm_native_iso_cache_read_manifest(path.u8string().c_str(), buffer, count);
         });
     }
     static int Nonce(void *context, char *hex)

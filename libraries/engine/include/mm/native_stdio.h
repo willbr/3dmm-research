@@ -7,6 +7,9 @@
 extern "C" {
 #endif
 
+/* Open a buffered binary input by UTF-8 path. The caller owns the stream. */
+FILE *mm_native_stdio_open_input_utf8(const char *path);
+
 /* Open a buffered binary output by UTF-8 path, creating or truncating it
  * with ordinary file permissions. The caller owns the stream and must
  * check fclose() to catch any pending write failure. */

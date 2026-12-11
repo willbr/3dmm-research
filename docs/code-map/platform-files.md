@@ -147,6 +147,10 @@ The UTF-8 buffered output service creates or truncates staged assets
 with normal file permissions. On Windows it uses the wide CRT path
 and read/write sharing. On POSIX the umask applies to the created file.
 The ISO cache checks both writes and stream close before publication.
+The buffered input service also opens UTF-8 paths. The ISO cache
+reads the exact manifest length and tests for EOF on the same stream.
+The native symbolic-link query tests the leaf's type. It distinguishes
+Windows symbolic links from junctions and uses `lstat` on POSIX.
 
 ## POSIX backend
 

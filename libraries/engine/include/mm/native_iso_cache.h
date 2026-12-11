@@ -26,6 +26,14 @@ MMNativeIsoCacheOutput mm_native_iso_cache_write_asset(const MMNativeIsoImage *i
 /* Write and close the publication manifest. All failures return zero. */
 int mm_native_iso_cache_write_manifest(const char *path, const void *data, size_t bytes);
 
+/* If link is supplied, report a symbolic-link leaf without reading its size.
+ * Otherwise follow the leaf and return the size of a regular file. A missing
+ * entry or failed metadata lookup is a miss and leaves bytes untouched. */
+int mm_native_iso_cache_file_info(const char *path, size_t *bytes, int *link);
+/* Read exactly bytes and check EOF on the same open stream. A failed read
+ * may leave a prefix of the file in data. */
+int mm_native_iso_cache_read_manifest(const char *path, void *data, size_t bytes);
+
 #ifdef __cplusplus
 }
 #endif

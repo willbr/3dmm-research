@@ -4372,6 +4372,11 @@ assets, then writes the completion manifest through a buffered binary
 stream. It closes every stream before publication and reports the
 first create, read, write or close failure. Studio supplies the
 staging paths, creates the directories and formats diagnostics.
+The cache reuse adapter now uses native C89 path checks and manifest
+reads. It follows manifest links, requires exact bytes and EOF, and
+checks each asset's regular-file size. A symbolic link at the
+generation or asset leaf prevents reuse. Windows junctions retain
+their distinct type.
 `mm-file-identity` resolves the ISO source path and encodes its size
 and modification time through the same native services as the Marcus
 expansion cache. The adapter specifies the historical file-clock

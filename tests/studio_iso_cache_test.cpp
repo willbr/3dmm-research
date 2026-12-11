@@ -542,6 +542,16 @@ int main(int argc, char **argv)
         }
         CHECK(Read(lowercase.root / "3D Movie Maker/bldgdata.chk") == "ISO BLDGDATA.CHK");
         const auto manifest = Read(lowercase.root.parent_path() / ".complete-v1");
+        const auto markerPath = (lowercase.root.parent_path() / ".complete-v1").u8string();
+        std::size_t markerSize = 0;
+        int markerLink = -1;
+        CHECK(mm_native_iso_cache_file_info(markerPath.c_str(), &markerSize, &markerLink));
+        CHECK(!markerLink && markerSize == manifest.size());
+        std::vector<char> markerBytes(markerSize + 1);
+        CHECK(mm_native_iso_cache_read_manifest(markerPath.c_str(), markerBytes.data(), markerSize));
+        CHECK(!std::memcmp(markerBytes.data(), manifest.data(), markerSize));
+        CHECK(!mm_native_iso_cache_read_manifest(markerPath.c_str(), markerBytes.data(), markerSize - 1));
+        CHECK(!mm_native_iso_cache_read_manifest(markerPath.c_str(), markerBytes.data(), markerSize + 1));
         CHECK(manifest.find("assets/bank.sf2\t4\nassets/empty.chk\t0\n") != std::string::npos);
         CHECK(manifest.find("Microsoft Kids/3D Movie Maker/3dmm.hlp\t4\nMicrosoft Kids/3D Movie Maker/3Dmm.TXT\t7\n") !=
               std::string::npos);

@@ -1,5 +1,6 @@
 /* Licensed under the MIT License. */
 #include "mm/native_iso_cache.h"
+#include "mm/native_path.h"
 #include "mm/native_stdio.h"
 
 MMNativeIsoCacheOutput mm_native_iso_cache_write_asset(const MMNativeIsoImage *image, const char *path,
@@ -50,4 +51,32 @@ int mm_native_iso_cache_write_manifest(const char *path, const void *data, size_
         return 0;
     written = !bytes || fwrite(data, 1, bytes, output) == bytes;
     return fclose(output) == 0 && written;
+}
+
+int mm_native_iso_cache_file_info(const char *path, size_t *bytes, int *link)
+{
+    const size_t max_high = (((size_t)-1 >> 16) >> 16);
+    MMWide size;
+    if (link)
+    {
+        *link = mm_native_path_is_symlink_utf8(path);
+        if (*link)
+            return 1;
+    }
+    if (mm_native_path_is_regular_utf8(path, NULL) != 1 ||
+        mm_native_path_file_size_utf8(path, &size) != 0 || (MMU32)size.high > max_high)
+        return 0;
+    *bytes = ((size_t)(MMU32)size.high << 16 << 16) | size.low;
+    return 1;
+}
+
+int mm_native_iso_cache_read_manifest(const char *path, void *data, size_t bytes)
+{
+    FILE *input = mm_native_stdio_open_input_utf8(path);
+    int exact;
+    if (!input)
+        return 0;
+    exact = (!bytes || fread(data, 1, bytes, input) == bytes) && fgetc(input) == EOF && !ferror(input);
+    fclose(input);
+    return exact;
 }

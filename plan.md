@@ -6411,9 +6411,16 @@ binary stream, ordinary stage file permissions and the first reported
 create, read, write or close failure. The native adapter still supplies
 the destination paths and directory operations.
 
-Next, move cache reuse checks to the native C89 file services. Preserve
-link admission, the exact manifest and EOF check, and the recorded asset
-sizes before reusing a cache generation.
+Studio and Marcus now check existing ISO cache generations through
+native C89 files. The checks follow links to completion manifests,
+require exact contents and EOF, and verify each recorded asset size.
+Symbolic links at the generation or asset leaf prevent reuse. Windows
+junctions retain their existing treatment and a native existence
+error retains its path diagnostic.
+
+Next, move ISO cache staging directory reservation and publication
+onto the native C89 directory services. Preserve collision handling,
+generation retries and partial-stage cleanup.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

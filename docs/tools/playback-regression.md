@@ -50100,3 +50100,28 @@ storyboard VMM seek pixels. Studio matched all four retail sound requests.
 Marcus was relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-output`.
+
+### Validate retail ISO cache reuse in C89 (11 December 2026)
+
+The Windows probe matched `c8b94830` on 17 cache cases. It reused
+complete caches, hard-linked assets, linked manifests, a linked
+ancestor directory, a generation junction and a locked asset.
+Damaged manifests, missing or wrong-sized assets, linked asset or
+generation leaves, and locked manifests selected a new generation.
+A loop at the generation path kept the same existence diagnostic.
+
+The Linux x64 headless probe under QEMU checked symbolic and dangling
+links, the exact manifest length and EOF, and metadata for a sparse
+file above 4 GiB. The Windows ISO cache test checked both a short
+requested read and a request one byte past the actual manifest.
+Strict C89 compilation covered Windows x86, Linux x64 and arm64 macOS.
+
+A Windows size probe confirmed that the x64 cache checks can represent
+an asset above 4 GiB while the x86 checks report a miss and preserve the
+size output. All 20 selected Windows x64 CTests and 15 x86 CTests passed.
+The 22 Marcus startup cases matched the prior build. Both hosts matched
+32 retained retail frame positions and reproduced their storyboard VMM
+seek pixels. Studio matched all four retail sound requests. Marcus was
+relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-reuse`.

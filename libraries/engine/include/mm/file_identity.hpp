@@ -44,6 +44,15 @@ inline std::filesystem::filesystem_error CanonicalFileError(const std::filesyste
 #endif
 }
 
+inline std::filesystem::filesystem_error FileStatusError(const std::filesystem::path &path, int error)
+{
+#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
+    return {"posix_stat: failed to determine attributes for the specified path", path, NativeFileError(error)};
+#else
+    return {"status", path, NativeFileError(error)};
+#endif
+}
+
 inline std::unique_ptr<char, decltype(&std::free)> ResolveFilePath(const std::filesystem::path &path, bool regular)
 {
 #if defined(__GLIBCXX__) && !defined(_WIN32)
@@ -55,12 +64,7 @@ inline std::unique_ptr<char, decltype(&std::free)> ResolveFilePath(const std::fi
     switch (mm_file_resolve_utf8(path.u8string().c_str(), regular, &resolved, &error))
     {
     case MM_FILE_PATH_STATUS_ERROR:
-#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
-        throw std::filesystem::filesystem_error("posix_stat: failed to determine attributes for the specified path",
-                                                path, NativeFileError(error));
-#else
-        throw std::filesystem::filesystem_error("status", path, NativeFileError(error));
-#endif
+        throw FileStatusError(path, error);
     case MM_FILE_PATH_CANONICAL_ERROR:
         throw CanonicalFileError(path, error);
     case MM_FILE_PATH_MEMORY:
