@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+include(LicenseBytes)
 if(KAUAI_MIDI_SYNTH)
   if(WIN32)
     enable_language(RC)
@@ -15,10 +16,15 @@ function(studio_bundle_midi target)
   file(READ "${PROJECT_SOURCE_DIR}/docs/licenses/generaluser-gs-LICENSE.txt" bank_license)
   file(READ "${PROJECT_SOURCE_DIR}/docs/licenses/tinysoundfont-LICENSE.txt" code_license)
   file(READ "${PROJECT_SOURCE_DIR}/docs/licenses/tinysoundfont-PATCHES.md" patches)
+  license_byte_array("${bank_license}" bank_license_bytes)
+  license_byte_array("${code_license}" code_license_bytes)
+  license_byte_array("${patches}" patches_bytes)
+  file(SIZE "${KAUAI_MIDI_BANK_FILE}" bank_bytes)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${PROJECT_SOURCE_DIR}/docs/licenses/generaluser-gs-LICENSE.txt"
     "${PROJECT_SOURCE_DIR}/docs/licenses/tinysoundfont-LICENSE.txt"
-    "${PROJECT_SOURCE_DIR}/docs/licenses/tinysoundfont-PATCHES.md")
+    "${PROJECT_SOURCE_DIR}/docs/licenses/tinysoundfont-PATCHES.md"
+    "${KAUAI_MIDI_BANK_FILE}")
   configure_file("${PROJECT_SOURCE_DIR}/cmake/studio_midi_licenses.h.in"
     "${bundle_dir}/studio_midi_licenses.h" @ONLY)
   target_include_directories(${target} PRIVATE "${bundle_dir}")

@@ -1,4 +1,14 @@
 /* Generated from the distributed software MIDI licenses. */
-static const char StudioMIDIBankLicense[] = R"3dmmlicense(@bank_license@)3dmmlicense";
-static const char StudioMIDICodeLicense[] = R"3dmmlicense(@code_license@)3dmmlicense";
-static const char StudioMIDIPatches[] = R"3dmmlicense(@patches@)3dmmlicense";
+#define STUDIO_MIDI_BANK_BYTES @bank_bytes@
+static const unsigned char StudioMIDIBankLicense[] = {
+@bank_license_bytes@
+0
+};
+static const unsigned char StudioMIDICodeLicense[] = {
+@code_license_bytes@
+0
+};
+static const unsigned char StudioMIDIPatches[] = {
+@patches_bytes@
+0
+};

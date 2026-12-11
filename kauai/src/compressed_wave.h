@@ -20,6 +20,5 @@ enum class CompressedWaveResult
 // Decode GSM 6.10 (Microsoft WAV49) and MP3-in-WAV without native codecs.
 // Other WAVE encodings remain SDL's responsibility. Output changes only on success.
 CompressedWaveResult DecodeCompressedWave(const void *data, std::size_t bytes, DecodedWave &decoded);
-const char *CompressedWaveLicenseText();
 } // namespace KauaiAudio
 #endif

@@ -51502,3 +51502,26 @@ admission, and the embedded VMM round trip passed. Retail comparison
 matched eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and
 Marcus matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-iso-adapter-link`.
+
+### Native embedded ISO assets
+
+Fresh Studio caches from the two builds had the same generation key and
+completion manifest. SHA-256 matched for the embedded SoundFont and all
+four notice files. The generated C arrays also matched the original C++
+license literals byte for byte. Studio reused both an existing preference
+cache and a cache created by the previous build.
+
+Strict C89 compilation covered bundled and unbundled configurations on
+Windows x86, Linux x64, and macOS arm64. The Windows fixture verified that
+a missing required resource leaves the caller's table intact and that the
+unbundled configuration supplies the audio codec notice. The Linux runtime
+fixture read the linked asset table and verified the full SoundFont hash.
+The link audit traced Studio's compressed-wave decoding to the C decoder.
+
+The targeted Windows groups passed 55 tests on x64 and 28 on x86, including
+compressed-wave decoding. Studio passed bundled MIDI playback, scene
+authoring, save and reopen, all seven Options workflows, managed stock
+admission, and the embedded VMM round trip. Retail comparison matched
+eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
+matched three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-embedded-iso-assets`.

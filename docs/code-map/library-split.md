@@ -632,6 +632,9 @@ MCP state reader and expansion options borrow the published paths.
 Studio supplies supplemental files and environment bindings. The native
 path service converts Windows command-line units and preserves POSIX path
 bytes.
+Studio's C89 embedded asset loader supplies the SoundFont and notice table
+in cache manifest order. Windows opens the embedded resource and POSIX
+uses linked bytes with a length generated at configuration time.
 The ISO cache plan in `iso_cache_plan.c` owns the root and selected
 directory indexes during traversal. It visits them in disc order, checks
 the required retail files, and publishes the completed plan to Studio's

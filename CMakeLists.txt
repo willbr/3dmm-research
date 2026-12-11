@@ -1745,9 +1745,11 @@ target_chomp_sources(studio
 
 target_link_libraries(studio PRIVATE engine studio-content studio-mcp-io studio-portfolio-data)
 if(STUDIO_SDL3)
-  target_sources(studio PRIVATE src/studio/iso_bootstrap.cpp src/studio/embedded_midi.cpp)
+  target_sources(studio PRIVATE src/studio/iso_bootstrap.cpp src/studio/embedded_midi.c)
+  set_target_properties(studio PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+  target_include_directories(studio PRIVATE "${PROJECT_BINARY_DIR}/generated/audio-codecs")
   target_link_libraries(studio PRIVATE studio-iso-cache-diagnostics mm-native-content mm-native-iso
-    SDL3::SDL3-static kauai-compressed-wave)
+    SDL3::SDL3-static)
   target_sources(studio PRIVATE src/studio/pack_runtime.cpp src/studio/pack_options.cpp src/studio/v3dmm_runtime.cpp)
   target_link_libraries(studio PRIVATE studio-settings studio-pack-store mm-managed-pack)
   include(StudioBundledMIDI)

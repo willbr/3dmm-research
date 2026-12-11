@@ -1,7 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "compressed_wave.h"
 #include "compressed_wave_decode.h"
-#include "compressed_audio_licenses.h"
 #include <memory>
 #include <new>
 #include <utility>
@@ -30,9 +29,5 @@ CompressedWaveResult DecodeCompressedWave(const void *data, std::size_t bytes, D
     {
         return CompressedWaveResult::Invalid;
     }
-}
-const char *CompressedWaveLicenseText()
-{
-    return CompressedAudioLicenses;
 }
 } // namespace KauaiAudio

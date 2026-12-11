@@ -28,7 +28,7 @@ const char *Environment(void *, const char *name) noexcept
 struct Bootstrap
 {
     std::unique_ptr<char, decltype(&SDL_free)> directory{nullptr, SDL_free};
-    std::vector<MMIsoCacheSupplement> supplements;
+    MMIsoCacheSupplement supplements[STUDIO_ISO_ASSET_CAPACITY];
     std::exception_ptr error;
 
     template <class Operation> static int Run(void *context, Operation operation) noexcept
@@ -51,9 +51,11 @@ struct Bootstrap
     static int Supplements(void *context, const MMIsoCacheSupplement **files, std::size_t *count)
     {
         return Run(context, [&](auto &host) {
-            host.supplements = StudioISO::BundledMIDI();
-            *files = host.supplements.data();
-            *count = host.supplements.size();
+            const auto loaded = studio_bundled_iso_assets(host.supplements);
+            if (!loaded)
+                throw std::runtime_error("The bundled MIDI instrument bank is missing");
+            *files = host.supplements;
+            *count = loaded;
             return 1;
         });
     }

@@ -6754,8 +6754,12 @@ Studio and Marcus link the native ISO library and the shared host
 diagnostic formatter. The ISO cache and pack tests link their C++ adapters
 from test support.
 
-Next, move Studio's bundled ISO asset table and embedded resource lookup
-into C89.
+Studio assembles the bundled ISO asset table in C89. Windows reads the
+embedded SoundFont resource and POSIX reads the linked data. CMake generates
+byte arrays for the notices and supplies the linked SoundFont length.
+
+Next, move Studio's retained ISO command-line request and explicit-source
+check into native startup state.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
