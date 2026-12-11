@@ -1,14 +1,11 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_packs.h"
-#include "pack_hash.h"
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
 #include "mm/nick_expansion.h"
 #include "mm/stock_iso.h"
 #include <cstdlib>
-#include <cstring>
 #include <exception>
-#include <fstream>
 #include <memory>
 #include <stdexcept>
 namespace StudioPacks
@@ -17,93 +14,56 @@ namespace
 {
 namespace fs = std::filesystem;
 using Bytes = std::vector<unsigned char>;
-Bytes Read(const fs::path &path, std::uintmax_t limit = 128 * 1024 * 1024)
+void CheckInput(MMNickReadResult result, const char *path, int nativeError)
 {
-    auto length = fs::file_size(path);
-    if (length > limit)
+    switch (result)
+    {
+    case MM_NICK_READ_OK:
+        return;
+    case MM_NICK_READ_SIZE_ERROR:
+#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
+        throw fs::filesystem_error("in file_size", fs::u8path(path), MM::NativeFileError(nativeError));
+#else
+        throw MM::FileMetadataError(fs::u8path(path), true, nativeError);
+#endif
+    case MM_NICK_READ_LIMIT:
         throw std::runtime_error("Pack input is too large");
-    Bytes bytes(static_cast<std::size_t>(length));
-    std::ifstream stream(path, std::ios::binary);
-    if (!stream.read(reinterpret_cast<char *>(bytes.data()), bytes.size()))
+    case MM_NICK_READ_MEMORY:
+        throw std::bad_alloc();
+    case MM_NICK_READ_ERROR:
         throw std::runtime_error("Cannot read pack input");
-    return bytes;
+    }
 }
-struct FixupMember
+void CheckZip(MMNickFixupZipResult status)
 {
-    Bytes bytes;
-    std::exception_ptr failure;
-
-    static int Allocate(void *context, std::size_t count, void **out)
+    switch (status)
     {
-        auto &buffer = *static_cast<FixupMember *>(context);
-        try
-        {
-            buffer.bytes.resize(count);
-            *out = buffer.bytes.data();
-            return 1;
-        }
-        catch (...)
-        {
-            buffer.failure = std::current_exception();
-            return 0;
-        }
+    case MM_NICK_ZIP_OK:
+        return;
+    case MM_NICK_ZIP_MEMORY:
+    case MM_NICK_ZIP_BUFFER:
+        throw std::bad_alloc();
+    case MM_NICK_ZIP_INPUT_LIMIT:
+        throw std::runtime_error("Pack input is too large");
+    case MM_NICK_ZIP_INVALID:
+        throw std::runtime_error("Cannot read image fixups ZIP");
+    case MM_NICK_ZIP_ENTRY_LIMIT:
+        throw std::runtime_error("Too many image fixup entries");
+    case MM_NICK_ZIP_BAD_ENTRY:
+        throw std::runtime_error("Invalid or duplicate image fixup member");
+    case MM_NICK_ZIP_MISSING:
+        throw std::runtime_error("Missing image fixup member");
+    case MM_NICK_ZIP_MEMBER_LIMIT:
+        throw std::runtime_error("Image fixup member is too large");
+    case MM_NICK_ZIP_DAMAGED:
+        throw std::runtime_error("Damaged image fixup member");
     }
-
-    static void Check(MMNickFixupZipResult status)
-    {
-        switch (status)
-        {
-        case MM_NICK_ZIP_OK:
-            return;
-        case MM_NICK_ZIP_MEMORY:
-        case MM_NICK_ZIP_BUFFER:
-            throw std::bad_alloc();
-        case MM_NICK_ZIP_INPUT_LIMIT:
-            throw std::runtime_error("Pack input is too large");
-        case MM_NICK_ZIP_INVALID:
-            throw std::runtime_error("Cannot read image fixups ZIP");
-        case MM_NICK_ZIP_ENTRY_LIMIT:
-            throw std::runtime_error("Too many image fixup entries");
-        case MM_NICK_ZIP_BAD_ENTRY:
-            throw std::runtime_error("Invalid or duplicate image fixup member");
-        case MM_NICK_ZIP_MISSING:
-            throw std::runtime_error("Missing image fixup member");
-        case MM_NICK_ZIP_MEMBER_LIMIT:
-            throw std::runtime_error("Image fixup member is too large");
-        case MM_NICK_ZIP_DAMAGED:
-            throw std::runtime_error("Damaged image fixup member");
-        }
-    }
-
-    static Bytes Read(MMNickFixupZip *zip, const char *name, MMU32 limit)
-    {
-        FixupMember buffer;
-        const auto result = mm_nick_fixup_zip_read(zip, name, limit, Allocate, &buffer);
-        if (buffer.failure)
-            std::rethrow_exception(buffer.failure);
-        Check(result);
-        return std::move(buffer.bytes);
-    }
-};
+}
 void Require(bool result, const std::string &error)
 {
     if (!result)
         throw std::runtime_error(error);
 }
-template <class Host, class Callback> int WithHost(void *context, Callback callback)
-{
-    auto &host = *static_cast<Host *>(context);
-    try
-    {
-        return callback(host);
-    }
-    catch (...)
-    {
-        host.failure = std::current_exception();
-        return -1;
-    }
-}
-
 void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
 {
     switch (result)
@@ -136,15 +96,45 @@ void CheckManifest(MMNickFixupResult result, const MMNickFixupFieldError &error)
     }
 }
 
-struct NickImportFiles
+struct IsoImport
 {
-    std::exception_ptr &failure;
-    MMNickFixupZip *zip = nullptr;
-    Bytes predictor, residual;
+    const fs::path &image, &baseImage;
+    std::map<std::string, Bytes> expansion, base;
+    std::exception_ptr failure;
+
+    template <class Callback> static int WithHost(void *context, Callback callback)
+    {
+        auto &host = *static_cast<IsoImport *>(context);
+        try
+        {
+            return callback(host);
+        }
+        catch (...)
+        {
+            host.failure = std::current_exception();
+            return -1;
+        }
+    }
+
+    static int ReadDisc(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views)
+    {
+        return WithHost(context, [&](IsoImport &host) {
+            const auto &image = disc == MM_STOCK_ISO_BASE_DISC ? host.baseImage : host.image;
+            auto &files = disc == MM_STOCK_ISO_BASE_DISC ? host.base : host.expansion;
+            files = StudioISO::ReadFiles(image, batch->directory,
+                                         std::vector<std::string>(batch->names, batch->names + batch->count));
+            for (std::size_t index = 0; index < batch->count; ++index)
+            {
+                const auto &file = files.at(batch->names[index]);
+                views[index] = {file.data(), file.size()};
+            }
+            return true;
+        });
+    }
 
     static int Convert(void *context, const char *source, const char *base, const char *baseline)
     {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
+        return WithHost(context, [&](const IsoImport &) {
             MM::NickConversionStats stats;
             std::string error;
             Require(MM::ConvertNickExpansion(fs::u8path(source).string(), fs::u8path(base).string(),
@@ -155,7 +145,7 @@ struct NickImportFiles
 
     static int StreamState(void *context, const char *pack, MMNickStateSink write, void *sink)
     {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
+        return WithHost(context, [&](const IsoImport &) {
             std::string error;
             Require(MM::StreamNickNonImageState(fs::u8path(pack).string(), write, sink, error), error);
             return true;
@@ -165,7 +155,7 @@ struct NickImportFiles
     static int ExportImages(void *context, const char *pack, const char *images,
                             MMNickImageVisitor visit, void *visitor)
     {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
+        return WithHost(context, [&](const IsoImport &) {
             const auto destination = fs::u8path(images);
             std::string error;
             Require(MM::ExportNickImages(fs::u8path(pack).string(), destination.string(), error), error);
@@ -176,61 +166,25 @@ struct NickImportFiles
         });
     }
 
-    static int ReadImage(void *context, const char *path, MMNickFixupBuffer *out)
-    {
-        return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
-            files.predictor = Bytes{};
-            files.residual = Bytes{};
-            files.predictor = Read(fs::u8path(path));
-            *out = {files.predictor.data(), files.predictor.size()};
-            return true;
-        });
-    }
-
-    static int ReadResidual(void *context, const char *member, MMU32 size, MMNickFixupBuffer *out)
-    {
-        return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
-            files.residual = FixupMember::Read(files.zip, member, size);
-            *out = {files.residual.data(), files.residual.size()};
-            return true;
-        });
-    }
-
     static int ReplaceImages(void *context, const char *baseline, const char *corrections, const char *finalPack)
     {
-        return WithHost<NickImportFiles>(context, [&](NickImportFiles &files) {
-            files.predictor = Bytes{};
-            files.residual = Bytes{};
+        return WithHost(context, [&](const IsoImport &) {
             std::string error;
             Require(MM::ReplaceNickImages(fs::u8path(baseline).string(), fs::u8path(corrections).string(),
                                           fs::u8path(finalPack).string(), error), error);
             return true;
         });
     }
-
-    static int SavedDigest(void *context, const char *path, char *out)
-    {
-        return WithHost<NickImportFiles>(context, [&](const NickImportFiles &) {
-            const auto digest = HashFile(fs::u8path(path));
-            std::memcpy(out, digest.c_str(), MM_SHA256_TEXT_BYTES);
-            return true;
-        });
-    }
-
-    MMNickImportServices Services()
-    {
-        return {this, Convert, StreamState, ExportImages, ReadImage, ReadResidual, ReplaceImages, SavedDigest};
-    }
 };
 
-void CheckFixup(MMNickFixupApplyResult result, const std::exception_ptr &failure)
+void CheckFixup(MMNickFixupApplyResult result)
 {
     switch (result)
     {
     case MM_NICK_APPLY_OK:
         return;
     case MM_NICK_APPLY_IO:
-        std::rethrow_exception(failure);
+        throw std::runtime_error("Cannot read pack input");
     case MM_NICK_APPLY_PREDICTOR_ERROR:
         throw std::runtime_error("Image predictor does not match the fixups");
     case MM_NICK_APPLY_RESIDUAL_ERROR:
@@ -272,7 +226,7 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
     case MM_NICK_IMPORT_FINAL_STATE_OR_IMAGES:
         throw std::runtime_error("Saving changed pack data or identities");
     case MM_NICK_IMPORT_FIXUP_ERROR:
-        CheckFixup(error.nick.fixup, failure);
+        CheckFixup(error.nick.fixup);
         return;
     case MM_NICK_IMPORT_MEMORY:
         throw std::bad_alloc();
@@ -280,6 +234,22 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
         ThrowCreateDirectory(error.nick.path, error.nick.native_error);
     case MM_NICK_IMPORT_WRITE_ERROR:
         throw std::runtime_error("Cannot write pack staging data");
+    case MM_NICK_IMPORT_INPUT_ERROR:
+    {
+        const std::unique_ptr<char, decltype(&std::free)> path(error.nick.path, std::free);
+        CheckInput(error.nick.input, path.get(), error.nick.native_error);
+        return;
+    }
+    case MM_NICK_IMPORT_ZIP_ERROR:
+        CheckZip(error.nick.zip);
+        return;
+    case MM_NICK_IMPORT_HASH_OPEN_ERROR:
+    {
+        const std::unique_ptr<char, decltype(&std::free)> path(error.nick.path, std::free);
+        throw std::runtime_error(std::string("Cannot hash file: ") + path.get());
+    }
+    case MM_NICK_IMPORT_HASH_READ_ERROR:
+        throw std::runtime_error("Cannot finish hashing file");
     case MM_NICK_IMPORT_RENAME_ERROR:
     {
         const std::unique_ptr<char, decltype(&std::free)> source(error.nick.path, std::free);
@@ -297,59 +267,15 @@ void CheckReconstruction(const MMStockIsoImportError &error, const std::exceptio
     }
 }
 
-struct IsoImport
-{
-    const fs::path &image, &baseImage, &fixups;
-    std::map<std::string, Bytes> expansion, base;
-    Bytes fixupBytes;
-    std::exception_ptr failure;
-    NickImportFiles nick;
-
-    IsoImport(const fs::path &iso, const fs::path &baseISO, const fs::path &fixupPath)
-        : image(iso), baseImage(baseISO), fixups(fixupPath), nick{failure, nullptr, {}, {}}
-    {}
-
-    static int ReadDisc(void *context, MMStockIsoDisc disc, const MMStockIsoBatch *batch, MMNickSourceBytes *views)
-    {
-        return WithHost<IsoImport>(context, [&](IsoImport &host) {
-            const auto &image = disc == MM_STOCK_ISO_BASE_DISC ? host.baseImage : host.image;
-            auto &files = disc == MM_STOCK_ISO_BASE_DISC ? host.base : host.expansion;
-            files = StudioISO::ReadFiles(image, batch->directory,
-                                         std::vector<std::string>(batch->names, batch->names + batch->count));
-            for (std::size_t index = 0; index < batch->count; ++index)
-            {
-                const auto &file = files.at(batch->names[index]);
-                views[index] = {file.data(), file.size()};
-            }
-            return true;
-        });
-    }
-
-    static int ReadFixups(void *context, std::size_t limit, MMNickSourceBytes *out)
-    {
-        return WithHost<IsoImport>(context, [&](IsoImport &host) {
-            host.fixupBytes = Read(host.fixups, limit);
-            *out = {host.fixupBytes.data(), host.fixupBytes.size()};
-            return true;
-        });
-    }
-
-    static int BindWorkspace(void *context, const char *, MMNickFixupZip *zip, MMNickImportServices *out)
-    {
-        auto &files = static_cast<IsoImport *>(context)->nick;
-        files.zip = zip;
-        *out = files.Services();
-        return 1;
-    }
-};
-
 } // namespace
 void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::path &fixups, const fs::path &output)
 {
-    IsoImport files(iso, baseISO, fixups);
-    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc, IsoImport::ReadFixups, IsoImport::BindWorkspace};
+    IsoImport files{iso, baseISO, {}, {}, {}};
+    const MMStockIsoImportServices host{&files, IsoImport::ReadDisc,
+        {&files, IsoImport::Convert, IsoImport::StreamState, IsoImport::ExportImages, IsoImport::ReplaceImages}};
+    const auto fixupPath = fixups.u8string();
     MMStockIsoImportError error{};
-    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), !fixups.empty(),
+    switch (mm_stock_import_iso(static_cast<MMStockExpansion>(id), !baseISO.empty(), fixupPath.c_str(),
                                 output.u8string().c_str(), &host, &error))
     {
     case MM_STOCK_ISO_OK:
@@ -361,7 +287,10 @@ void ImportISO(Id id, const fs::path &iso, const fs::path &baseISO, const fs::pa
     case MM_STOCK_ISO_IO:
         std::rethrow_exception(files.failure);
     case MM_STOCK_ISO_ZIP_ERROR:
-        FixupMember::Check(error.zip);
+        CheckZip(error.zip);
+        return;
+    case MM_STOCK_ISO_FIXUP_READ_ERROR:
+        CheckInput(error.fixup_input, fixupPath.c_str(), error.native_error);
         return;
     case MM_STOCK_ISO_MANIFEST_ERROR:
         CheckManifest(error.manifest, error.field);

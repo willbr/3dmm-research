@@ -6480,9 +6480,14 @@ images. The converter receives the same `source` directory and `base.chk`
 paths. C89 publishes the ten verified archives in catalogue order and
 returns the paths and native error on failure.
 
-Next, move the predictor reads, fixup residual buffer ownership and saved
-image hashing into C89. Keep the converter calls and legacy diagnostics
-at the host boundary.
+C89 now measures and reads the Nickelodeon fixup ZIP, owns each predictor
+and mutable residual, and hashes the reopened saved images before publishing
+the archives. The host still supplies the source disc views, converter
+operations and diagnostic formatting.
+
+Next, give the stock ISO importer ownership of the disc member buffers
+through the native ISO reader. Preserve each pack's member order and the
+retail and base-disc read diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

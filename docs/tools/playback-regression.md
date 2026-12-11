@@ -50394,3 +50394,29 @@ and reproduced their previous VMM seek pixels. Studio matched four retail
 sound requests. Marcus was rebuilt and relaunched.
 
 Evidence is in `tmp/c89-nick-staged-files`.
+
+### Read Nickelodeon fixups and verify saved images in C89 (11 December 2026)
+
+Studio's rebuilt managed import produced the same ten archive SHA-256
+hashes as `88d6edb8` from the retail Nickelodeon and base ISOs with the
+historical fixups. The staged pack contained 11,082 chunks and matched
+the reference pixels and metadata. An additional direct import stopped
+at a chunk write while the Windows suites shared the scratch disk. The
+hash comparison uses the completed managed stage.
+
+The Windows adapter matched the previous diagnostics for a missing,
+directory, empty, invalid or oversized fixup path. The Linux x64 C-only
+QEMU probe reconstructed and published a synthetic pack and covered a
+linked ZIP, missing and oversized inputs, a predictor mismatch, a
+damaged or oversized ZIP member, and saved hash open, read and digest
+failures. Failed imports removed their workspaces before publication.
+Strict C89 compilation covered Windows x86, Linux x64 and arm64 macOS.
+The Studio adapter compiled for arm64 macOS.
+
+All 22 selected x64 CTests passed on a separate run, and all 15 selected
+x86 CTests passed. Studio matched all eight retail Doraemon archives byte
+for byte. Both hosts matched 32 retained retail frame positions and their
+previous VMM seek pixels. Studio matched four retail sound requests.
+Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-nick-image-io`.

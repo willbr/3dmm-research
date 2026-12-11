@@ -27,7 +27,7 @@ typedef enum MMStockIsoResult
     MM_STOCK_ISO_OK, MM_STOCK_ISO_LOOSE_ONLY, MM_STOCK_ISO_NEEDS_SUPPORT, MM_STOCK_ISO_IO,
     MM_STOCK_ISO_ZIP_ERROR, MM_STOCK_ISO_MANIFEST_ERROR, MM_STOCK_ISO_RECONSTRUCTION_ERROR,
     MM_STOCK_ISO_STAGE_OCCUPIED, MM_STOCK_ISO_STAGE_ERROR, MM_STOCK_ISO_WRITE_ERROR, MM_STOCK_ISO_MEMORY,
-    MM_STOCK_ISO_WORKSPACE_PARENT_ERROR, MM_STOCK_ISO_WORKSPACE_CREATE_ERROR
+    MM_STOCK_ISO_WORKSPACE_PARENT_ERROR, MM_STOCK_ISO_WORKSPACE_CREATE_ERROR, MM_STOCK_ISO_FIXUP_READ_ERROR
 } MMStockIsoResult;
 
 typedef struct MMStockIsoImportServices
@@ -36,17 +36,15 @@ typedef struct MMStockIsoImportServices
     /* Callbacks return positive on success. The batch and names are borrowed
      * for the call. Return source views in batch order. */
     int (*read_disc)(void *, MMStockIsoDisc, const MMStockIsoBatch *, MMNickSourceBytes *views);
-    /* Source and fixup bytes remain valid until the import returns. */
-    int (*read_fixups)(void *, size_t limit, MMNickSourceBytes *);
-    /* Bind the converter to a reserved workspace. The UTF-8 directory and
-     * ZIP remain valid while the returned services are called. */
-    int (*bind_workspace)(void *, const char *directory, MMNickFixupZip *, MMNickImportServices *);
+    /* The source bytes remain valid until the import returns. */
+    MMNickImportServices nick;
 } MMStockIsoImportServices;
 
 typedef struct MMStockIsoImportError
 {
     MMNickFixupZipResult zip;
     MMNickFixupResult manifest;
+    MMNickReadResult fixup_input;
     MMNickFixupFieldError field;
     MMNickImportResult reconstruction;
     MMNickImportError nick;
@@ -57,7 +55,7 @@ typedef struct MMStockIsoImportError
 
 /* Import into an empty UTF-8 stage. The caller owns cleanup on failure.
  * Read error details only for their corresponding result category. */
-MMStockIsoResult mm_stock_import_iso(MMStockExpansion, int has_base, int has_fixups, const char *output,
+MMStockIsoResult mm_stock_import_iso(MMStockExpansion, int has_base, const char *fixups_path, const char *output,
     const MMStockIsoImportServices *, MMStockIsoImportError *);
 
 #ifdef __cplusplus

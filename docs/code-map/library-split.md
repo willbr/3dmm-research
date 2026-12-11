@@ -627,11 +627,12 @@ members and then the base archive. The C89 importer owns the fixup ZIP
 reader and manifest plan. After admitting the plan, it resolves the output
 directory, reserves an `.import-` workspace, and passes the converter its
 absolute UTF-8 path. The native stage owner removes the workspace after
-`mm_nick_import` or a failed converter bind. `nick_import.c` constructs and
-creates the workspace subdirectories, stages the disc buffers and writes
-verified corrections. It moves the ten verified archives in catalogue
-order through the native file service. Studio retains its source, predictor
-and residual buffers and supplies the converter and diagnostic bindings.
+`mm_nick_import`. `nick_import.c` constructs and creates the workspace
+subdirectories, stages the disc buffers and writes verified corrections.
+The import owns the fixup ZIP buffer and one predictor and residual pair at
+a time. It hashes the reopened saved images before moving the ten archives
+in catalogue order. Studio supplies the source views, converter and
+diagnostic bindings.
 `managed_stage.c` reserves the ISO import directory through the host, runs
 the stock import, and stages the imported archives through folder admission.
 It retires the known temporary files in catalogue order and preserves the

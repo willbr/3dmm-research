@@ -43,6 +43,44 @@ int mm_stock_write_path_utf8(const char *path, const void *bytes, size_t size)
     return complete;
 }
 
+int mm_stock_allocate_buffer(void *context, size_t size, void **bytes)
+{
+    MMNickFixupBuffer *buffer = context;
+    buffer->data = size ? malloc(size) : NULL;
+    buffer->size = size;
+    *bytes = buffer->data;
+    return !size || *bytes != NULL;
+}
+
+MMNickReadResult mm_stock_read_path_utf8(const char *path, MMU32 limit, MMNickFixupBuffer *out, int *native_error)
+{
+    MMWide length;
+    MMNickFixupBuffer buffer;
+    void *bytes;
+    FILE *file;
+    int complete = 0;
+    *native_error = mm_native_path_file_size_utf8(path, &length);
+    if (*native_error)
+        return MM_NICK_READ_SIZE_ERROR;
+    if (length.high || length.low > limit)
+        return MM_NICK_READ_LIMIT;
+    if (!mm_stock_allocate_buffer(&buffer, (size_t)length.low, &bytes))
+        return MM_NICK_READ_MEMORY;
+    file = mm_native_stdio_open_input_utf8(path);
+    if (file)
+    {
+        complete = !buffer.size || fread(bytes, 1, buffer.size, file) == buffer.size;
+        fclose(file);
+    }
+    if (!complete)
+    {
+        free(bytes);
+        return MM_NICK_READ_ERROR;
+    }
+    *out = buffer;
+    return MM_NICK_READ_OK;
+}
+
 static MMStockIsoResult write_archive(const char *directory, const char *name, const MMNickSourceBytes *bytes)
 {
     char *path = mm_stock_path_utf8(directory, name);
@@ -95,29 +133,12 @@ static MMStockIsoResult import_doraemon(const char *output, const MMStockIsoImpo
     return result;
 }
 
-typedef struct MMStockIsoManifest
-{
-    void *bytes;
-    size_t size;
-} MMStockIsoManifest;
-
-static int allocate_manifest(void *context, size_t size, void **out)
-{
-    MMStockIsoManifest *manifest = (MMStockIsoManifest *)context;
-    manifest->bytes = size ? malloc(size) : NULL;
-    manifest->size = size;
-    *out = manifest->bytes;
-    return !size || *out != NULL;
-}
-
 static MMStockIsoResult reconstruct_nick(const char *output, MMNickFixupZip *zip, const MMNickFixupPlan *plan,
     const MMNickSourceBytes *sources, const MMStockIsoImportServices *host, MMStockIsoImportError *error)
 {
     char *parent = mm_native_canonical_path_utf8(output, &error->native_error);
     MMNativeStage *stage;
-    MMNickImportServices workspace;
     int status;
-    MMStockIsoResult result = MM_STOCK_ISO_IO;
     if (!parent)
         return MM_STOCK_ISO_WORKSPACE_PARENT_ERROR;
     stage = mm_native_stage_open_ordinary(parent, ".import-", &status, &error->native_error,
@@ -125,27 +146,23 @@ static MMStockIsoResult reconstruct_nick(const char *output, MMNickFixupZip *zip
     free(parent);
     if (!stage)
         return status == MM_NATIVE_STAGE_MEMORY ? MM_STOCK_ISO_MEMORY : MM_STOCK_ISO_WORKSPACE_CREATE_ERROR;
-    if (host->bind_workspace(host->context, mm_native_stage_directory(stage), zip, &workspace) > 0)
-    {
-        error->reconstruction = mm_nick_import(plan, sources, mm_native_stage_directory(stage), output,
-                                               &workspace, &error->nick);
-        result = error->reconstruction == MM_NICK_IMPORT_OK ? MM_STOCK_ISO_OK : MM_STOCK_ISO_RECONSTRUCTION_ERROR;
-    }
+    error->reconstruction = mm_nick_import(plan, zip, sources, mm_native_stage_directory(stage), output,
+                                           &host->nick, &error->nick);
     mm_native_stage_remove_tree(stage);
-    return result;
+    return error->reconstruction == MM_NICK_IMPORT_OK ? MM_STOCK_ISO_OK : MM_STOCK_ISO_RECONSTRUCTION_ERROR;
 }
 
 static MMStockIsoResult import_nick(const char *output, MMNickFixupZip *zip, const MMNickSourceBytes *sources,
     const MMStockIsoImportServices *host, MMStockIsoImportError *error)
 {
-    MMStockIsoManifest manifest = {NULL, 0};
+    MMNickFixupBuffer manifest = {NULL, 0};
     MMNickFixupPlan *plan;
     MMStockIsoResult result;
     error->zip = mm_nick_fixup_zip_read(zip, "manifest.json", MM_NICK_FIXUP_MAX_MANIFEST_BYTES,
-                                        allocate_manifest, &manifest);
+                                        mm_stock_allocate_buffer, &manifest);
     if (error->zip == MM_NICK_ZIP_OK)
-        error->manifest = mm_nick_fixup_read_json(manifest.bytes, manifest.size, sources, zip, &plan, &error->field);
-    free(manifest.bytes);
+        error->manifest = mm_nick_fixup_read_json(manifest.data, manifest.size, sources, zip, &plan, &error->field);
+    free(manifest.data);
     if (error->zip != MM_NICK_ZIP_OK)
         return MM_STOCK_ISO_ZIP_ERROR;
     if (error->manifest != MM_NICK_FIXUP_OK)
@@ -156,10 +173,11 @@ static MMStockIsoResult import_nick(const char *output, MMNickFixupZip *zip, con
     return result;
 }
 
-MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, int has_base, int has_fixups, const char *output,
+MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, int has_base, const char *fixups_path, const char *output,
     const MMStockIsoImportServices *host, MMStockIsoImportError *error)
 {
-    MMNickSourceBytes sources[MM_NICK_INPUT_COUNT], fixups;
+    MMNickSourceBytes sources[MM_NICK_INPUT_COUNT];
+    MMNickFixupBuffer fixups;
     MMNickFixupZip *zip;
     MMStockIsoResult result;
     const int stage = mm_native_directory_is_empty_utf8(output, &error->native_error, &error->stage_scanning);
@@ -169,15 +187,21 @@ MMStockIsoResult mm_stock_import_iso(MMStockExpansion pack, int has_base, int ha
         return MM_STOCK_ISO_LOOSE_ONLY;
     if (pack == MM_STOCK_DORAEMON)
         return import_doraemon(output, host);
-    if (!has_base || !has_fixups)
+    if (!has_base || !fixups_path || !*fixups_path)
         return MM_STOCK_ISO_NEEDS_SUPPORT;
-    if (!read_nick_sources(host, sources) ||
-        host->read_fixups(host->context, MM_NICK_FIXUP_MAX_ARCHIVE_BYTES, &fixups) <= 0)
+    if (!read_nick_sources(host, sources))
         return MM_STOCK_ISO_IO;
+    error->fixup_input = mm_stock_read_path_utf8(fixups_path, MM_NICK_FIXUP_MAX_ARCHIVE_BYTES, &fixups,
+                                               &error->native_error);
+    if (error->fixup_input != MM_NICK_READ_OK)
+        return MM_STOCK_ISO_FIXUP_READ_ERROR;
     error->zip = mm_nick_fixup_zip_open(fixups.data, fixups.size, &zip);
-    if (error->zip != MM_NICK_ZIP_OK)
-        return MM_STOCK_ISO_ZIP_ERROR;
-    result = import_nick(output, zip, sources, host, error);
-    mm_nick_fixup_zip_close(zip);
+    result = MM_STOCK_ISO_ZIP_ERROR;
+    if (error->zip == MM_NICK_ZIP_OK)
+    {
+        result = import_nick(output, zip, sources, host, error);
+        mm_nick_fixup_zip_close(zip);
+    }
+    free(fixups.data);
     return result;
 }

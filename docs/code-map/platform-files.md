@@ -118,6 +118,10 @@ native error codes. A creation error can also report the attempted path.
 The subdirectories use ordinary reservation as well. Nick's buffered disc
 and correction writes share the native stdio path used by Doraemon.
 Archive moves report both UTF-8 paths and the native rename error.
+The fixup ZIP and predictor reader measures the path before allocating
+the bounded input and performs an exact buffered read. The saved-image
+verifier hashes each reopened stream and distinguishes open errors from
+incomplete reads. The host formats the original file diagnostics.
 
 Recursive stage cleanup checks the recorded parent and admits only a
 real directory at the reserved leaf. POSIX opens each parent component

@@ -2,9 +2,12 @@
 #include "mm/nick_import.h"
 #include "mm/native_files.h"
 #include "mm/native_path.h"
+#include "mm/native_stdio.h"
 #include "stock_files.h"
 #include <stdlib.h>
 #include <string.h>
+
+#define MM_NICK_PREDICTOR_LIMIT (128UL * 1024 * 1024)
 
 typedef enum MMNickImportArea
 {
@@ -20,8 +23,11 @@ typedef enum MMNickImportArea
 typedef struct MMNickWorkspace
 {
     const MMNickImportServices *host;
+    MMNickFixupZip *zip;
+    MMNickImportError *error;
     char *areas[MM_NICK_IMPORT_AREA_COUNT];
     char *base;
+    MMNickFixupBuffer predictor, residual;
     MMNickImportResult file_result;
 } MMNickWorkspace;
 
@@ -97,25 +103,51 @@ static MMNickImportResult write_member(const char *directory, const char *name, 
     return complete ? MM_NICK_IMPORT_OK : MM_NICK_IMPORT_WRITE_ERROR;
 }
 
+static void release_fixup_buffers(MMNickWorkspace *workspace)
+{
+    free(workspace->predictor.data);
+    free(workspace->residual.data);
+    workspace->predictor.data = NULL;
+    workspace->residual.data = NULL;
+}
+
 static int read_image(void *context, const char *name, MMNickFixupBuffer *image)
 {
     MMNickWorkspace *workspace = context;
+    MMNickImportError *error = workspace->error;
     char *path = mm_stock_path_utf8(workspace->areas[MM_NICK_IMPORT_PREDICTORS], name);
-    int result;
+    release_fixup_buffers(workspace);
     if (!path)
     {
         workspace->file_result = MM_NICK_IMPORT_MEMORY;
         return 0;
     }
-    result = workspace->host->read_image(workspace->host->context, path, image);
-    free(path);
-    return result;
+    error->input = mm_stock_read_path_utf8(path, MM_NICK_PREDICTOR_LIMIT, &workspace->predictor, &error->native_error);
+    if (error->input == MM_NICK_READ_SIZE_ERROR)
+        error->path = path;
+    else
+        free(path);
+    if (error->input != MM_NICK_READ_OK)
+    {
+        workspace->file_result = MM_NICK_IMPORT_INPUT_ERROR;
+        return 0;
+    }
+    *image = workspace->predictor;
+    return 1;
 }
 
 static int read_residual(void *context, const char *member, MMU32 limit, MMNickFixupBuffer *delta)
 {
     MMNickWorkspace *workspace = context;
-    return workspace->host->read_residual(workspace->host->context, member, limit, delta);
+    MMNickImportError *error = workspace->error;
+    error->zip = mm_nick_fixup_zip_read(workspace->zip, member, limit, mm_stock_allocate_buffer, &workspace->residual);
+    if (error->zip != MM_NICK_ZIP_OK)
+    {
+        workspace->file_result = MM_NICK_IMPORT_ZIP_ERROR;
+        return 0;
+    }
+    *delta = workspace->residual;
+    return 1;
 }
 
 static int write_image(void *context, const char *name, const MMNickFixupBuffer *image)
@@ -129,15 +161,36 @@ static int saved_digest(void *context, const char *name, char *digest)
 {
     MMNickWorkspace *workspace = context;
     char *path = mm_stock_path_utf8(workspace->areas[MM_NICK_IMPORT_SAVED], name);
-    int result;
+    FILE *file;
+    MMSha256 hash;
+    unsigned char buffer[65536];
+    size_t count;
+    int complete;
     if (!path)
     {
         workspace->file_result = MM_NICK_IMPORT_MEMORY;
         return 0;
     }
-    result = workspace->host->saved_digest(workspace->host->context, path, digest);
+    file = mm_native_stdio_open_input_utf8(path);
+    if (!file)
+    {
+        workspace->error->path = path;
+        workspace->file_result = MM_NICK_IMPORT_HASH_OPEN_ERROR;
+        return 0;
+    }
     free(path);
-    return result;
+    mm_sha256_init(&hash);
+    while ((count = fread(buffer, 1, sizeof(buffer), file)) != 0)
+        mm_sha256_update(&hash, buffer, count);
+    complete = feof(file) && !ferror(file);
+    fclose(file);
+    if (!complete)
+    {
+        workspace->file_result = MM_NICK_IMPORT_HASH_READ_ERROR;
+        return 0;
+    }
+    mm_sha256_digest(&hash, digest);
+    return 1;
 }
 
 static MMNickImportResult publish_archive(const char *final_pack, const char *output, const char *name,
@@ -197,6 +250,7 @@ static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickS
         return checked;
 
     error->fixup = mm_nick_fixup_apply(plan, &fixups);
+    release_fixup_buffers(workspace);
     if (error->fixup != MM_NICK_APPLY_OK)
         return workspace->file_result != MM_NICK_IMPORT_OK ? workspace->file_result : MM_NICK_IMPORT_FIXUP_ERROR;
     if (host->replace_images(host->context, workspace->areas[MM_NICK_IMPORT_BASELINE],
@@ -218,15 +272,18 @@ static MMNickImportResult reconstruct(const MMNickFixupPlan *plan, const MMNickS
     return MM_NICK_IMPORT_OK;
 }
 
-MMNickImportResult mm_nick_import(const MMNickFixupPlan *plan, const MMNickSourceBytes sources[MM_NICK_INPUT_COUNT],
-    const char *directory, const char *output, const MMNickImportServices *host, MMNickImportError *error)
+MMNickImportResult mm_nick_import(const MMNickFixupPlan *plan, MMNickFixupZip *zip,
+    const MMNickSourceBytes sources[MM_NICK_INPUT_COUNT], const char *directory, const char *output,
+    const MMNickImportServices *host, MMNickImportError *error)
 {
     static const char *const areas[MM_NICK_IMPORT_AREA_COUNT] = {"source", "baseline", "corrections",
                                                                "final", "images", "saved"};
-    MMNickWorkspace workspace = {NULL, {NULL}, NULL, MM_NICK_IMPORT_OK};
+    MMNickWorkspace workspace = {0};
     MMNickImportResult result = MM_NICK_IMPORT_MEMORY;
     size_t i;
     workspace.host = host;
+    workspace.zip = zip;
+    workspace.error = error;
     error->path = NULL;
     error->destination = NULL;
     workspace.base = mm_stock_path_utf8(directory, "base.chk");

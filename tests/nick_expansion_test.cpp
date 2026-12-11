@@ -219,29 +219,33 @@ void CheckStockIsoImport(const fs::path &root)
         }
         return call == trace.fail ? -1 : 1;
     };
-    const auto fixups = [](void *context, std::size_t limit, MMNickSourceBytes *out) -> int {
-        auto &trace = *static_cast<Trace *>(context);
-        Check(!trace.doraemon && trace.calls++ == 2 && limit == MM_NICK_FIXUP_MAX_ARCHIVE_BYTES);
-        *out = {"invalid zip", 11};
-        return trace.calls == trace.fail ? -1 : 1;
-    };
-    const auto bind = [](void *, const char *, MMNickFixupZip *, MMNickImportServices *) -> int { Check(false); return 0; };
-    const MMStockIsoImportServices host{&trace, read, fixups, bind};
+    const auto convert = [](void *, const char *, const char *, const char *) -> int { Check(false); return 0; };
+    const MMStockIsoImportServices host{&trace, read, {nullptr, convert, nullptr, nullptr, nullptr}};
+    const auto fixupPath = root / fs::u8path(u8"fixups-\u00e9.zip");
+    const auto fixups = fixupPath.u8string();
     MMStockIsoImportError error{};
-    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, 1, 1, output.c_str(), &host, &error) == MM_STOCK_ISO_LOOSE_ONLY);
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 0, 1, output.c_str(), &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, 0, output.c_str(), &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
+    Check(mm_stock_import_iso(MM_STOCK_FRANKIE, 1, fixups.c_str(), output.c_str(), &host, &error) ==
+          MM_STOCK_ISO_LOOSE_ONLY);
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 0, fixups.c_str(), output.c_str(), &host, &error) ==
+          MM_STOCK_ISO_NEEDS_SUPPORT);
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, "", output.c_str(), &host, &error) == MM_STOCK_ISO_NEEDS_SUPPORT);
     Check(trace.calls == 0);
 
-    for (unsigned failed : {1U, 2U, 3U})
+    for (unsigned failed : {1U, 2U})
     {
         trace = {false, 0, failed, {}};
-        Check(mm_stock_import_iso(MM_STOCK_NICK, 1, 1, output.c_str(), &host, &error) == MM_STOCK_ISO_IO);
+        Check(mm_stock_import_iso(MM_STOCK_NICK, 1, fixups.c_str(), output.c_str(), &host, &error) == MM_STOCK_ISO_IO);
         Check(trace.calls == failed);
     }
     trace = {};
-    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, 1, output.c_str(), &host, &error) == MM_STOCK_ISO_ZIP_ERROR);
-    Check(trace.calls == 3 && error.zip == MM_NICK_ZIP_INVALID);
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, fixups.c_str(), output.c_str(), &host, &error) ==
+          MM_STOCK_ISO_FIXUP_READ_ERROR);
+    Check(trace.calls == 2 && error.fixup_input == MM_NICK_READ_SIZE_ERROR && error.native_error && fs::is_empty(stage));
+    trace = {};
+    std::ofstream(fixupPath, std::ios::binary) << "invalid zip";
+    Check(mm_stock_import_iso(MM_STOCK_NICK, 1, fixups.c_str(), output.c_str(), &host, &error) == MM_STOCK_ISO_ZIP_ERROR);
+    Check(trace.calls == 2 && error.zip == MM_NICK_ZIP_INVALID && fs::is_empty(stage));
+    Check(fs::remove(fixupPath));
 
     trace = {true};
     const auto emptyFile = stage / "empty.file";
