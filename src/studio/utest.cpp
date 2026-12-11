@@ -23,6 +23,7 @@
 #endif
 #include "studio_content.h"
 #ifdef KAUAI_SDL3
+#include "mm/native_content.h"
 #include "studio_iso.h"
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
@@ -2598,36 +2599,14 @@ bool Application::_FFindMsKidsDir(void)
 
     const MMSourceRootMedia *media = nullptr;
 #ifdef KAUAI_SDL3
-    struct StartupRoot
-    {
-        String path;
-        MMStringValue view{};
-
-        int Read(const StudioContent::Root &root, const MMStringValue **output)
-        {
-            if (root.status != StudioContent::Status::Ready)
-                return -1;
-            if (root.path.empty())
-                return 0;
-            path.SetSz(const_cast<achar *>(root.path.c_str()));
-            view = ProductPathName(&path);
-            *output = &view;
-            return 1;
-        }
-    } root;
     const MMSourceRootMedia mediaServices{
-        &root,
+        nullptr,
         [](void *) noexcept -> int { return StudioContent::HasISORequest(); },
-        [](void *context, int automatic, const MMStringValue **output) noexcept -> int {
-            auto &root = *static_cast<StartupRoot *>(context);
-            try { return root.Read(StudioContent::PrepareISO(automatic != 0), output); }
+        [](void *, int automatic, const MMStringValue *output) noexcept -> int {
+            try { return StudioContent::PrepareISO(automatic != 0, output); }
             catch (...) { return -1; }
         },
-        [](void *context, const MMStringValue **output) noexcept -> int {
-            auto &root = *static_cast<StartupRoot *>(context);
-            try { return root.Read(StudioContent::ConfiguredRoot(), output); }
-            catch (...) { return -1; }
-        }};
+        [](void *, const MMStringValue *output) noexcept -> int { return mm_native_read_configured_root(output); }};
     media = &mediaServices;
 #endif
     const auto host = KauaiFilenameCaseHost();

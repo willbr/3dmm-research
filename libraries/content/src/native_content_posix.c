@@ -6,6 +6,7 @@
 #define _FILE_OFFSET_BITS 64
 #endif
 #include "mm/native_content.h"
+#include "mm/string_value.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
@@ -31,6 +32,18 @@ MMStockStatus mm_native_configured_content_root(void *path, size_t capacity, uns
     memcpy(path, value, count + 1);
     *length = count;
     return MM_STOCK_READY;
+}
+
+MMNativeContentRootResult mm_native_content_root_utf8(const char *path, const MMStringValue *out)
+{
+    size_t length;
+    if (!out || !out->buffer || out->unit != 1 || !path || !*path)
+        return MM_NATIVE_CONTENT_ROOT_INVALID;
+    length = strlen(path);
+    if (!mm_stock_content_root_valid(path, length, out->unit, 0))
+        return MM_NATIVE_CONTENT_ROOT_INVALID;
+    mm_string_value_set(out, path, (MMI32)length);
+    return MM_NATIVE_CONTENT_ROOT_READY;
 }
 
 static MMStockStatus manifest_error(int *native_error, int error)

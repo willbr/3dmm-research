@@ -1,7 +1,24 @@
 /* Licensed under the MIT License. */
 #include "mm/native_content.h"
 #include "mm/native_input.h"
+#include "mm/string_value.h"
 #include <stdlib.h>
+
+int mm_native_read_configured_root(const MMStringValue *out)
+{
+    unsigned short path[MM_STOCK_CONTENT_ROOT_LIMIT + 1];
+    size_t length;
+    MMStockStatus status;
+    if (!out || !out->buffer)
+        return -1;
+    status = mm_native_configured_content_root(path, MM_STOCK_CONTENT_ROOT_LIMIT + 1, out->unit, &length, NULL);
+    if (status == MM_STOCK_MISSING)
+        return 0;
+    if (status != MM_STOCK_READY)
+        return -1;
+    mm_string_value_set(out, path, (MMI32)length);
+    return 1;
+}
 
 static void *open_content(void *context, const char *path)
 {

@@ -4475,6 +4475,10 @@ existing directory, checks either the fixed startup marker or the long
 and short chunk names, and supplies the attempted path for error reporting.
 The native content adapters read `THREEDMM_CONTENT_ROOT` in the platform's
 native character units and validate its syntax before discovery probes it.
+Source discovery supplies counted native storage to both startup root
+providers. The native ISO binding checks the cache root's encoding, syntax
+and length before the bootstrap publishes it. Both providers pass the
+result to the same filename service.
 `source_discovery.c` also orders Studio's content-root candidates. Its
 media callbacks supply explicit ISO, configured or automatically detected
 paths. C89 searches loose trees and installed parents with the shared

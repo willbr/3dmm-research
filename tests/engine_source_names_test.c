@@ -925,20 +925,24 @@ static int requested_iso(void *context)
     return ((RootFixture *)context)->requested;
 }
 
-static int read_iso(void *context, int automatic, const MMStringValue **output)
+static int read_iso(void *context, int automatic, const MMStringValue *output)
 {
     RootFixture *test = context;
     CHECK(automatic == !test->requested);
     ++test->iso_calls;
-    *output = &test->iso;
+    CHECK(output->unit == test->iso.unit);
+    if (test->iso_status > 0)
+        mm_string_value_copy(output, test->iso.buffer);
     return test->iso_status;
 }
 
-static int configured_root(void *context, const MMStringValue **output)
+static int configured_root(void *context, const MMStringValue *output)
 {
     RootFixture *test = context;
     ++test->configured_calls;
-    *output = &test->configured;
+    CHECK(output->unit == test->configured.unit);
+    if (test->configured_status > 0)
+        mm_string_value_copy(output, test->configured.buffer);
     return test->configured_status;
 }
 

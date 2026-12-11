@@ -45,6 +45,21 @@ int mm_stock_inspect_external_utf8(const char *root, const MMStockExpansionDefin
 MMStockStatus mm_native_configured_content_root(void *path, size_t capacity, unsigned unit, size_t *length,
                                                  int *native_error);
 
+struct MMStringValue;
+/* Fill the caller's counted path. Return one for a configured root, zero
+ * when absent, or minus one on failure. Only success changes the path. */
+int mm_native_read_configured_root(const struct MMStringValue *);
+
+typedef enum MMNativeContentRootResult
+{
+    MM_NATIVE_CONTENT_ROOT_READY, MM_NATIVE_CONTENT_ROOT_INVALID, MM_NATIVE_CONTENT_ROOT_ENCODING
+} MMNativeContentRootResult;
+
+/* Bind a UTF-8 cache root to counted native storage. POSIX retains path
+ * bytes. Windows requires a representable path in the requested width.
+ * Leave the original path untouched on invalid length, syntax or encoding. */
+MMNativeContentRootResult mm_native_content_root_utf8(const char *, const struct MMStringValue *);
+
 #ifdef _WIN32
 /* Read the 32-bit registry view of a product key. unit is the width of the
  * native key and result fields (1 for ANSI, 2 for UTF-16). machine selects

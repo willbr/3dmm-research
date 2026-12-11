@@ -2,6 +2,7 @@
 #include "studio_iso.h"
 #include "iso_cache.h"
 #include "embedded_midi.h"
+#include "mm/native_content.h"
 #include "mm/source_discovery.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
@@ -27,27 +28,6 @@ fs::path Native(const Text &text)
 #else
     return fs::path(text);
 #endif
-}
-Root NativeRoot(const fs::path &path)
-{
-#ifdef UNICODE
-    const auto wide = path.u16string();
-    Text text(wide.begin(), wide.end());
-#else
-    Text text = path.string();
-    if (fs::path(text) != path)
-        throw std::runtime_error("The ISO cache path is not representable by this build");
-#endif
-    auto root = ValidateRoot(std::move(text),
-#ifdef _WIN32
-                             true
-#else
-                             false
-#endif
-    );
-    if (root.status != Status::Ready)
-        throw std::runtime_error("ISO cache path exceeds Studio's 255-character path limit; set THREEDMM_CACHE_DIR");
-    return root;
 }
 void ConfigureBundledPath(const char *name, const fs::path &path)
 {
@@ -120,8 +100,12 @@ struct Bootstrap
 {
     fs::path image, cache;
     StudioISO::Cache prepared;
-    Root root;
+    unsigned short rootBuffer[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
+    MMStringValue root;
+    std::string rootUtf8;
     std::exception_ptr error;
+
+    explicit Bootstrap(unsigned unit) : root{rootBuffer, unit, nullptr, nullptr} {}
 
     template <class Operation> static int Run(void *context, Operation operation, int failed = 0) noexcept
     {
@@ -176,7 +160,12 @@ struct Bootstrap
     static int ReadRoot(void *context)
     {
         return Run(context, [](auto &host) {
-            host.root = NativeRoot(host.prepared.root);
+            host.rootUtf8 = host.prepared.root.u8string();
+            const auto result = mm_native_content_root_utf8(host.rootUtf8.c_str(), &host.root);
+            if (result == MM_NATIVE_CONTENT_ROOT_ENCODING)
+                throw std::runtime_error("The ISO cache path is not representable by this build");
+            if (result != MM_NATIVE_CONTENT_ROOT_READY)
+                throw std::runtime_error("ISO cache path exceeds Studio's 255-character path limit; set THREEDMM_CACHE_DIR");
             return 1;
         });
     }
@@ -193,9 +182,8 @@ struct Bootstrap
     {
         return Run(context, [](auto &host) {
             auto image = fs::canonical(host.image).u8string();
-            auto root = host.prepared.root.u8string();
             status.image = std::move(image);
-            status.root = std::move(root);
+            status.root = std::move(host.rootUtf8);
             status.reused = host.prepared.reused;
             status.used = true;
             std::fprintf(stderr, "ISO content: %s (%s cache)\n", status.image.c_str(), status.reused ? "reused" : "created");
@@ -216,23 +204,26 @@ const ISOStatus &CurrentISO()
 {
     return status;
 }
-Root PrepareISO(bool automaticDiscovery)
+int PrepareISO(bool automaticDiscovery, const MMStringValue *root)
 {
     try
     {
-        Bootstrap host;
+        Bootstrap host(root->unit);
         const MMSourceIsoBootstrap services{&host, Environment, Bootstrap::SelectImage, Bootstrap::ConfiguredCache,
             Bootstrap::PreferenceCache, Bootstrap::Prepare, Bootstrap::ReadRoot, Bootstrap::ConfigureAsset,
             Bootstrap::Publish};
-        if (mm_source_bootstrap_iso(!requested.empty(), automaticDiscovery, &services) < 0)
+        const int prepared = mm_source_bootstrap_iso(!requested.empty(), automaticDiscovery, &services);
+        if (prepared < 0)
             std::rethrow_exception(host.error);
-        return std::move(host.root);
+        if (prepared > 0)
+            mm_string_value_copy(root, host.root.buffer);
+        return prepared;
     }
     catch (const std::exception &error)
     {
         status.error = error.what();
         std::fprintf(stderr, "ISO content error: %s\n", error.what());
-        return {Status::Error, {}, 0};
+        return -1;
     }
 }
 } // namespace StudioContent

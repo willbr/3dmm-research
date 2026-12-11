@@ -1,5 +1,8 @@
 /* Licensed under the MIT License. */
 #include "mm/native_content.h"
+#include "mm/string_value.h"
+#include "mm/text.h"
+#include <stdlib.h>
 #include <string.h>
 #define NOMINMAX
 #include <windows.h>
@@ -44,6 +47,39 @@ MMStockStatus mm_native_configured_content_root(void *path, size_t capacity, uns
     memcpy(path, value, (count + 1) * unit);
     *length = count;
     return MM_STOCK_READY;
+}
+
+MMNativeContentRootResult mm_native_content_root_utf8(const char *path, const MMStringValue *out)
+{
+    unsigned short wide[MM_STOCK_CONTENT_ROOT_LIMIT];
+    char *ansi = NULL;
+    const void *native = wide;
+    size_t length;
+    int result;
+    MMNativeContentRootResult status = MM_NATIVE_CONTENT_ROOT_INVALID;
+    if (!out || !out->buffer || !path || !*path || (out->unit != 1 && out->unit != 2))
+        return status;
+    if (out->unit == 1)
+    {
+        ansi = mm_native_legacy_path_utf8(path, &result);
+        if (!ansi)
+            return MM_NATIVE_CONTENT_ROOT_ENCODING;
+        native = ansi;
+        length = strlen(ansi);
+    }
+    else
+    {
+        result = mm_text_read_utf8(path, strlen(path), wide, MM_STOCK_CONTENT_ROOT_LIMIT, &length);
+        if (result != 1)
+            return result < 0 ? MM_NATIVE_CONTENT_ROOT_INVALID : MM_NATIVE_CONTENT_ROOT_ENCODING;
+    }
+    if (mm_stock_content_root_valid(native, length, out->unit, 1))
+    {
+        mm_string_value_set(out, native, (MMI32)length);
+        status = MM_NATIVE_CONTENT_ROOT_READY;
+    }
+    free(ansi);
+    return status;
 }
 
 typedef struct ProductRegistry

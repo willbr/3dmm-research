@@ -6712,8 +6712,13 @@ The Windows and POSIX native content services now read and validate
 no override for unset or empty values, and distinguish invalid paths from
 native read errors.
 
-Next, pass configured and ISO content roots to the source discovery service
-as native counted paths, removing the extra Studio string conversion.
+Source discovery now lends a counted native path buffer to the configured
+root and ISO providers. The configured root binds directly from the native
+environment reader. The ISO cache root is checked for native encoding,
+absolute syntax, and length before the ISO startup callbacks publish it.
+
+Next, supply automatic ISO discovery through native directory scans and keep
+the C89 selection rules for the executable directory and current directory.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

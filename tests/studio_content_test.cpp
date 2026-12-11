@@ -2,6 +2,7 @@
 #include "studio_content.h"
 #include "studio_missing_content.h"
 #include "mm/native_content.h"
+#include "mm/string_value.h"
 #ifdef _WINDOWS_
 #error Studio content API must not include the Windows SDK
 #endif
@@ -46,6 +47,49 @@ static Text Title(const MMStockProduct *row)
 {
     return Text(static_cast<const Char *>(row->title), row->title_length);
 }
+static bool ValidRoot(const Text &path, bool windows)
+{
+    return mm_stock_content_root_valid(path.data(), path.size(), sizeof(Char), windows) != 0;
+}
+static bool ConfiguredRootIs(int expected, const Text &path = {})
+{
+    Char buffer[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
+    const MMStringValue out{buffer, sizeof(Char), nullptr, nullptr};
+    const auto previous = T("previous");
+    mm_string_value_set(&out, previous.data(), static_cast<MMI32>(previous.size()));
+    const int status = mm_native_read_configured_root(&out);
+    const auto &text = expected > 0 ? path : previous;
+    return status == expected && mm_string_value_equal(&out, text.data(), static_cast<MMI32>(text.size()));
+}
+static bool ISOContentRoot()
+{
+    Char buffer[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
+    const MMStringValue out{buffer, sizeof(Char), nullptr, nullptr};
+#ifdef _WIN32
+    const auto path = T("C:\\Test root");
+    const auto narrow = "C:\\Test root";
+#else
+    const auto path = T("/Test root-\xe9");
+    const auto narrow = "/Test root-\xe9";
+#endif
+    Check(mm_native_content_root_utf8(narrow, &out) == MM_NATIVE_CONTENT_ROOT_READY &&
+          mm_string_value_equal(&out, path.data(), static_cast<MMI32>(path.size())));
+    const auto oversized = std::string(narrow) + std::string(MM_STOCK_CONTENT_ROOT_LIMIT, 'x');
+    Check(mm_native_content_root_utf8(oversized.c_str(), &out) == MM_NATIVE_CONTENT_ROOT_INVALID &&
+          mm_string_value_equal(&out, path.data(), static_cast<MMI32>(path.size())));
+    Check(mm_native_content_root_utf8("relative", &out) == MM_NATIVE_CONTENT_ROOT_INVALID &&
+          mm_string_value_equal(&out, path.data(), static_cast<MMI32>(path.size())));
+#ifdef _WIN32
+    unsigned short wide[MM_STOCK_CONTENT_ROOT_LIMIT + 2];
+    const MMStringValue wideOut{wide, 2, nullptr, nullptr};
+    const unsigned short expected[] = {'C', ':', '\\', 0x6f22};
+    Check(mm_native_content_root_utf8("C:\\\xe6\xbc\xa2", &wideOut) == MM_NATIVE_CONTENT_ROOT_READY &&
+          mm_string_value_equal(&wideOut, expected, 4));
+    Check(mm_native_content_root_utf8("C:\\\xff", &wideOut) == MM_NATIVE_CONTENT_ROOT_ENCODING &&
+          mm_string_value_equal(&wideOut, expected, 4));
+#endif
+    return true;
+}
 static bool Policy()
 {
     auto products = ParseProducts("# installed source IDs must match the movies\r\n\r\n1\t3D Movie "
@@ -77,19 +121,19 @@ static bool Policy()
     products = ParseProducts("+1\tCaf\xe9/CAFE");
     Check(products.status == Status::Ready && Count(products) == 1 &&
           Title(mm_stock_product_snapshot_at(products.rows.get(), 0)) == T("Caf\xe9/CAFE"));
-    Check(ValidateRoot({}, false).status == Status::Ready);
-    Check(ValidateRoot(T("/content with spaces"), false).status == Status::Ready);
-    Check(ValidateRoot(T("relative"), false).status == Status::Invalid);
-    Check(ValidateRoot(T("C:\\Kids"), false).status == Status::Invalid);
-    Check(ValidateRoot(T("C:\\Kids"), true).status == Status::Ready);
-    Check(ValidateRoot(T("C:/Kids"), true).status == Status::Ready);
-    Check(ValidateRoot(T("\\\\server\\share"), true).status == Status::Ready);
-    Check(ValidateRoot(T("C:Kids"), true).status == Status::Invalid);
-    Check(ValidateRoot(T("\\Kids"), true).status == Status::Invalid);
-    Check(ValidateRoot(T("/Kids"), true).status == Status::Invalid);
-    Check(ValidateRoot(T(("/" + std::string(254, 'a')).c_str()), false).status == Status::Ready);
-    Check(ValidateRoot(T(("/" + std::string(255, 'a')).c_str()), false).status == Status::Invalid);
-    Check(ValidateRoot(Text{Char('/'), Char(0), Char('x')}, false).status == Status::Invalid);
+    Check(ValidRoot({}, false));
+    Check(ValidRoot(T("/content with spaces"), false));
+    Check(!ValidRoot(T("relative"), false));
+    Check(!ValidRoot(T("C:\\Kids"), false));
+    Check(ValidRoot(T("C:\\Kids"), true));
+    Check(ValidRoot(T("C:/Kids"), true));
+    Check(ValidRoot(T("\\\\server\\share"), true));
+    Check(!ValidRoot(T("C:Kids"), true));
+    Check(!ValidRoot(T("\\Kids"), true));
+    Check(!ValidRoot(T("/Kids"), true));
+    Check(ValidRoot(T(("/" + std::string(254, 'a')).c_str()), false));
+    Check(!ValidRoot(T(("/" + std::string(255, 'a')).c_str()), false));
+    Check(!ValidRoot(Text{Char('/'), Char(0), Char('x')}, false));
     return true;
 }
 #ifdef _WIN32
@@ -210,16 +254,16 @@ static bool Environment()
         }
     } restore{name, present ? saved.c_str() : nullptr};
     Check(SetEnvironmentVariableW(name, nullptr));
-    Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
+    Check(ConfiguredRootIs(0));
     Check(SetEnvironmentVariableW(name, L""));
-    Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
+    Check(ConfiguredRootIs(0));
     Check(SetEnvironmentVariableW(name, L"C:\\Content with spaces"));
-    Check(ConfiguredRoot().path == T("C:\\Content with spaces"));
+    Check(ConfiguredRootIs(1, T("C:\\Content with spaces")));
     const auto bounded = std::wstring(L"C:\\") + std::wstring(MM_STOCK_CONTENT_ROOT_LIMIT - 3, L'a');
     Check(SetEnvironmentVariableW(name, bounded.c_str()));
-    Check(ConfiguredRoot().path.length() == MM_STOCK_CONTENT_ROOT_LIMIT);
+    Check(ConfiguredRootIs(1, T("C:\\") + Text(MM_STOCK_CONTENT_ROOT_LIMIT - 3, Char('a'))));
     Check(SetEnvironmentVariableW(name, (bounded + L'a').c_str()));
-    Check(ConfiguredRoot().status == Status::Invalid);
+    Check(ConfiguredRootIs(-1));
 
     const wchar_t wideRoot[] = L"C:\\\u6f22";
     wchar_t path[MM_STOCK_CONTENT_ROOT_LIMIT + 1]{};
@@ -231,7 +275,7 @@ static bool Environment()
     Check(mm_native_configured_content_root(path, length, sizeof(wchar_t), &length, &error) == MM_STOCK_INVALID &&
           !error && length == 4 && !std::memcmp(path, wideRoot, sizeof(wideRoot)));
     Check(SetEnvironmentVariableW(name, L"relative"));
-    Check(ConfiguredRoot().status == Status::Invalid);
+    Check(ConfiguredRootIs(-1));
     Check(mm_native_configured_content_root(path, sizeof(path) / sizeof(*path), sizeof(wchar_t), &length, &error) ==
           MM_STOCK_INVALID && !error && length == 4 && !std::memcmp(path, wideRoot, sizeof(wideRoot)));
     return true;
@@ -317,18 +361,18 @@ static bool Environment()
         }
     } restore{previous != nullptr, saved};
     Check(unsetenv("THREEDMM_CONTENT_ROOT") == 0);
-    Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
+    Check(ConfiguredRootIs(0));
     Check(setenv("THREEDMM_CONTENT_ROOT", "", 1) == 0);
-    Check(ConfiguredRoot().status == Status::Ready && ConfiguredRoot().path.empty());
+    Check(ConfiguredRootIs(0));
     Check(setenv("THREEDMM_CONTENT_ROOT", "/content with spaces", 1) == 0);
-    Check(ConfiguredRoot().path == "/content with spaces");
+    Check(ConfiguredRootIs(1, "/content with spaces"));
     Check(setenv("THREEDMM_CONTENT_ROOT", "relative", 1) == 0);
-    Check(ConfiguredRoot().status == Status::Invalid);
+    Check(ConfiguredRootIs(-1));
     const std::string bounded = "/" + std::string(MM_STOCK_CONTENT_ROOT_LIMIT - 1, 'a');
     Check(setenv("THREEDMM_CONTENT_ROOT", bounded.c_str(), 1) == 0);
-    Check(ConfiguredRoot().path == bounded);
+    Check(ConfiguredRootIs(1, bounded));
     Check(setenv("THREEDMM_CONTENT_ROOT", (bounded + 'a').c_str(), 1) == 0);
-    Check(ConfiguredRoot().status == Status::Invalid);
+    Check(ConfiguredRootIs(-1));
 
     const char nativeRoot[] = "/content-\xe9";
     char path[MM_STOCK_CONTENT_ROOT_LIMIT + 1]{};
@@ -369,7 +413,7 @@ static bool MissingContentMessages()
 }
 int main()
 {
-    if (!Policy() || !Platform() || !Environment() || !MissingContentMessages())
+    if (!Policy() || !Platform() || !Environment() || !ISOContentRoot() || !MissingContentMessages())
         return 1;
     std::puts("Studio content checks passed");
     return 0;

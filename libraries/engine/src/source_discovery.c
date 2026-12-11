@@ -273,10 +273,10 @@ static MMSourceRootResult discover_installed_root(const SourceRootProbe *probe, 
 }
 
 static MMSourceRootResult read_iso_root(const MMSourceRootMedia *media, int automatic,
-                                        const MMFilenamePathHost *host, const MMFilenameValue *output)
+                                        const MMFilenamePathHost *host, const MMFilenameValue *output,
+                                        const MMStringValue *path)
 {
-    const MMStringValue *path;
-    const int status = media->read_iso(media->context, automatic, &path);
+    const int status = media->read_iso(media->context, automatic, path);
     if (status < 0 || (!status && !automatic))
         return MM_SOURCE_ROOT_ISO_FAILED;
     if (!status)
@@ -296,12 +296,15 @@ MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *search, con
     probe.marker = root_text(probe.marker_buffer, output->path.unit, "BLDGDATA.CHK");
     if (media)
     {
-        const MMStringValue *configured;
+        unsigned short path_buffer[257];
+        MMStringValue path = {NULL, 0, NULL, NULL};
         MMSourceRootResult iso;
         int status;
+        path.buffer = path_buffer;
+        path.unit = output->path.unit;
         if (media->requested_iso(media->context))
-            return read_iso_root(media, 0, &host->path, output);
-        status = media->configured_root(media->context, &configured);
+            return read_iso_root(media, 0, &host->path, output, &path);
+        status = media->configured_root(media->context, &path);
         if (status < 0)
             return MM_SOURCE_ROOT_CONFIG_INVALID;
         if (status > 0)
@@ -309,7 +312,7 @@ MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *search, con
             MMSourcePath candidate_buffer;
             MMFilenameValue candidate = mm_source_path_view(&candidate_buffer, output->path.unit);
             mm_filename_owned_init(&candidate, NULL);
-            if (!mm_filename_build(&candidate, &host->path, configured, MM_FILENAME_DIRECTORY) ||
+            if (!mm_filename_build(&candidate, &host->path, &path, MM_FILENAME_DIRECTORY) ||
                 !complete_root(&probe, &candidate))
                 return MM_SOURCE_ROOT_CONFIG_INCOMPLETE;
             mm_filename_owned_copy(output, &candidate, 1, NULL);
@@ -317,7 +320,7 @@ MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *search, con
         }
         if (discover_loose_root(&probe, output))
             return MM_SOURCE_ROOT_FOUND;
-        iso = read_iso_root(media, 1, &host->path, output);
+        iso = read_iso_root(media, 1, &host->path, output, &path);
         if (iso != MM_SOURCE_ROOT_NOT_FOUND)
             return iso;
     }

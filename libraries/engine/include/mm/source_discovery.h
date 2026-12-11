@@ -62,9 +62,10 @@ extern "C"
     {
         void *context;
         int (*requested_iso)(void *);
-        /* Return one with a borrowed path, zero when absent or negative on failure. */
-        int (*read_iso)(void *, int automatic, const MMStringValue **);
-        int (*configured_root)(void *, const MMStringValue **);
+        /* Fill the engine's counted native path on success. Return one for
+         * success, zero when absent or negative on failure. */
+        int (*read_iso)(void *, int automatic, const MMStringValue *);
+        int (*configured_root)(void *, const MMStringValue *);
     } MMSourceRootMedia;
 
     typedef enum MMSourceRootResult

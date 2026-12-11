@@ -51293,3 +51293,20 @@ workflows, managed stock admission, and the embedded VMM round trip passed.
 Retail comparison matched eight Doraemon archives and 11,082 Nickelodeon
 chunks. Studio and Marcus matched three seeks and 240 playback positions
 on Text Acid. Evidence is in `tmp/c89-native-content-root`.
+
+### Counted native startup roots
+
+The source discovery fixture checked that the configured and ISO providers
+receive the engine's destination character width. The Studio content tests
+checked native root binding, UTF-16 conversion on Windows, preservation of
+POSIX path bytes, and unchanged output on invalid syntax, length or encoding.
+Headless Studio used the configured extracted tree, rejected malformed and
+incomplete overrides, and retained explicit ISO precedence.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. The Unicode
+Studio content test and Linux fixture passed. Strict C89 compilation covered
+Windows x86, Linux x64, and macOS arm64. Studio passed managed stock
+admission, the embedded VMM round trip, and all seven Options workflows.
+Retail comparison matched eight Doraemon archives and 11,082 Nickelodeon
+chunks. Studio and Marcus matched three seeks and 240 playback positions
+on Text Acid. Evidence is in `tmp/c89-native-startup-roots`.
