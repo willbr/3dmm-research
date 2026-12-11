@@ -6452,9 +6452,13 @@ order and supplies the same paths to hashing, ISO preparation, pack
 installation and the startup description. The C++ host formats the
 native lookup and metadata errors.
 
-Next, move community installer ZIP sizing and its failure result into
-the C89 installer input path. Keep the established size, open, extraction
-and output diagnostics distinct.
+The C89 community installer entry point measures the UTF-8 ZIP path and
+creates the private payload path. It launches through SDL after extraction
+and returns distinct results for metadata, size, open, extraction, output,
+and launch errors. The C++ host formats these results.
+
+Next, move Marcus pack target path construction and population dispatch
+into the C89 staging code. Keep ISO and community pack diagnostics intact.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

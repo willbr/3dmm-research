@@ -14,7 +14,8 @@ typedef enum MarcusInstallerResult
 {
     MARCUS_INSTALLER_OK, MARCUS_INSTALLER_SIZE, MARCUS_INSTALLER_MEMORY,
     MARCUS_INSTALLER_READ, MARCUS_INSTALLER_ZIP, MARCUS_INSTALLER_MEMBER, MARCUS_INSTALLER_EXTRACT,
-    MARCUS_INSTALLER_FINISH
+    MARCUS_INSTALLER_FINISH, MARCUS_INSTALLER_FILE_SIZE, MARCUS_INSTALLER_PROCESS_UNAVAILABLE,
+    MARCUS_INSTALLER_PROCESS_FAILED
 } MarcusInstallerResult;
 
 typedef struct MarcusInstallerServices
@@ -30,15 +31,11 @@ typedef struct MarcusInstallerServices
 
 MarcusInstallerResult marcus_extract_installer(const char *member, MMZipSize, const MarcusInstallerServices *);
 
-#ifdef _WIN32
-typedef wchar_t MarcusInstallerPathChar;
-#else
-typedef char MarcusInstallerPathChar;
-#endif
-/* Use the path length already obtained by the caller. Read exactly that
- * many bytes and close the input before accessing the ZIP or opening output. */
-MarcusInstallerResult marcus_extract_installer_file(const MarcusInstallerPathChar *archive, MMZipSize,
-                                                    const char *member, const MarcusInstallerPathChar *output);
+/* Measure the UTF-8 archive path, read that many bytes, and close the input
+ * before accessing the ZIP or opening output. Set size_error to the native
+ * code for a failed measurement, or zero otherwise, if supplied. */
+MarcusInstallerResult marcus_extract_installer_file(const char *archive, const char *member, const char *output,
+                                                    int *size_error);
 
 typedef enum MarcusInstallerProcessResult
 {
@@ -60,9 +57,16 @@ typedef enum MarcusInstallerCommandResult
 MarcusInstallerCommandResult marcus_run_community_installer(const MMStockExpansionDefinition *, const char *input,
                                                             const char *output, MarcusInstallerRun, void *);
 
-/* Launch with SDL's background process services and wait for completion. */
-MarcusInstallerCommandResult marcus_launch_community_installer(const MMStockExpansionDefinition *, const char *input,
-                                                               const char *output);
+/* Extract the payload into the private stage before running the installer
+ * reader. All paths are UTF-8. size_error follows the extraction contract. */
+MarcusInstallerResult marcus_install_community_pack(const MMStockExpansionDefinition *, const char *archive,
+                                                   const char *member, const char *stage, const char *output,
+                                                   MarcusInstallerRun, void *context, int *size_error);
+
+/* Use SDL to launch the installer reader in the background and wait. */
+MarcusInstallerResult marcus_install_community_pack_sdl(const MMStockExpansionDefinition *, const char *archive,
+                                                       const char *member, const char *stage, const char *output,
+                                                       int *size_error);
 
 #ifdef __cplusplus
 }

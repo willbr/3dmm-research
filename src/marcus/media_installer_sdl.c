@@ -20,8 +20,9 @@ static MarcusInstallerProcessResult run_process(void *context, const char *const
     return exited && status == 0 ? MARCUS_INSTALLER_EXIT_OK : MARCUS_INSTALLER_EXIT_FAILED;
 }
 
-MarcusInstallerCommandResult marcus_launch_community_installer(const MMStockExpansionDefinition *pack,
-                                                               const char *input, const char *output)
+MarcusInstallerResult marcus_install_community_pack_sdl(const MMStockExpansionDefinition *pack, const char *archive,
+                                                       const char *member, const char *stage, const char *output,
+                                                       int *size_error)
 {
-    return marcus_run_community_installer(pack, input, output, run_process, NULL);
+    return marcus_install_community_pack(pack, archive, member, stage, output, run_process, NULL, size_error);
 }

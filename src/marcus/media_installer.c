@@ -1,5 +1,6 @@
 #include "media_installer.h"
 #include "mm/native_files.h"
+#include "mm/native_path.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -49,11 +50,11 @@ MarcusInstallerResult marcus_extract_installer(const char *member, MMZipSize len
 
 typedef struct InstallerFiles
 {
-    const MarcusInstallerPathChar *archive, *output_path;
+    const char *archive, *output_path;
     void *output;
 } InstallerFiles;
 
-static void *open_file(const MarcusInstallerPathChar *path, int write)
+static void *open_file(const char *path, int write)
 {
     MMNativeOpenOptions options;
     mm_native_open_options_init(&options);
@@ -63,11 +64,7 @@ static void *open_file(const MarcusInstallerPathChar *path, int write)
         options.write = 1;
         options.creation = MM_NATIVE_CREATE_ALWAYS;
     }
-#ifdef _WIN32
-    return mm_native_file_open_utf16(path, &options);
-#else
-    return mm_native_file_open(path, &options);
-#endif
+    return mm_native_file_open_utf8(path, &options);
 }
 
 static int read_archive(void *context, void *bytes, size_t count)
@@ -101,11 +98,20 @@ static int close_output(void *context)
     return mm_native_file_close_checked(files->output);
 }
 
-MarcusInstallerResult marcus_extract_installer_file(const MarcusInstallerPathChar *archive, MMZipSize length,
-                                                    const char *member, const MarcusInstallerPathChar *output)
+MarcusInstallerResult marcus_extract_installer_file(const char *archive, const char *member, const char *output,
+                                                    int *size_error)
 {
     InstallerFiles files = {NULL, NULL, NULL};
     MarcusInstallerServices services = {NULL, read_archive, open_output, append_output, close_output};
+    MMWide bytes;
+    MMZipSize length;
+    const int error = mm_native_path_file_size_utf8(archive, &bytes);
+    if (size_error)
+        *size_error = error;
+    if (error)
+        return MARCUS_INSTALLER_FILE_SIZE;
+    length.low = bytes.low;
+    length.high = (MMU32)bytes.high;
     files.archive = archive;
     files.output_path = output;
     services.context = &files;
@@ -182,5 +188,42 @@ MarcusInstallerCommandResult marcus_run_community_installer(const MMStockExpansi
     }
     free(output_option);
     free(arguments);
+    return result;
+}
+
+MarcusInstallerResult marcus_install_community_pack(const MMStockExpansionDefinition *pack, const char *archive,
+                                                   const char *member, const char *stage, const char *output,
+                                                   MarcusInstallerRun run, void *context, int *size_error)
+{
+    const size_t length = strlen(stage);
+    char separator[2] = {0, 0};
+    char *installer;
+    MarcusInstallerResult result;
+    if (size_error)
+        *size_error = 0;
+    if (length && !mm_native_is_separator(stage[length - 1]))
+        separator[0] = (char)mm_native_separator();
+    installer = join_argument(stage, separator, "installer.exe");
+    if (!installer)
+        return MARCUS_INSTALLER_MEMORY;
+    result = marcus_extract_installer_file(archive, member, installer, size_error);
+    if (result == MARCUS_INSTALLER_OK)
+    {
+        switch (marcus_run_community_installer(pack, installer, output, run, context))
+        {
+        case MARCUS_INSTALLER_COMMAND_OK:
+            break;
+        case MARCUS_INSTALLER_COMMAND_MEMORY:
+            result = MARCUS_INSTALLER_MEMORY;
+            break;
+        case MARCUS_INSTALLER_COMMAND_UNAVAILABLE:
+            result = MARCUS_INSTALLER_PROCESS_UNAVAILABLE;
+            break;
+        case MARCUS_INSTALLER_COMMAND_FAILED:
+            result = MARCUS_INSTALLER_PROCESS_FAILED;
+            break;
+        }
+    }
+    free(installer);
     return result;
 }

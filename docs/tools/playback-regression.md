@@ -50270,3 +50270,30 @@ link ran without a linker map and succeeded after removing stale debug
 symbols for previously rebuilt test binaries.
 
 Evidence is in `tmp/c89-marcus-media-sources`.
+
+### Measure and stage Marcus community installer ZIPs in C89 (11 December 2026)
+
+The 26 Windows startup comparisons matched `15d93824`. Seven
+additional installer cases matched on a successful synthetic
+Frankie pack, a nonzero background process exit, a missing member,
+a bad CRC, two oversized ZIPs, and an exclusive input lock.
+The synthetic 7-Zip reader received the expected payload and
+published 16 fixture archives. A started background reader that
+exited without writing archives retained the existing incomplete
+pack diagnostic. The oversized ZIPs were sparse files measuring
+64 MiB plus one byte and 4 GiB plus 17 bytes.
+
+The C-only Linux x64 probe under QEMU checked missing path metadata,
+oversized files, and whether the process callback ran after successful
+extraction. The Windows media test also checked Unicode filenames,
+an occupied output parent, and extraction over the original ZIP
+path after closing it. Strict C89 compilation covered Windows x86,
+Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. Both hosts
+matched 32 retained retail frame positions and reproduced their
+storyboard VMM seek pixels. Studio matched all four retail sound
+requests. Marcus was rebuilt and relaunched. The temporary Studio
+validation link omitted the optional linker map.
+
+Evidence is in `tmp/c89-marcus-installer-native`.

@@ -3629,11 +3629,12 @@ snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size
 limit. It opens the input and private output through the shared C89 native
 file services, closes the input after reading the measured byte count and
-checks the payload length and CRC. The host supplies the path size query
-and its filesystem error detail. C89 also builds the 7-Zip argument vector,
-launches through SDL and selects the next executable after a failed launch.
-The host supplies the paths. Background waits retain SDL's zero exit status,
-and pack admission verifies the resulting files.
+checks the payload length and CRC. It returns the native path error if
+measurement fails. C89 builds the private payload path and launches the
+7-Zip reader through SDL after successful extraction. A failed launch
+advances to the next executable. The host supplies the stage and output
+paths and formats the diagnostics. Background waits retain SDL's zero exit
+status, and pack admission verifies the resulting files.
 
 Marcus's C89 stock mount step detects retail media, reads the Studio
 preferences snapshot and applies the shared stock precedence rules.

@@ -3,7 +3,6 @@
 #define MM_ENGINE_FILE_IDENTITY_HPP
 
 #include "file_identity.h"
-#include "native_path.h"
 #include <filesystem>
 
 namespace MM
@@ -58,14 +57,6 @@ inline std::filesystem::filesystem_error FileMetadataError(const std::filesystem
     const auto operation = size ? "file_size" : "last_write_time";
 #endif
     return {operation, path, NativeFileError(error)};
-}
-
-inline MMWide ReadFileSize(const std::filesystem::path &path)
-{
-    MMWide bytes;
-    if (const auto error = mm_native_path_file_size_utf8(path.u8string().c_str(), &bytes))
-        throw FileMetadataError(path, true, error);
-    return bytes;
 }
 
 }

@@ -1023,40 +1023,40 @@ static void test_media_marker_file(void)
 
 static void test_installer_files(void)
 {
-    const char *archive_utf8 = "installer-\xe6\xbc\xa2.zip", *output_utf8 = "payload-\xe6\xbc\xa2.exe";
-#ifdef _WIN32
-    const MarcusInstallerPathChar *archive = L"installer-\x6f22.zip", *output = L"payload-\x6f22.exe";
-    const MarcusInstallerPathChar *bad_output = L"installer-\x6f22.zip/payload.exe";
-#else
-    const MarcusInstallerPathChar *archive = archive_utf8, *output = output_utf8;
-    const MarcusInstallerPathChar *bad_output = "installer-\xe6\xbc\xa2.zip/payload.exe";
-#endif
-    MMZipSize size = {sizeof(installer_zip), 0};
-    unsigned char extended[sizeof(installer_zip) + 1];
-    memcpy(extended, installer_zip, sizeof(installer_zip));
-    extended[sizeof(installer_zip)] = 0;
-    write_installer_fixture(archive_utf8, extended, sizeof(extended));
-    write_installer_fixture(output_utf8, "old payload", 11);
-    CHECK(marcus_extract_installer_file(archive, size, "missing.exe", output) == MARCUS_INSTALLER_MEMBER);
-    expect_installer_bytes(output_utf8, "old payload");
-    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", bad_output) == MARCUS_INSTALLER_EXTRACT);
-    size.low += 2;
-    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", output) == MARCUS_INSTALLER_READ);
-    expect_installer_bytes(output_utf8, "old payload");
-    size.low -= 2;
-    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", output) == MARCUS_INSTALLER_OK);
-    expect_installer_bytes(output_utf8, "fixture");
+    const char *archive = "installer-\xe6\xbc\xa2.zip", *output = "payload-\xe6\xbc\xa2.exe";
+    const char *bad_output = "installer-\xe6\xbc\xa2.zip/payload.exe";
+    int size_error;
+    mm_native_path_delete_utf8(archive);
+    write_installer_fixture(output, "old payload", 11);
+    CHECK(marcus_extract_installer_file(archive, "setup.exe", output, &size_error) == MARCUS_INSTALLER_FILE_SIZE);
+    CHECK(size_error != 0);
+    write_installer_fixture(archive, "", 0);
+    CHECK(marcus_extract_installer_file(archive, "setup.exe", output, &size_error) == MARCUS_INSTALLER_SIZE);
+    CHECK(!size_error);
+    write_installer_fixture(archive, "invalid", 7);
+    CHECK(marcus_extract_installer_file(archive, "setup.exe", output, &size_error) == MARCUS_INSTALLER_ZIP);
+    CHECK(!size_error);
+    write_installer_fixture(archive, installer_zip, sizeof(installer_zip));
+    CHECK(marcus_extract_installer_file(archive, "missing.exe", output, &size_error) == MARCUS_INSTALLER_MEMBER);
+    CHECK(!size_error);
+    CHECK(marcus_extract_installer_file(archive, "setup.exe", bad_output, &size_error) == MARCUS_INSTALLER_EXTRACT);
+    CHECK(!size_error);
+    expect_installer_bytes(output, "old payload");
+    CHECK(marcus_extract_installer_file(archive, "setup.exe", output, &size_error) == MARCUS_INSTALLER_OK);
+    CHECK(!size_error);
+    expect_installer_bytes(output, "fixture");
     /* Reusing the input path verifies that extraction uses the retained bytes
      * after closing the input. Opening the destination truncates the archive. */
-    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", archive) == MARCUS_INSTALLER_OK);
-    expect_installer_bytes(archive_utf8, "fixture");
-    CHECK(mm_native_path_delete_utf8(archive_utf8) && mm_native_path_delete_utf8(output_utf8));
+    CHECK(marcus_extract_installer_file(archive, "setup.exe", archive, NULL) == MARCUS_INSTALLER_OK);
+    expect_installer_bytes(archive, "fixture");
+    CHECK(mm_native_path_delete_utf8(archive) && mm_native_path_delete_utf8(output));
 }
 
 typedef struct InstallerCommandFixture
 {
     size_t attempts, launch_at;
     MarcusInstallerProcessResult launched;
+    const char *payload;
 } InstallerCommandFixture;
 
 static MarcusInstallerProcessResult run_installer_command(void *context, const char *const *arguments)
@@ -1071,8 +1071,13 @@ static MarcusInstallerProcessResult run_installer_command(void *context, const c
     CHECK(test->attempts < sizeof(programs) / sizeof(*programs));
     CHECK(arguments[0] && !strcmp(arguments[0], programs[test->attempts++]));
     for (i = 0; i < sizeof(expected) / sizeof(*expected); ++i)
-        CHECK(arguments[i + 1] && !strcmp(arguments[i + 1], expected[i]));
+    {
+        const char *value = i == 8 && test->payload ? test->payload : expected[i];
+        CHECK(arguments[i + 1] && !strcmp(arguments[i + 1], value));
+    }
     CHECK(!arguments[i + 1]);
+    if (test->payload)
+        expect_installer_bytes(test->payload, "fixture");
     return test->attempts == test->launch_at ? test->launched : MARCUS_INSTALLER_NOT_LAUNCHED;
 }
 
@@ -1090,8 +1095,10 @@ static void test_installer_command(void)
         {2, 2, MARCUS_INSTALLER_EXIT_FAILED, MARCUS_INSTALLER_COMMAND_FAILED},
         {0, 4, MARCUS_INSTALLER_NOT_LAUNCHED, MARCUS_INSTALLER_COMMAND_UNAVAILABLE}};
     MMStockExpansionDefinition pack = {"test", "Test", "Stock Pack", "TEST", 0, archives, 2};
-    InstallerCommandFixture test = {0, 0, MARCUS_INSTALLER_NOT_LAUNCHED};
+    InstallerCommandFixture test = {0, 0, MARCUS_INSTALLER_NOT_LAUNCHED, NULL};
     const char *input = "C:/Private Stage/installer.exe", *output = "C:/Media Cache/Stock Pack";
+    const char *stage = "installer-workflow-stage/", *archive = "installer-workflow.zip";
+    int size_error;
     size_t i;
     for (i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
     {
@@ -1107,6 +1114,31 @@ static void test_installer_command(void)
     CHECK(marcus_run_community_installer(&pack, input, output, run_installer_command, &test) ==
           MARCUS_INSTALLER_COMMAND_MEMORY);
     CHECK(!test.attempts);
+
+    pack.archive_count = 2;
+    CHECK(mm_native_directory_ensure_utf8(stage, &size_error) == 1);
+    write_installer_fixture(archive, installer_zip, sizeof(installer_zip));
+    test.payload = "installer-workflow-stage/installer.exe";
+    CHECK(marcus_install_community_pack(&pack, archive, "missing.exe", stage, output, run_installer_command, &test,
+                                       &size_error) == MARCUS_INSTALLER_MEMBER);
+    CHECK(!test.attempts && !size_error);
+    test.launch_at = 2;
+    test.launched = MARCUS_INSTALLER_EXIT_OK;
+    CHECK(marcus_install_community_pack(&pack, archive, "setup.exe", stage, output, run_installer_command, &test,
+                                       &size_error) == MARCUS_INSTALLER_OK);
+    CHECK(test.attempts == 2 && !size_error);
+    test.attempts = 0;
+    test.launched = MARCUS_INSTALLER_EXIT_FAILED;
+    CHECK(marcus_install_community_pack(&pack, archive, "setup.exe", stage, output, run_installer_command, &test,
+                                       &size_error) == MARCUS_INSTALLER_PROCESS_FAILED);
+    CHECK(test.attempts == 2 && !size_error);
+    test.attempts = 0;
+    test.launch_at = 0;
+    CHECK(marcus_install_community_pack(&pack, archive, "setup.exe", stage, output, run_installer_command, &test,
+                                       &size_error) == MARCUS_INSTALLER_PROCESS_UNAVAILABLE);
+    CHECK(test.attempts == 4 && !size_error);
+    CHECK(mm_native_path_delete_utf8(test.payload) && mm_native_path_delete_utf8(archive));
+    CHECK(mm_native_directory_remove_utf8("installer-workflow-stage"));
 }
 
 int main(void)

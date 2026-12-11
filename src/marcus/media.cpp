@@ -33,14 +33,17 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
     }
 }
 
-void ExtractInstaller(const fs::path &archive, const char *memberName, const fs::path &installer)
+void ExtractCommunity(const MMStockExpansionDefinition &pack, const char *archive, const char *memberName,
+                      const fs::path &staging, const fs::path &output)
 {
-    const auto bytes = MM::ReadFileSize(archive);
-    const MMZipSize size{bytes.low, static_cast<MMU32>(bytes.high)};
-    switch (marcus_extract_installer_file(archive.c_str(), size, memberName, installer.c_str()))
+    const auto stage = staging.u8string(), destination = output.u8string();
+    int sizeError;
+    switch (marcus_install_community_pack_sdl(&pack, archive, memberName, stage.c_str(), destination.c_str(), &sizeError))
     {
     case MARCUS_INSTALLER_OK:
         return;
+    case MARCUS_INSTALLER_FILE_SIZE:
+        throw MM::FileMetadataError(fs::u8path(archive), true, sizeError);
     case MARCUS_INSTALLER_SIZE:
         throw std::runtime_error("The expansion ZIP is too large or empty");
     case MARCUS_INSTALLER_MEMORY:
@@ -55,24 +58,9 @@ void ExtractInstaller(const fs::path &archive, const char *memberName, const fs:
         throw std::runtime_error("Cannot read the installer payload from the expansion ZIP");
     case MARCUS_INSTALLER_FINISH:
         throw std::runtime_error("Cannot write the private installer payload");
-    }
-}
-
-void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &archive, const char *memberName,
-                      const fs::path &staging, const fs::path &output)
-{
-    const auto installer = staging / "installer.exe";
-    ExtractInstaller(archive, memberName, installer);
-    const auto input = installer.u8string(), destination = output.u8string();
-    switch (marcus_launch_community_installer(&pack, input.c_str(), destination.c_str()))
-    {
-    case MARCUS_INSTALLER_COMMAND_OK:
-        return;
-    case MARCUS_INSTALLER_COMMAND_MEMORY:
-        throw std::bad_alloc();
-    case MARCUS_INSTALLER_COMMAND_UNAVAILABLE:
+    case MARCUS_INSTALLER_PROCESS_UNAVAILABLE:
         throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.label) + " ZIP");
-    case MARCUS_INSTALLER_COMMAND_FAILED:
+    case MARCUS_INSTALLER_PROCESS_FAILED:
         throw std::runtime_error("7-Zip could not read the " + std::string(pack.label) + " installer");
     }
 }
@@ -208,7 +196,7 @@ struct MediaHost
         return Attempt<MediaHost>(context, 0, [&](MediaHost &) {
             const auto &definition = *mm_stock_expansion_definition(pack);
             PreparePack(definition, fs::u8path(root), [&](const fs::path &staging, const fs::path &destination) {
-                ExtractCommunity(definition, fs::u8path(archive), member, staging, destination);
+                ExtractCommunity(definition, archive, member, staging, destination);
             });
             return 1;
         });
