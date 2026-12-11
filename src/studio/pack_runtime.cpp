@@ -12,11 +12,6 @@
 #include <utility>
 namespace StudioPacks
 {
-MMStockProduct ProductView(const StudioContent::Product &product) noexcept
-{
-    return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
-            sizeof(StudioContent::Char)};
-}
 namespace
 {
 namespace fs = std::filesystem;
@@ -24,7 +19,10 @@ std::unique_ptr<Store> store;
 Preferences active;
 std::array<Info, 3> infos;
 std::array<Info, 3> external;
-StudioContent::Products legacy;
+std::unique_ptr<MMStockProductSnapshot, decltype(&mm_stock_product_snapshot_close)> publishedProducts{
+    nullptr, mm_stock_product_snapshot_close};
+StudioContent::Status productsStatus = StudioContent::Status::Ready;
+std::uint32_t productsError = 0;
 MM::Content::Vfs filesystem;
 std::basic_string<KauaiSettings::NameChar> Native(const std::string &text)
 {
@@ -65,12 +63,10 @@ std::string Settings(bool write, const std::string &input = {})
     }
     return result;
 }
-StudioContent::Text ProductText(const void *data, std::size_t count, unsigned unit)
+MMStockProduct ProductView(const StudioContent::Product &product) noexcept
 {
-    if (unit == sizeof(StudioContent::Char))
-        return {static_cast<const StudioContent::Char *>(data), count};
-    const auto *ascii = static_cast<const char *>(data);
-    return {ascii, ascii + count};
+    return {product.sourceId.data(), product.title.data(), product.sourceId.size(), product.title.size(),
+            sizeof(StudioContent::Char)};
 }
 MMStockStatus StockStatus(const Info &info)
 {
@@ -95,6 +91,7 @@ template <class Host, class Operation> int RunManaged(void *context, Operation o
 
 struct StartupPacks
 {
+    const StudioContent::Products &legacy;
     ManagedPackErrors files;
     std::exception_ptr error, externalFailure;
 
@@ -174,11 +171,39 @@ struct StartupPacks
         });
     }
 
-    static void ReadProduct(void *, std::size_t index, MMStockProduct *row) noexcept
+    static void ReadProduct(void *context, std::size_t index, MMStockProduct *row) noexcept
     {
-        *row = ProductView(legacy.entries[index]);
+        *row = ProductView(static_cast<StartupPacks *>(context)->legacy.entries[index]);
     }
 };
+
+MMStockProductSnapshot *MakeProductSnapshot(const StudioContent::Products &legacy)
+{
+    if (legacy.status != StudioContent::Status::Ready)
+        return nullptr;
+    std::vector<MMStockProduct> products;
+    products.reserve(legacy.entries.size());
+    for (const auto &product : legacy.entries)
+        products.push_back(ProductView(product));
+    std::array<MMStockExpansionProduct, MM_STOCK_EXPANSION_COUNT> packs;
+    static_assert(std::tuple_size<decltype(packs)>::value == std::tuple_size<Preferences>::value);
+    for (std::size_t i = 0; i < packs.size(); ++i)
+        packs[i] = {active[i].sourceId, infos[i].valid, external[i].valid, active[i].enabled, active[i].remove};
+
+    MMStockProductSnapshot *snapshot = nullptr;
+    const auto status = mm_stock_product_snapshot_create(products.data(), products.size(), packs.data(),
+                                                         sizeof(StudioContent::Char), &snapshot);
+    switch (status)
+    {
+    case MM_STOCK_PRODUCTS_OK: return snapshot;
+    case MM_STOCK_PRODUCTS_MEMORY: throw std::bad_alloc();
+    case MM_STOCK_PRODUCTS_SOURCE_CONFLICT:
+        throw std::runtime_error("An expansion source ID is already used by another product");
+    case MM_STOCK_PRODUCTS_PORTABLE_CONFLICT:
+        throw std::runtime_error("Source ID 6 is already assigned to a different product");
+    default: throw std::runtime_error("Cannot publish the product list");
+    }
+}
 } // namespace
 Preferences SavedPreferences()
 {
@@ -207,7 +232,7 @@ void Initialize(const StudioContent::Text &contentRoot)
     store.reset(new Store(PackRoot(StudioSettings::IniPath().c_str(), true)));
     const auto text = Settings(false);
     active = Parse(text);
-    legacy = StudioContent::ReadProducts(contentRoot.c_str());
+    const auto legacy = StudioContent::ReadProducts(contentRoot.c_str());
     const fs::path contentPath(contentRoot);
     MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT];
     static_assert(std::tuple_size<Preferences>::value == MM_STOCK_EXPANSION_COUNT);
@@ -216,7 +241,7 @@ void Initialize(const StudioContent::Text &contentRoot)
         const auto &row = active[i];
         packs[i] = {row.generation.data(), row.generation.size(), row.enabled, row.remove, row.sourceId};
     }
-    StartupPacks startup{};
+    StartupPacks startup{legacy, {}, {}, {}};
     const MMManagedStartupServices services{&startup, StartupPacks::DirectoryError, StartupPacks::ExternalError,
         StartupPacks::Removed,
         StartupPacks::Project, StartupPacks::Save, legacy.status == StudioContent::Status::Ready ? legacy.entries.size() : 0,
@@ -256,50 +281,13 @@ void Initialize(const StudioContent::Text &contentRoot)
                                       definition.source_title, definition.source_folder, &services))
             std::rethrow_exception(host.error);
     }
+    publishedProducts.reset(MakeProductSnapshot(legacy));
+    productsStatus = legacy.status;
+    productsError = legacy.error;
 }
-StudioContent::Products Products()
+ProductCatalogue Products() noexcept
 {
-    if (legacy.status != StudioContent::Status::Ready)
-        return legacy;
-
-    std::vector<MMStockProduct> products;
-    products.reserve(legacy.entries.size());
-    for (const auto &product : legacy.entries)
-        products.push_back(ProductView(product));
-    std::array<MMStockExpansionProduct, MM_STOCK_EXPANSION_COUNT> packs;
-    static_assert(std::tuple_size<decltype(packs)>::value == std::tuple_size<Preferences>::value);
-    for (std::size_t i = 0; i < packs.size(); ++i)
-    {
-        packs[i] = {active[i].sourceId, infos[i].valid, external[i].valid, active[i].enabled, active[i].remove};
-    }
-    struct Publication
-    {
-        StudioContent::Products products;
-        std::exception_ptr error;
-    } publication;
-    const auto status = mm_stock_publish_products(products.data(), products.size(), packs.data(),
-        [](void *context, const MMStockProduct *row) noexcept -> int {
-            auto &output = *static_cast<Publication *>(context);
-            try
-            {
-                output.products.entries.push_back({ProductText(row->id, row->id_length, row->unit),
-                                                   ProductText(row->title, row->title_length, row->unit)});
-                return 1;
-            }
-            catch (...) { output.error = std::current_exception(); return 0; }
-        }, &publication);
-    if (publication.error)
-        std::rethrow_exception(publication.error);
-    switch (status)
-    {
-    case MM_STOCK_PRODUCTS_OK: return std::move(publication.products);
-    case MM_STOCK_PRODUCTS_MEMORY: throw std::bad_alloc();
-    case MM_STOCK_PRODUCTS_SOURCE_CONFLICT:
-        throw std::runtime_error("An expansion source ID is already used by another product");
-    case MM_STOCK_PRODUCTS_PORTABLE_CONFLICT:
-        throw std::runtime_error("Source ID 6 is already assigned to a different product");
-    default: throw std::runtime_error("Cannot publish the product list");
-    }
+    return {publishedProducts.get(), productsStatus, productsError};
 }
 std::array<MMStockAccessState, MM_STOCK_EXPANSION_COUNT> AccessStates()
 {

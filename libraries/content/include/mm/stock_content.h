@@ -149,7 +149,7 @@ typedef struct MMStockExpansionProduct
 typedef enum MMStockProductsResult
 {
     MM_STOCK_PRODUCTS_OK, MM_STOCK_PRODUCTS_MEMORY, MM_STOCK_PRODUCTS_SOURCE_CONFLICT,
-    MM_STOCK_PRODUCTS_PORTABLE_CONFLICT, MM_STOCK_PRODUCTS_VISITOR
+    MM_STOCK_PRODUCTS_PORTABLE_CONFLICT, MM_STOCK_PRODUCTS_VISITOR, MM_STOCK_PRODUCTS_INVALID
 } MMStockProductsResult;
 typedef int MMStockProductVisit(void *, const MMStockProduct *);
 
@@ -189,6 +189,20 @@ MMStockTsvResult mm_stock_parse_products_tsv(const char *, size_t, MMStockProduc
  * discard any rows staged by the visitor. */
 MMStockProductsResult mm_stock_publish_products(const MMStockProduct *, size_t,
     const MMStockExpansionProduct *, MMStockProductVisit *, void *);
+
+typedef struct MMStockProductSnapshot MMStockProductSnapshot;
+/* Own a validated publication in a single native character width. Copy
+ * counted fields and terminate them for legacy readers. Inputs may use the
+ * requested width or one-byte fields that can be widened. Legacy fields may
+ * contain up to MM_STOCK_PRODUCT_FIELD_LIMIT units. Leave the output untouched
+ * on failure. Borrowed rows remain valid until close. */
+MMStockProductsResult mm_stock_product_snapshot_create(const MMStockProduct *, size_t,
+    const MMStockExpansionProduct *, unsigned unit, MMStockProductSnapshot **);
+void mm_stock_product_snapshot_close(MMStockProductSnapshot *);
+size_t mm_stock_product_snapshot_count(const MMStockProductSnapshot *);
+const MMStockProduct *mm_stock_product_snapshot_at(const MMStockProductSnapshot *, size_t index);
+/* Product provider for queries that scan from last to first. */
+int mm_stock_product_snapshot_read_reverse(void *, size_t reverse_index, MMStockProduct *);
 
 #ifdef __cplusplus
 }

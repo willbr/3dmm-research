@@ -16,8 +16,14 @@ Store &ManagedStore();
 const Preferences &ActivePreferences();
 Preferences SavedPreferences();
 void SavePreferences(const Preferences &preferences);
-StudioContent::Products Products();
-MMStockProduct ProductView(const StudioContent::Product &) noexcept;
+struct ProductCatalogue
+{
+    MMStockProductSnapshot *rows;
+    StudioContent::Status status;
+    std::uint32_t error;
+};
+// The row snapshot is borrowed until the next pack initialization.
+ProductCatalogue Products() noexcept;
 MM::Content::Vfs &Filesystem();
 std::array<MMStockAccessState, MM_STOCK_EXPANSION_COUNT> AccessStates();
 class Edits

@@ -51198,3 +51198,21 @@ The seven Studio Options workflows passed. Retail comparison matched all
 eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
 matched three seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-native-product-rows`.
+
+### Shared ownership of Studio's published product rows
+
+The content VFS test checked that a snapshot keeps its own copy of a wide
+legacy row, widens and terminates synthesized fields, and supports forward
+and reverse reads. A conflicting publication left the previous snapshot
+intact. The Linux fixture used one wide snapshot for archive filename
+binding and stock availability after modifying the original input.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89 checks
+passed for Windows x86, Linux x64, and macOS arm64. All seven Studio Options
+workflows passed. Headless Studio opened and saved a VMM requiring Doraemon,
+rejected it with the pack disabled, and preserved embedded archive bytes in
+a separate VMM round trip.
+
+Retail pack validation matched all eight Doraemon archives and 11,082
+Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-product-snapshot`.

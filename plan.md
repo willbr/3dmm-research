@@ -6687,8 +6687,15 @@ native product rows directly. Stock checks read only IDs, and archive
 lookup normalizes the title of the last matching product. Wide rows retain
 the legacy low-byte comparisons.
 
-Next, give the published product snapshot a native owner and reuse it for
-Studio's startup catalogue, archive lookup and stock-library scan.
+Studio now builds one C89-owned published product snapshot after pack
+inspection and mounting. Startup reads its terminated native names in
+publication order. Archive lookup and stock-library checks borrow the same
+rows in reverse order. The snapshot owns its fields independently of the
+legacy product reader.
+
+Next, move ownership of the legacy product rows into C89 too, so startup
+pack inspection and publication can reuse the results of the registry or
+TSV reader without assembling C++ strings and vectors.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

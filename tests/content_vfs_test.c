@@ -679,10 +679,34 @@ static int stock_products(void)
     };
     static const MMStockProduct base = {"7", "3DMovie/Original", 1, 16, 1};
     ProductPublication test = {expected, sizeof(expected) / sizeof(expected[0]), 0};
+    MMStockProductSnapshot *snapshot = NULL, *fallback_snapshot = NULL, *unchanged;
+    const MMStockProduct *row;
+    MMStockProduct reverse;
+    unsigned short transient_id[] = {'0', '2', '3'};
     CHECK(mm_stock_product_expansion(legacy + 1) == MM_STOCK_DORAEMON);
     CHECK(mm_stock_expansion_identify("Nickelodeon", 11) == MM_STOCK_UNKNOWN_EXPANSION);
     CHECK(mm_stock_publish_products(legacy, 3, packs, published_product, &test) == MM_STOCK_PRODUCTS_OK);
     CHECK(test.seen == test.count);
+
+    legacy[0].id = transient_id;
+    CHECK(mm_stock_product_snapshot_create(legacy, 3, packs, 2, &snapshot) == MM_STOCK_PRODUCTS_OK);
+    transient_id[1] = '9';
+    CHECK(mm_stock_product_snapshot_count(snapshot) == test.count);
+    row = mm_stock_product_snapshot_at(snapshot, 0);
+    CHECK(row && row->unit == 2 && row->id_length == 3 && row->title_length == 4 &&
+          !memcmp(row->id, padded, sizeof(padded)) && !memcmp(row->title, custom, sizeof(custom)) &&
+          !((const unsigned short *)row->id)[3] && !((const unsigned short *)row->title)[4]);
+    CHECK(mm_stock_product_snapshot_read_reverse(snapshot, 0, &reverse) && reverse.unit == 2 &&
+          reverse.id_length == 2 && ((const unsigned short *)reverse.id)[0] == '2' &&
+          ((const unsigned short *)reverse.id)[1] == '3' && !((const unsigned short *)reverse.id)[2] &&
+          ((const unsigned short *)reverse.title)[0] == 'D' && !((const unsigned short *)reverse.title)[31]);
+    CHECK(mm_stock_product_snapshot_read_reverse(snapshot, test.count - 1, &reverse) && reverse.id == row->id);
+    CHECK(!mm_stock_product_snapshot_at(snapshot, test.count) &&
+          !mm_stock_product_snapshot_read_reverse(snapshot, test.count, &reverse) && reverse.id == row->id);
+    unchanged = snapshot;
+    CHECK(mm_stock_product_snapshot_create(legacy, 3, packs, 1, &snapshot) == MM_STOCK_PRODUCTS_INVALID &&
+          snapshot == unchanged);
+    legacy[0].id = padded;
 
     test.seen = 0;
     packs[MM_STOCK_FRANKIE].remove = 0;
@@ -694,6 +718,8 @@ static int stock_products(void)
     packs[MM_STOCK_FRANKIE].remove = 1;
     CHECK(mm_stock_publish_products(legacy, 3, packs, published_product, &test) == MM_STOCK_PRODUCTS_PORTABLE_CONFLICT);
     CHECK(!test.seen);
+    CHECK(mm_stock_product_snapshot_create(legacy, 3, packs, 2, &snapshot) == MM_STOCK_PRODUCTS_PORTABLE_CONFLICT &&
+          snapshot == unchanged && mm_stock_product_snapshot_at(snapshot, 0) == row);
     packs[MM_STOCK_DORAEMON].source_id = 2;
     CHECK(mm_stock_publish_products(NULL, 0, packs, published_product, &test) == MM_STOCK_PRODUCTS_SOURCE_CONFLICT);
     CHECK(!test.seen);
@@ -703,6 +729,12 @@ static int stock_products(void)
     test.count = 2;
     CHECK(mm_stock_publish_products(NULL, 0, packs, published_product, &test) == MM_STOCK_PRODUCTS_OK);
     CHECK(test.seen == 2);
+    CHECK(mm_stock_product_snapshot_create(NULL, 0, packs, 1, &fallback_snapshot) == MM_STOCK_PRODUCTS_OK);
+    CHECK(mm_stock_product_snapshot_count(fallback_snapshot) == 2);
+    CHECK(mm_stock_product_snapshot_read_reverse(fallback_snapshot, 0, &reverse) && reverse.unit == 1 &&
+          !strcmp(reverse.id, "6") && !strcmp(reverse.title, "Virtual3dmm/v3dmm"));
+    mm_stock_product_snapshot_close(fallback_snapshot);
+    mm_stock_product_snapshot_close(snapshot);
     test.expected = &base;
     test.count = 1;
     test.seen = 0;

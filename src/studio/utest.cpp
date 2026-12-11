@@ -1902,21 +1902,12 @@ bool Application::_FInitProductNames(void)
 bool Application::_FPublishProductSources()
 {
     AssertBaseThis(0);
-    StudioContent::Products products;
 #ifdef KAUAI_SDL3
-    try
-    {
-        products = StudioPacks::Products();
-    }
-    catch (const std::exception &error)
-    {
-        _FGenericError(const_cast<char *>(error.what()));
-        return fFalse;
-    }
+    const auto products = StudioPacks::Products();
 #else
     String root;
     _fniMsKidsDir.GetStnPath(&root);
-    products = StudioContent::ReadProducts(root.Psz());
+    auto products = StudioContent::ReadProducts(root.Psz());
 #endif
     if (products.status != StudioContent::Status::Ready)
     {
@@ -1928,12 +1919,21 @@ bool Application::_FPublishProductSources()
     }
 
     const MMSourceProductInput input = {
+#ifdef KAUAI_SDL3
+        products.rows, mm_stock_product_snapshot_count(products.rows),
+        [](void *context, std::size_t index, const void **id, const void **title) {
+            const auto *row = mm_stock_product_snapshot_at(static_cast<const MMStockProductSnapshot *>(context), index);
+            *id = row->id;
+            *title = row->title;
+        },
+#else
         &products, (products.entries.size)(),
         [](void *context, std::size_t index, const void **id, const void **title) {
             const auto &row = static_cast<StudioContent::Products *>(context)->entries[index];
             *id = row.sourceId.c_str();
             *title = row.title.c_str();
         },
+#endif
         [](void *) { Warn("Invalid installed product source id"); },
         [](void *, MMI32) { Bug("Invalid sid"); }};
     struct DirectorySearch

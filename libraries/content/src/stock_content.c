@@ -478,3 +478,110 @@ done:
     free(published);
     return result;
 }
+
+struct MMStockProductSnapshot
+{
+    /* Each row owns a single allocation starting at its ID. */
+    MMStockProduct *rows;
+    size_t count;
+    unsigned unit;
+};
+
+void mm_stock_product_snapshot_close(MMStockProductSnapshot *snapshot)
+{
+    size_t i;
+    if (!snapshot)
+        return;
+    for (i = 0; i < snapshot->count; ++i)
+        free((void *)snapshot->rows[i].id);
+    free(snapshot->rows);
+    free(snapshot);
+}
+
+size_t mm_stock_product_snapshot_count(const MMStockProductSnapshot *snapshot)
+{
+    return snapshot ? snapshot->count : 0;
+}
+
+const MMStockProduct *mm_stock_product_snapshot_at(const MMStockProductSnapshot *snapshot, size_t index)
+{
+    return index < mm_stock_product_snapshot_count(snapshot) ? snapshot->rows + index : NULL;
+}
+
+int mm_stock_product_snapshot_read_reverse(void *context, size_t index, MMStockProduct *out)
+{
+    const MMStockProductSnapshot *snapshot = context;
+    const size_t count = mm_stock_product_snapshot_count(snapshot);
+    if (index >= count)
+        return 0;
+    *out = snapshot->rows[count - 1 - index];
+    return 1;
+}
+
+static void copy_product_field(void *out, unsigned unit, const void *text, size_t length, unsigned text_unit)
+{
+    size_t i;
+    if (!length)
+        return;
+    if (unit == text_unit)
+        memcpy(out, text, length * unit);
+    else
+        for (i = 0; i < length; ++i)
+            ((unsigned short *)out)[i] = ((const unsigned char *)text)[i];
+}
+
+static int keep_product(void *context, const MMStockProduct *row)
+{
+    MMStockProductSnapshot *snapshot = context;
+    const size_t title_offset = (row->id_length + 1) * snapshot->unit;
+    unsigned char *fields = calloc(row->id_length + row->title_length + 2, snapshot->unit);
+    MMStockProduct *copy;
+    if (!fields)
+        return 0;
+    copy_product_field(fields, snapshot->unit, row->id, row->id_length, row->unit);
+    copy_product_field(fields + title_offset, snapshot->unit, row->title, row->title_length, row->unit);
+    copy = snapshot->rows + snapshot->count++;
+    *copy = *row;
+    copy->id = fields;
+    copy->title = fields + title_offset;
+    copy->unit = snapshot->unit;
+    return 1;
+}
+
+MMStockProductsResult mm_stock_product_snapshot_create(const MMStockProduct *legacy, size_t count,
+    const MMStockExpansionProduct *expansions, unsigned unit, MMStockProductSnapshot **out)
+{
+    MMStockProductSnapshot *snapshot;
+    MMStockProductsResult result;
+    size_t i;
+    if ((unit != 1 && unit != 2) || (count && !legacy) || !expansions || !out)
+        return MM_STOCK_PRODUCTS_INVALID;
+    if (count > (size_t)-1 / sizeof(MMStockProduct) - MM_STOCK_EXPANSION_COUNT - 2)
+        return MM_STOCK_PRODUCTS_MEMORY;
+    for (i = 0; i < count; ++i)
+    {
+        const MMStockProduct *row = legacy + i;
+        if ((row->unit != unit && row->unit != 1) || row->id_length > MM_STOCK_PRODUCT_FIELD_LIMIT ||
+            row->title_length > MM_STOCK_PRODUCT_FIELD_LIMIT || (row->id_length && !row->id) ||
+            (row->title_length && !row->title))
+            return MM_STOCK_PRODUCTS_INVALID;
+    }
+    snapshot = calloc(1, sizeof(*snapshot));
+    if (!snapshot)
+        return MM_STOCK_PRODUCTS_MEMORY;
+    snapshot->unit = unit;
+    snapshot->rows = malloc((count + MM_STOCK_EXPANSION_COUNT + 2) * sizeof(*snapshot->rows));
+    if (!snapshot->rows)
+    {
+        mm_stock_product_snapshot_close(snapshot);
+        return MM_STOCK_PRODUCTS_MEMORY;
+    }
+    result = mm_stock_publish_products(legacy, count, expansions, keep_product, snapshot);
+    if (result != MM_STOCK_PRODUCTS_OK)
+    {
+        mm_stock_product_snapshot_close(snapshot);
+        return result == MM_STOCK_PRODUCTS_VISITOR ? MM_STOCK_PRODUCTS_MEMORY : result;
+    }
+    *out = snapshot;
+    return MM_STOCK_PRODUCTS_OK;
+}
