@@ -35,65 +35,14 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
     }
 }
 
-struct InstallerFiles
-{
-    const fs::path &archive, &installer;
-    std::ofstream output{};
-    std::exception_ptr failure{};
-
-    static int ArchiveSize(void *context, MMZipSize *out)
-    {
-        return Attempt<InstallerFiles>(context, -1, [&](const InstallerFiles &host) {
-            const auto size = fs::file_size(host.archive);
-            *out = {static_cast<MMU32>(size), static_cast<MMU32>(size >> 32)};
-            return 1;
-        });
-    }
-
-    static int ReadArchive(void *context, void *bytes, std::size_t size)
-    {
-        return Attempt<InstallerFiles>(context, -1, [&](const InstallerFiles &host) {
-            std::ifstream input(host.archive, std::ios::binary);
-            return bool(input.read(static_cast<char *>(bytes), size));
-        });
-    }
-
-    static int OpenOutput(void *context)
-    {
-        return Attempt<InstallerFiles>(context, -1, [](InstallerFiles &host) {
-            host.output.open(host.installer, std::ios::binary);
-            return bool(host.output);
-        });
-    }
-
-    static int AppendOutput(void *context, const void *bytes, std::size_t size)
-    {
-        return Attempt<InstallerFiles>(context, -1, [&](InstallerFiles &host) {
-            return bool(host.output.write(static_cast<const char *>(bytes), size));
-        });
-    }
-
-    static int CloseOutput(void *context)
-    {
-        return Attempt<InstallerFiles>(context, -1, [](InstallerFiles &host) {
-            host.output.close();
-            return bool(host.output);
-        });
-    }
-};
-
 void ExtractInstaller(const fs::path &archive, const char *memberName, const fs::path &installer)
 {
-    InstallerFiles host{archive, installer};
-    const MarcusInstallerServices services{&host, InstallerFiles::ArchiveSize, InstallerFiles::ReadArchive,
-                                           InstallerFiles::OpenOutput, InstallerFiles::AppendOutput,
-                                           InstallerFiles::CloseOutput};
-    switch (marcus_extract_installer(memberName, &services))
+    const auto bytes = fs::file_size(archive);
+    const MMZipSize size{static_cast<MMU32>(bytes), static_cast<MMU32>(bytes >> 32)};
+    switch (marcus_extract_installer_file(archive.c_str(), size, memberName, installer.c_str()))
     {
     case MARCUS_INSTALLER_OK:
         return;
-    case MARCUS_INSTALLER_HOST_ERROR:
-        std::rethrow_exception(host.failure);
     case MARCUS_INSTALLER_SIZE:
         throw std::runtime_error("The expansion ZIP is too large or empty");
     case MARCUS_INSTALLER_MEMORY:

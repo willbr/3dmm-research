@@ -3601,7 +3601,7 @@ an explicit origin or font directory by retaining the selected input.
 workspace media paths. It validates the Nickelodeon mode, computes the cache
 key from the expansion paths and native metadata, and orders base and pack
 preparation. Its native binding supplies SDL preferences, file operations,
-installer extraction, path encoding and the media marker. C89 writes the
+installer launch, path encoding and the media marker. C89 writes the
 optional resource path and the content path before formatting the description
 in source order. Each output is written only after its complete byte length
 fits, including the terminator.
@@ -3613,8 +3613,10 @@ stage cleanup. The host supplies directory scans and native file operations.
 `media_installer.c` checks the size of the community ZIP, reads an immutable
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size
-limit. The bounded extraction checks the payload length and CRC while the
-host supplies native file streams. C89 also builds the 7-Zip argument vector
+limit. It opens the input and private output through the shared C89 native
+file services, closes the input after reading the measured byte count and
+checks the payload length and CRC. The host supplies the path size query
+and its filesystem error detail. C89 also builds the 7-Zip argument vector
 and selects the executable, retrying after a failed launch. Marcus supplies
 the native paths and SDL process binding. Background waits retain SDL's
 zero exit status, and pack admission verifies the resulting files.

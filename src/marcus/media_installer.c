@@ -1,65 +1,41 @@
 #include "media_installer.h"
+#include "mm/native_files.h"
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct InstallerOutput
-{
-    const MarcusInstallerServices *host;
-    int failure;
-} InstallerOutput;
-
-static int append_output(void *context, const void *bytes, size_t count)
-{
-    InstallerOutput *output = context;
-    const int written = output->host->append_output(output->host->context, bytes, count);
-    if (written <= 0)
-        output->failure = written;
-    return written > 0;
-}
-
 static MarcusInstallerResult extract(MMZip *zip, const char *name, const MarcusInstallerServices *host)
 {
-    InstallerOutput destination = {NULL, 0};
     MMZipOutput output;
     MMZipMember member;
     MMU32 slot;
-    int status, extracted;
+    int extracted, closed;
     void *context = host->context;
     if (!mm_zip_locate(zip, name, &slot) || !mm_zip_member(zip, slot, &member) || member.directory ||
         member.encrypted || member.bytes.high || !member.bytes.low || member.bytes.low > MARCUS_INSTALLER_LIMIT)
         return MARCUS_INSTALLER_MEMBER;
-    status = host->open_output(context);
-    if (status <= 0)
-        return status < 0 ? MARCUS_INSTALLER_HOST_ERROR : MARCUS_INSTALLER_EXTRACT;
+    if (!host->open_output(context))
+        return MARCUS_INSTALLER_EXTRACT;
 
-    destination.host = host;
-    mm_zip_output_init(&output, member.bytes.low, append_output, &destination);
+    mm_zip_output_init(&output, member.bytes.low, host->append_output, context);
     extracted = mm_zip_extract(zip, slot, mm_zip_output_write, &output) && mm_zip_output_complete(&output, member.crc);
-    status = host->close_output(context);
+    closed = host->close_output(context);
     if (!extracted)
-        return destination.failure < 0 ? MARCUS_INSTALLER_HOST_ERROR : MARCUS_INSTALLER_EXTRACT;
-    if (status <= 0)
-        return status < 0 ? MARCUS_INSTALLER_HOST_ERROR : MARCUS_INSTALLER_FINISH;
-    return MARCUS_INSTALLER_OK;
+        return MARCUS_INSTALLER_EXTRACT;
+    return closed ? MARCUS_INSTALLER_OK : MARCUS_INSTALLER_FINISH;
 }
 
-MarcusInstallerResult marcus_extract_installer(const char *member, const MarcusInstallerServices *host)
+MarcusInstallerResult marcus_extract_installer(const char *member, MMZipSize length, const MarcusInstallerServices *host)
 {
-    MMZipSize length;
     MMZip *zip;
     void *bytes;
-    int status;
     MarcusInstallerResult result;
-    if (host->archive_size(host->context, &length) <= 0)
-        return MARCUS_INSTALLER_HOST_ERROR;
     if (length.high || !length.low || length.low > MARCUS_INSTALLER_LIMIT)
         return MARCUS_INSTALLER_SIZE;
     bytes = malloc(length.low);
     if (!bytes)
         return MARCUS_INSTALLER_MEMORY;
-    status = host->read_archive(host->context, bytes, length.low);
-    if (status <= 0)
-        result = status < 0 ? MARCUS_INSTALLER_HOST_ERROR : MARCUS_INSTALLER_READ;
+    if (!host->read_archive(host->context, bytes, length.low))
+        result = MARCUS_INSTALLER_READ;
     else if (mm_zip_open_memory(bytes, length.low, &zip) != MM_ZIP_OK)
         result = MARCUS_INSTALLER_ZIP;
     else
@@ -69,6 +45,71 @@ MarcusInstallerResult marcus_extract_installer(const char *member, const MarcusI
     }
     free(bytes);
     return result;
+}
+
+typedef struct InstallerFiles
+{
+    const MarcusInstallerPathChar *archive, *output_path;
+    void *output;
+} InstallerFiles;
+
+static void *open_file(const MarcusInstallerPathChar *path, int write)
+{
+    MMNativeOpenOptions options;
+    mm_native_open_options_init(&options);
+    options.deny_write = 0;
+    if (write)
+    {
+        options.write = 1;
+        options.creation = MM_NATIVE_CREATE_ALWAYS;
+    }
+#ifdef _WIN32
+    return mm_native_file_open_utf16(path, &options);
+#else
+    return mm_native_file_open(path, &options);
+#endif
+}
+
+static int read_archive(void *context, void *bytes, size_t count)
+{
+    const InstallerFiles *files = context;
+    void *archive = open_file(files->archive, 0);
+    int read;
+    if (!archive)
+        return 0;
+    read = mm_native_file_read(archive, bytes, (MMU32)count);
+    mm_native_file_close(archive);
+    return read;
+}
+
+static int open_output(void *context)
+{
+    InstallerFiles *files = context;
+    files->output = open_file(files->output_path, 1);
+    return files->output != NULL;
+}
+
+static int append_output(void *context, const void *bytes, size_t count)
+{
+    const InstallerFiles *files = context;
+    return mm_native_file_write_exact(files->output, bytes, count);
+}
+
+static int close_output(void *context)
+{
+    InstallerFiles *files = context;
+    return mm_native_file_close_checked(files->output);
+}
+
+MarcusInstallerResult marcus_extract_installer_file(const MarcusInstallerPathChar *archive, MMZipSize length,
+                                                    const char *member, const MarcusInstallerPathChar *output)
+{
+    InstallerFiles files = {NULL, NULL, NULL};
+    MarcusInstallerServices services = {NULL, read_archive, open_output, append_output, close_output};
+    files.archive = archive;
+    files.output_path = output;
+    services.context = &files;
+    return marcus_extract_installer(member, length, &services);
 }
 
 static char *join_argument(const char *prefix, const char *separator, const char *suffix)

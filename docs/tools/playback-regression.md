@@ -49828,3 +49828,30 @@ Both hosts matched the prior storyboard VMM seek pixels and 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 Marcus was relaunched after an x64 relink without debug symbols. Evidence
 is in `tmp/c89-marcus-media-output`.
+
+### Use native C89 installer streams in Marcus (11 December 2026)
+
+The headless media test wrote and extracted a ZIP through the shared native
+file services using non-ASCII paths. It checked truncation on successful
+extraction, preservation of an existing destination on admission or input
+failure, and continued extraction when opening the destination truncated
+the source file. The callback fixture also checked that extraction failure takes
+precedence over close failure and that close failure has its own result
+after a successful extraction.
+
+Native Windows probes from `a34aa71c` and the rebuilt importer produced
+identical bytes for a deflated fixture and the original Frankie's Expansion
+installer. Both validated the 41,640,275-byte Nickelodeon installer against
+the ZIP CRC with output sent to the Windows null device to conserve disk
+space. Both reported the same diagnostics for an empty, unreadable, invalid
+or missing ZIP, a missing installer member and a failed output open.
+
+All 14 selected Windows x64 CTests and all 13 x86 CTests passed. The
+headless test passed on Linux x64 under QEMU, and the changed C units
+compiled in strict C89 mode for Windows x86, Linux x64 and arm64 macOS.
+Both hosts reproduced the prior storyboard VMM seek pixels and matched
+32 retained retail scene-cut frame positions. Studio also matched all
+four retail sound requests. Marcus was relaunched after an x64 relink
+without debug symbols. Installer probe and Linux evidence is in
+`tmp/c89-marcus-installer-files`. The playback traces are under
+`tmp/c89-marcus-media-output` in the `installer-files` runs.

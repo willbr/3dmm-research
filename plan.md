@@ -6341,10 +6341,17 @@ in order. Each output needs space for the complete UTF-8 string and its
 terminator. An undersized buffer remains untouched, and earlier writes stay
 in place. Marcus supplies native path conversion and the marker write.
 
-Next, move the community installer read and write bindings onto the shared
-C89 native file services. Preserve the ZIP snapshot, native filesystem
-diagnostics and the existing distinction between read, extract and close
-failures.
+Marcus now uses the shared C89 native file services to read and write
+community installer payloads. C89 reads the measured ZIP prefix into
+owned memory and closes the source before opening the installer output.
+The host retains the native file-size diagnostic. Open or read failure for
+the ZIP, extraction failure and failure finalizing the output retain
+separate results.
+
+Next, move the installer SDL process binding into C89 and move the media
+marker's creation onto the shared native file services. Preserve the launch
+and wait results, the marker's create-or-append behavior and its publication
+order.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

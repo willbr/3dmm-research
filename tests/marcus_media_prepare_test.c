@@ -2,6 +2,7 @@
 #include "media_prepare.h"
 #include "media_pack.h"
 #include "media_installer.h"
+#include "mm/native_files.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -364,7 +365,7 @@ typedef struct InstallerFixture
     unsigned char zip[sizeof(installer_zip)], output[7];
     size_t written;
     char trace[16];
-    char failure, native_failure;
+    char failure, later_failure;
 } InstallerFixture;
 
 static int installer_step(InstallerFixture *test, char step)
@@ -373,14 +374,7 @@ static int installer_step(InstallerFixture *test, char step)
     CHECK(end + 1 < sizeof(test->trace));
     test->trace[end] = step;
     test->trace[end + 1] = '\0';
-    return test->native_failure == step ? -1 : test->failure != step;
-}
-
-static int installer_size(void *context, MMZipSize *length)
-{
-    InstallerFixture *test = context;
-    *length = test->length;
-    return installer_step(test, 'S');
+    return test->failure != step && test->later_failure != step;
 }
 
 static int installer_read(void *context, void *bytes, size_t count)
@@ -412,12 +406,11 @@ static int installer_close(void *context)
 
 static void expect_installer(InstallerFixture *test, const char *name, MarcusInstallerResult result, const char *trace)
 {
-    MarcusInstallerServices host = {NULL, installer_size, installer_read, installer_open, installer_append,
-                                     installer_close};
+    MarcusInstallerServices host = {NULL, installer_read, installer_open, installer_append, installer_close};
     host.context = test;
     test->trace[0] = '\0';
     test->written = 0;
-    CHECK(marcus_extract_installer(name, &host) == result);
+    CHECK(marcus_extract_installer(name, test->length, &host) == result);
     CHECK(!strcmp(test->trace, trace));
 }
 
@@ -427,36 +420,91 @@ static void test_media_installer(void)
     const char *name = "setup.exe";
     test.length.low = sizeof(installer_zip);
     memcpy(test.zip, installer_zip, sizeof(test.zip));
-    expect_installer(&test, name, MARCUS_INSTALLER_OK, "SROAC");
+    expect_installer(&test, name, MARCUS_INSTALLER_OK, "ROAC");
     CHECK(test.written == 7 && !memcmp(test.output, "fixture", test.written));
-    expect_installer(&test, "nested/setup.exe", MARCUS_INSTALLER_MEMBER, "SR");
+    expect_installer(&test, "nested/setup.exe", MARCUS_INSTALLER_MEMBER, "R");
 
     test.length.low = 0;
-    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "S");
+    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "");
     test.length.low = MARCUS_INSTALLER_LIMIT + 1;
-    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "S");
+    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "");
     test.length.low = sizeof(installer_zip);
     test.length.high = 1;
-    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "S");
+    expect_installer(&test, name, MARCUS_INSTALLER_SIZE, "");
     test.length.high = 0;
     test.failure = 'R';
-    expect_installer(&test, name, MARCUS_INSTALLER_READ, "SR");
+    expect_installer(&test, name, MARCUS_INSTALLER_READ, "R");
     test.failure = 'O';
-    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "SRO");
+    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "RO");
     test.failure = 'A';
-    test.native_failure = 'C';
-    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "SROAC");
+    test.later_failure = 'C';
+    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "ROAC");
     test.failure = 'C';
-    test.native_failure = 'A';
-    expect_installer(&test, name, MARCUS_INSTALLER_HOST_ERROR, "SROAC");
-    test.native_failure = 0;
-    expect_installer(&test, name, MARCUS_INSTALLER_FINISH, "SROAC");
+    test.later_failure = 0;
+    expect_installer(&test, name, MARCUS_INSTALLER_FINISH, "ROAC");
 
     test.failure = 0;
     test.zip[39] ^= 1; /* Damage the payload without updating its CRC. */
-    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "SROAC");
+    expect_installer(&test, name, MARCUS_INSTALLER_EXTRACT, "ROAC");
     test.zip[46] = 0; /* Break the central directory signature. */
-    expect_installer(&test, name, MARCUS_INSTALLER_ZIP, "SR");
+    expect_installer(&test, name, MARCUS_INSTALLER_ZIP, "R");
+}
+
+static void write_installer_fixture(const char *path, const void *bytes, size_t count)
+{
+    MMNativeOpenOptions options;
+    void *file;
+    mm_native_open_options_init(&options);
+    options.write = 1;
+    options.creation = MM_NATIVE_CREATE_ALWAYS;
+    file = mm_native_file_open_utf8(path, &options);
+    CHECK(file && mm_native_file_write_exact(file, bytes, count));
+    CHECK(mm_native_file_close_checked(file));
+}
+
+static void expect_installer_bytes(const char *path, const char *expected)
+{
+    MMNativeOpenOptions options;
+    void *file;
+    MMU32 size;
+    char bytes[16];
+    mm_native_open_options_init(&options);
+    file = mm_native_file_open_utf8(path, &options);
+    CHECK(file && mm_native_file_size(file, &size) && size == strlen(expected) && size <= sizeof(bytes));
+    CHECK(mm_native_file_read(file, bytes, size) && !memcmp(bytes, expected, size));
+    CHECK(mm_native_file_close_checked(file));
+}
+
+static void test_installer_files(void)
+{
+    const char *archive_utf8 = "installer-\xe6\xbc\xa2.zip", *output_utf8 = "payload-\xe6\xbc\xa2.exe";
+#ifdef _WIN32
+    const MarcusInstallerPathChar *archive = L"installer-\x6f22.zip", *output = L"payload-\x6f22.exe";
+    const MarcusInstallerPathChar *bad_output = L"installer-\x6f22.zip/payload.exe";
+#else
+    const MarcusInstallerPathChar *archive = archive_utf8, *output = output_utf8;
+    const MarcusInstallerPathChar *bad_output = "installer-\xe6\xbc\xa2.zip/payload.exe";
+#endif
+    MMZipSize size = {sizeof(installer_zip), 0};
+    unsigned char extended[sizeof(installer_zip) + 1];
+    memcpy(extended, installer_zip, sizeof(installer_zip));
+    extended[sizeof(installer_zip)] = 0;
+    write_installer_fixture(archive_utf8, extended, sizeof(extended));
+    write_installer_fixture(output_utf8, "old payload", 11);
+    CHECK(marcus_extract_installer_file(archive, size, "missing.exe", output) == MARCUS_INSTALLER_MEMBER);
+    expect_installer_bytes(output_utf8, "old payload");
+    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", bad_output) == MARCUS_INSTALLER_EXTRACT);
+    size.low += 2;
+    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", output) == MARCUS_INSTALLER_READ);
+    expect_installer_bytes(output_utf8, "old payload");
+    size.low -= 2;
+    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", output) == MARCUS_INSTALLER_OK);
+    expect_installer_bytes(output_utf8, "fixture");
+    /* Reusing the input path verifies that extraction uses the retained bytes
+     * after closing the input. Opening the destination truncates the archive. */
+    CHECK(marcus_extract_installer_file(archive, size, "setup.exe", archive) == MARCUS_INSTALLER_OK);
+    expect_installer_bytes(archive_utf8, "fixture");
+    CHECK(mm_native_path_delete_utf8(archive_utf8) && mm_native_path_delete_utf8(output_utf8));
 }
 
 typedef struct InstallerCommandFixture
@@ -579,6 +627,7 @@ int main(void)
     test_media_output();
     test_media_pack();
     test_media_installer();
+    test_installer_files();
     test_installer_command();
     return 0;
 }

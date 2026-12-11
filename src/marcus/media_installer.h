@@ -12,7 +12,7 @@ extern "C" {
 
 typedef enum MarcusInstallerResult
 {
-    MARCUS_INSTALLER_OK, MARCUS_INSTALLER_HOST_ERROR, MARCUS_INSTALLER_SIZE, MARCUS_INSTALLER_MEMORY,
+    MARCUS_INSTALLER_OK, MARCUS_INSTALLER_SIZE, MARCUS_INSTALLER_MEMORY,
     MARCUS_INSTALLER_READ, MARCUS_INSTALLER_ZIP, MARCUS_INSTALLER_MEMBER, MARCUS_INSTALLER_EXTRACT,
     MARCUS_INSTALLER_FINISH
 } MarcusInstallerResult;
@@ -20,9 +20,7 @@ typedef enum MarcusInstallerResult
 typedef struct MarcusInstallerServices
 {
     void *context;
-    /* Positive means success. Negative means a native error whose diagnostic
-     * the host retains. Stream callbacks may also return zero on failure. */
-    int (*archive_size)(void *, MMZipSize *);
+    /* Stream callbacks return nonzero on success. */
     int (*read_archive)(void *, void *, size_t);
     int (*open_output)(void *);
     int (*append_output)(void *, const void *, size_t);
@@ -30,7 +28,17 @@ typedef struct MarcusInstallerServices
     int (*close_output)(void *);
 } MarcusInstallerServices;
 
-MarcusInstallerResult marcus_extract_installer(const char *member, const MarcusInstallerServices *);
+MarcusInstallerResult marcus_extract_installer(const char *member, MMZipSize, const MarcusInstallerServices *);
+
+#ifdef _WIN32
+typedef wchar_t MarcusInstallerPathChar;
+#else
+typedef char MarcusInstallerPathChar;
+#endif
+/* Use the path length already obtained by the caller. Read exactly that
+ * many bytes and close the input before accessing the ZIP or opening output. */
+MarcusInstallerResult marcus_extract_installer_file(const MarcusInstallerPathChar *archive, MMZipSize,
+                                                    const char *member, const MarcusInstallerPathChar *output);
 
 typedef enum MarcusInstallerProcessResult
 {
