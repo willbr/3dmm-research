@@ -3,6 +3,39 @@
 #include "mm/native_iso_discovery.h"
 #include "mm/string_value.h"
 #include <stdlib.h>
+#include <string.h>
+
+int mm_native_iso_set_request(MMNativeIsoStartup *startup, const void *path, size_t length, unsigned unit)
+{
+    const size_t max_size = (size_t)-1;
+    char *copy = NULL;
+    if (length)
+    {
+        if (!path || (unit != 1 && unit != 2) || length >= max_size / unit)
+            return 0;
+        copy = malloc((length + 1) * unit);
+        if (!copy)
+            return 0;
+        memcpy(copy, path, length * unit);
+        memset(copy + length * unit, 0, unit);
+    }
+    free(startup->command_line);
+    startup->command_line = copy;
+    startup->command_unit = copy ? unit : 0;
+    return 1;
+}
+
+int mm_native_iso_has_request(const MMNativeIsoStartup *startup, MMSourceIsoEnvironment *environment, void *context)
+{
+    return mm_source_select_iso_input(startup->command_line != NULL, 0, environment, context).kind !=
+           MM_SOURCE_ISO_INPUT_NONE;
+}
+
+void mm_native_iso_startup_clear(MMNativeIsoStartup *startup)
+{
+    mm_native_iso_set_request(startup, NULL, 0, 0);
+    mm_native_iso_cache_prepared_clear(&startup->published);
+}
 
 static MMNativeIsoBootstrapResult discover_iso_path(const MMNativeIsoBootstrap *host, char **image)
 {
@@ -20,17 +53,17 @@ static MMNativeIsoBootstrapResult discover_iso_path(const MMNativeIsoBootstrap *
     return MM_NATIVE_ISO_BOOTSTRAP_DISCOVERY;
 }
 
-static MMNativeIsoBootstrapResult select_iso_path(const MMNativeIsoBootstrap *host, const void *command_line,
-                                                  unsigned unit, int automatic, char **image, int *native_error)
+static MMNativeIsoBootstrapResult select_iso_path(const MMNativeIsoStartup *startup, const MMNativeIsoBootstrap *host,
+                                                  int automatic, char **image, int *native_error)
 {
     const MMSourceIsoInput input =
-        mm_source_select_iso_input(command_line != NULL, automatic, host->environment, host->context);
+        mm_source_select_iso_input(startup->command_line != NULL, automatic, host->environment, host->context);
     switch (input.kind)
     {
     case MM_SOURCE_ISO_INPUT_NONE:
         return MM_NATIVE_ISO_BOOTSTRAP_NONE;
     case MM_SOURCE_ISO_INPUT_COMMAND_LINE:
-        *image = mm_native_path_to_utf8(command_line, unit, native_error);
+        *image = mm_native_path_to_utf8(startup->command_line, startup->command_unit, native_error);
         if (!*image)
             return MM_NATIVE_ISO_BOOTSTRAP_ENCODING;
         return **image ? MM_NATIVE_ISO_BOOTSTRAP_READY : MM_NATIVE_ISO_BOOTSTRAP_NONE;
@@ -136,8 +169,9 @@ static MMNativeIsoBootstrapResult publish_iso(const MMNativeIsoBootstrap *host, 
     return result;
 }
 
-MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoCachePrepared *published)
+MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoStartup *startup)
 {
+    const MMNativeIsoCachePrepared *published = &startup->published;
     MMNativeIsoStatus view;
     view.image = published->source ? published->source : "";
     view.root = published->product ? published->product : "";
@@ -146,9 +180,8 @@ MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoCachePrepared *published
     return view;
 }
 
-MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, unsigned unit, int automatic,
-                                                   const MMNativeIsoBootstrap *host, MMNativeIsoCachePrepared *published,
-                                                   const MMStringValue *output,
+MMNativeIsoBootstrapResult mm_native_bootstrap_iso(MMNativeIsoStartup *startup, int automatic,
+                                                   const MMNativeIsoBootstrap *host, const MMStringValue *output,
                                                    int *native_error)
 {
     MMNativeIsoCachePrepared prepared = {0};
@@ -156,7 +189,7 @@ MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, uns
     MMNativeIsoBootstrapResult result;
     if (native_error)
         *native_error = 0;
-    result = select_iso_path(host, command_line, unit, automatic, &image, native_error);
+    result = select_iso_path(startup, host, automatic, &image, native_error);
     if (result == MM_NATIVE_ISO_BOOTSTRAP_READY)
     {
         result = select_iso_cache(host, &cache);
@@ -166,7 +199,7 @@ MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, uns
     free(cache);
     free(image);
     if (result == MM_NATIVE_ISO_BOOTSTRAP_READY)
-        result = publish_iso(host, &prepared, published, output);
+        result = publish_iso(host, &prepared, &startup->published, output);
     mm_native_iso_cache_prepared_clear(&prepared);
     return result;
 }

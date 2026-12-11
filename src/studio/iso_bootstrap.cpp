@@ -14,12 +14,11 @@ namespace StudioContent
 {
 namespace
 {
-Text requested;
-struct PublishedISO
+struct ISOStartup
 {
-    MMNativeIsoCachePrepared cache{};
-    ~PublishedISO() { mm_native_iso_cache_prepared_clear(&cache); }
-} published;
+    MMNativeIsoStartup state{};
+    ~ISOStartup() { mm_native_iso_startup_clear(&state); }
+} startup;
 
 const char *Environment(void *, const char *name) noexcept
 {
@@ -85,17 +84,18 @@ struct Bootstrap
     }
 };
 } // namespace
-void SetISORequest(const Text &path)
+void SetISORequest(const void *path, std::size_t length, unsigned unit)
 {
-    requested = path;
+    if (!mm_native_iso_set_request(&startup.state, path, length, unit))
+        throw std::bad_alloc();
 }
 bool HasISORequest()
 {
-    return mm_source_select_iso_input(!requested.empty(), false, Environment, nullptr).kind != MM_SOURCE_ISO_INPUT_NONE;
+    return mm_native_iso_has_request(&startup.state, Environment, nullptr) != 0;
 }
 MMNativeIsoStatus CurrentISO()
 {
-    return mm_native_iso_status(&published.cache);
+    return mm_native_iso_status(&startup.state);
 }
 int PrepareISO(bool automaticDiscovery, const MMStringValue *root)
 {
@@ -105,15 +105,16 @@ int PrepareISO(bool automaticDiscovery, const MMStringValue *root)
         const MMNativeIsoBootstrap services{&host, Environment, Bootstrap::Directory, MM::ISOFileClock,
             Bootstrap::Supplements, nullptr, Bootstrap::PrepareError, Bootstrap::SetAsset, Bootstrap::AssetError};
         int nativeError;
-        switch (mm_native_bootstrap_iso(requested.empty() ? nullptr : requested.c_str(), sizeof(Char),
-                                        automaticDiscovery, &services, &published.cache, root, &nativeError))
+        switch (mm_native_bootstrap_iso(&startup.state, automaticDiscovery, &services, root, &nativeError))
         {
         case MM_NATIVE_ISO_BOOTSTRAP_NONE:
             return 0;
         case MM_NATIVE_ISO_BOOTSTRAP_READY:
-            std::fprintf(stderr, "ISO content: %s (%s cache)\n", published.cache.source,
-                         published.cache.reused ? "reused" : "created");
+        {
+            const auto status = CurrentISO();
+            std::fprintf(stderr, "ISO content: %s (%s cache)\n", status.image, status.reused ? "reused" : "created");
             return 1;
+        }
         case MM_NATIVE_ISO_BOOTSTRAP_ENCODING:
             throw std::system_error(MM::NativeFileError(nativeError), "Cannot encode the ISO path");
         case MM_NATIVE_ISO_BOOTSTRAP_WORKING_DIRECTORY:

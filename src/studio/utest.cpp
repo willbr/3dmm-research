@@ -2490,7 +2490,7 @@ void Application::_ParseCommandLine(void)
     if (options.unknownSwitches)
         Warn("Bad command-line switch");
 #ifdef KAUAI_SDL3
-    StudioContent::SetISORequest(StudioContent::Text(options.isoPath.begin(), options.isoPath.end()));
+    StudioContent::SetISORequest(options.isoPath.data(), options.isoPath.length(), sizeof(achar));
 #endif
     if (options.document)
     {

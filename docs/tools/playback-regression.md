@@ -51525,3 +51525,20 @@ admission, and the embedded VMM round trip. Retail comparison matched
 eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
 matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-embedded-iso-assets`.
+
+### Native ISO startup request
+
+The ISO fixture verified that startup retains the counted native path after
+the caller modifies its buffer. An invalid replacement leaves the old
+request intact. An unencodable explicit request still takes precedence and
+startup reports the conversion error during preparation. Clearing the
+request exposes the environment fallback.
+
+The targeted Windows groups passed 56 tests on x64 and 29 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64. The
+Linux runtime passed the retained-request and published-cache checks.
+Windows Studio exercised a relative CP1252 argument overriding the
+environment, a UTF-8 environment path on cold start and cache reuse,
+configured content roots, and executable and working directory discovery.
+Studio and Marcus matched three seeks and 240 authored playback positions.
+Evidence is in `tmp/c89-native-iso-request`.

@@ -619,9 +619,12 @@ The same library validates Studio's counted content root before source
 discovery. It supports POSIX and Windows path prefixes with one- and
 two-byte native units. The environment, POSIX catalogue reader and ISO
 bootstrap use the same validator.
-`source_discovery.c` selects Studio's ISO input for both startup request
-detection and preparation. It applies command-line and environment precedence
-and enables the automatic scan when the content root search requests it.
+`native_iso_bootstrap.c` retains Studio's command-line path in its native
+width and owns the published ISO status. It uses `source_discovery.c` for
+both the explicit-source check and preparation. The selector applies
+command-line and environment precedence and enables the automatic scan when
+the content root search requests it. Preparation converts a selected
+command-line path to UTF-8.
 The native content library owns ISO and cache paths through startup. It
 uses the directories supplied by SDL, checks whether the cache override
 is absolute, and joins the default cache leaf to the preference directory.

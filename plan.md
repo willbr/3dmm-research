@@ -6758,8 +6758,13 @@ Studio assembles the bundled ISO asset table in C89. Windows reads the
 embedded SoundFont resource and POSIX reads the linked data. CMake generates
 byte arrays for the notices and supplies the linked SoundFont length.
 
-Next, move Studio's retained ISO command-line request and explicit-source
-check into native startup state.
+The native ISO startup state retains Studio's command-line request in its
+original path units and owns the published cache status. The explicit-source
+check and preparation share the C89 precedence policy. Preparation converts
+the command-line path when selected.
+
+Next, move the SDL directory and asset environment bindings into Studio's
+C89 startup adapter and preserve the existing diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

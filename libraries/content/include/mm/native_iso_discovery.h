@@ -54,20 +54,32 @@ typedef struct MMNativeIsoStatus
     int used, reused;
 } MMNativeIsoStatus;
 
+/* Initialize to zero and release with mm_native_iso_startup_clear. */
+typedef struct MMNativeIsoStartup
+{
+    void *command_line;
+    unsigned command_unit;
+    MMNativeIsoCachePrepared published;
+} MMNativeIsoStartup;
+
+/* Copy length native units and append a terminator. A zero length clears
+ * the request. A failed replacement leaves the previous request intact. */
+int mm_native_iso_set_request(MMNativeIsoStartup *, const void *path, size_t length, unsigned unit);
+/* Test command-line and environment precedence without path conversion or discovery. */
+int mm_native_iso_has_request(const MMNativeIsoStartup *, MMSourceIsoEnvironment *, void *environment_context);
+void mm_native_iso_startup_clear(MMNativeIsoStartup *);
+
 /* Borrow published paths until the next successful replacement or clear.
  * An empty state reports empty strings and zero flags. */
-MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoCachePrepared *published);
+MMNativeIsoStatus mm_native_iso_status(const MMNativeIsoStartup *);
 
-/* Borrow the terminated command-line path in its native width if supplied.
- * Own selected paths and the prepared cache. After validation and asset
- * binding, replace the initialized published cache and copy the native
- * root to output. Other results leave both untouched. The optional native
- * error receives the command-line conversion error or zero. */
+/* Convert the retained command-line path when selected. After validation
+ * and asset binding, replace the published cache and copy the native root
+ * to output. Other results leave both untouched. The optional native error
+ * receives the command-line conversion error or zero. */
 struct MMStringValue;
-MMNativeIsoBootstrapResult mm_native_bootstrap_iso(const void *command_line, unsigned unit, int automatic,
-                                                   const MMNativeIsoBootstrap *, MMNativeIsoCachePrepared *published,
-                                                   const struct MMStringValue *output,
-                                                   int *native_error);
+MMNativeIsoBootstrapResult mm_native_bootstrap_iso(MMNativeIsoStartup *, int automatic, const MMNativeIsoBootstrap *,
+                                                   const struct MMStringValue *output, int *native_error);
 
 #ifdef __cplusplus
 }
