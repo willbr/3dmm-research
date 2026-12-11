@@ -36,7 +36,7 @@ typedef struct MarcusMovieOpenInput
 {
     MarcusFileLease *selected, *archive;
     struct MMVmmDependencyList *dependencies;
-    int bundled;
+    int bundled, defaults_loaded;
 } MarcusMovieOpenInput;
 
 typedef struct MarcusMovieInputServices

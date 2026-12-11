@@ -6610,8 +6610,15 @@ retains the open handle or the confirmed absence. Failed opens can be
 retried. The C++ adapter formats diagnostics and supplies legacy
 migration services.
 
-Next, move Marcus's installed-default mount sequence into C89, including
-the transition to loaded after the VFS and dependency update succeeds.
+Marcus's C89 source preparation now opens the installed catalogue on
+demand, retains the default archives, and publishes their VFS mounts
+and dependency rows together. It records the loaded state on the native
+movie input after success. A failed open or mount leaves the source
+eligible for retry.
+
+Next, connect Marcus's private VMM package admission directly to the
+native lazy catalogue and mount services. Keep the exception formatting
+at the host boundary.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

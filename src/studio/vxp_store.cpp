@@ -1,6 +1,7 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
 #include "mm/file_identity.hpp"
+#include "mm/movie_content_resolver.h"
 #include "mm/vmm_private.h"
 #include "mm/vxp_selection.h"
 #include <cstdlib>
@@ -54,6 +55,11 @@ struct InstallAccess
     {
         try { throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location); }
         catch (...) { error = std::current_exception(); }
+    }
+
+    static void ReportFileError(void *context, const char *path) noexcept
+    {
+        static_cast<InstallAccess *>(context)->FileError(path);
     }
 };
 
@@ -250,6 +256,27 @@ void CheckCatalogPath(MMVxpCatalogPathStatus status, const std::exception_ptr &f
     if (status == MM_VXP_CATALOG_PATH_FAILED) throw std::runtime_error("Cannot open the VXP catalog");
 }
 
+int OpenAdmittedPath(void *context, const char *rootPath, const char *database, MMVxpInstalledCatalog **output) noexcept
+{
+    try
+    {
+        fs::path root;
+        *output = OpenAdmittedCatalog(rootPath, database, root, nullptr).release();
+        return 1;
+    }
+    catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return 0; }
+}
+
+void CheckDefaultMount(MMVmmDependencyResult status, const MMVxpDefaultMountResult &result, const InstallAccess &access)
+{
+    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
+    if (result.archive == MM_VMM_NO_MEMORY) throw std::bad_alloc();
+    if (result.archive != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(result.archive));
+    PackageFileAccess{}.CheckMount(result.mount);
+    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
+    if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve the default VXP packages");
+}
+
 InstalledCatalog OpenCatalog(const fs::path &directory, bool create, fs::path &root, std::vector<Installation> *entries)
 {
     const auto input = directory.u8string();
@@ -276,16 +303,8 @@ MMVxpInstalledCatalog *FindInstalledCatalog(MMVxpLazyCatalog &owner, const char 
 {
     std::exception_ptr failure;
     MMVxpInstalledCatalog *catalog = nullptr;
-    const auto open = [](void *context, const char *rootPath, const char *database, MMVxpInstalledCatalog **output) noexcept {
-        try
-        {
-            fs::path root;
-            *output = OpenAdmittedCatalog(rootPath, database, root, nullptr).release();
-            return 1;
-        }
-        catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); return 0; }
-    };
-    const auto status = mm_vxp_lazy_catalog_get_utf8(&owner, directory, open, CaptureCatalogPathError, &failure, &catalog);
+    const auto status = mm_vxp_lazy_catalog_get_utf8(&owner, directory, OpenAdmittedPath, CaptureCatalogPathError,
+                                                    &failure, &catalog);
     CheckCatalogPath(status, failure);
     return catalog;
 }
@@ -333,18 +352,29 @@ void MountInstalledDefaults(MM::Content::Vfs &files, MMVxpInstalledCatalog *cata
     const auto root = catalog ? fs::u8path(mm_vxp_installed_catalog_root(catalog)) : fs::path{};
     InstallAccess access(root);
     const auto services = access.Services();
-    const auto fileError = [](void *context, const char *path) noexcept {
-        static_cast<InstallAccess *>(context)->FileError(path);
-    };
     MMVxpDefaultMountResult result;
-    const auto status = mm_vxp_installed_mount_defaults(catalog, files.Handle(), &dependencies, &services, fileError,
-                                                       &access, &result);
-    CheckInstall(result.package.status, result.package.install, &result.package.database, access);
-    if (result.archive == MM_VMM_NO_MEMORY) throw std::bad_alloc();
-    if (result.archive != MM_VMM_OK) throw std::runtime_error(mm_vmm_error(result.archive));
-    PackageFileAccess{}.CheckMount(result.mount);
-    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
-    if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve the default VXP packages");
+    const auto status = mm_vxp_installed_mount_defaults(catalog, files.Handle(), &dependencies, &services,
+                                                       InstallAccess::ReportFileError, &access, &result);
+    CheckDefaultMount(status, result, access);
+}
+
+void PrepareMovieSource(MM::Content::Vfs &files, MMVxpLazyCatalog &catalog, const char *directory,
+                        MMVmmDependencyList &dependencies, std::string_view name, int bundled, int &defaultsLoaded)
+{
+    fs::path root;
+    InstallAccess access(root);
+    const auto services = access.Services();
+    std::exception_ptr failure;
+    MMVxpDefaultSource source{&catalog, directory, files.Handle(), OpenAdmittedPath, CaptureCatalogPathError,
+                              &failure, &services, InstallAccess::ReportFileError, {}, {}, {}};
+    if (mm_movie_content_prepare_source(name.data(), name.size(), bundled, &defaultsLoaded, &dependencies,
+                                        mm_vxp_load_default_source, &source))
+        return;
+    CheckCatalogPath(source.catalog_status, failure);
+    if (source.mount.package.status == MM_VXP_INSTALL_VERIFY)
+        root = fs::u8path(mm_vxp_installed_catalog_root(catalog.catalog));
+    CheckDefaultMount(source.mount_status, source.mount, access);
+    throw std::bad_alloc();
 }
 
 PackageFiles CreatePackageFiles()

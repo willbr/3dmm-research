@@ -433,6 +433,32 @@ void Tests(const fs::path &root)
         Check(failed && Read(badBundle) == bundleBytes && Read(neighbor) == "neighbor");
         Check(fs::remove(neighbor) && noWorkingDirectory());
     }
+    {
+        const auto packages = root / "retry-defaults";
+        const auto directory = packages / "v3dmm";
+        const auto legacy = directory / "catalog.json";
+        fs::create_directories(directory);
+        Write(legacy, "invalid JSON");
+        Environment("THREEDMM_PACK_DIR", packages.u8string());
+        MarcusContent content((root / "movie.3mm").u8string(), {});
+        content.PrepareSource("Nickelodeon");
+        Check(!fs::exists(directory / "catalog.sqlite3"));
+        bool failed = false;
+        try { content.PrepareSource("Virtual3DMM"); }
+        catch (const std::exception &error)
+        { failed = std::string(error.what()) == "Invalid legacy VXP catalog entries"; }
+        Check(failed && !content.files.Mounted("v3dmm") && mm_vmm_dependency_list_count(&content.Dependencies()) == 2);
+        Write(legacy, "[]");
+        StudioV3dmm::Store repaired(directory);
+        const auto package = repaired.Install(first);
+        content.PrepareSource("Virtual3DMM");
+        content.PrepareSource("Localized title/v3dmm");
+        Check(mm_vmm_dependency_list_count(&content.Dependencies()) == 3 &&
+              DependencyAt(content.Dependencies(), 1).name == "Nickelodeon" &&
+              DependencyAt(content.Dependencies(), 2).name == package.name);
+        Check(content.files.Resolve("v3dmm", "pkabj_stage.3cn") == package.MemberPath("pkabj_stage.3cn"));
+        Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
+    }
     // An installed same-name package may satisfy its own shortname, never
     // swallow the other embedded package. No new imports/catalog edits occur.
     StudioV3dmm::Store store(root / "packs/v3dmm");

@@ -6,7 +6,6 @@
 #include "studio_settings_reader.h"
 #include "studio_packs.h"
 #include "studio_vmm_content.h"
-#include "mm/movie_content_resolver.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vxp_installed.h"
 #include <exception>
@@ -52,7 +51,6 @@ struct MarcusContent::Impl
     MarcusMovieOpenInput input{};
     std::string catalogDirectory;
     MMVxpLazyCatalog packages{};
-    int defaultsLoaded = 0;
     ~Impl()
     {
         marcus_movie_open_input_close(&input);
@@ -118,28 +116,9 @@ bool MarcusContent::IsBundled() const noexcept { return impl->input.bundled != 0
 
 void MarcusContent::PrepareSource(std::string_view name)
 {
-    struct SourcePreparation
-    {
-        Impl &impl;
-        C::Vfs &files;
-        std::exception_ptr error;
-    } preparation{*impl, files, {}};
-    const auto loadDefaults = [](void *p, MMVmmDependencyList *dependencies) -> int {
-        auto &state = *static_cast<SourcePreparation *>(p);
-        try
-        {
-            StudioV3dmm::MountInstalledDefaults(state.files, state.impl.Catalog(), *dependencies);
-            return 1;
-        }
-        catch (...) { state.error = std::current_exception(); return 0; }
-    };
-    if (!mm_movie_content_prepare_source(name.data(), name.size(), impl->input.bundled, &impl->defaultsLoaded,
-                                         impl->input.dependencies, loadDefaults, &preparation))
-    {
-        if (preparation.error)
-            std::rethrow_exception(preparation.error);
-        throw std::bad_alloc();
-    }
+    auto &input = impl->input;
+    StudioV3dmm::PrepareMovieSource(files, impl->packages, impl->catalogDirectory.c_str(), *input.dependencies,
+                                    name, input.bundled, input.defaults_loaded);
 }
 
 bool MarcusContent::HasEmbeddedDependencies() const

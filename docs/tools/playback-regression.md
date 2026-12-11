@@ -50935,3 +50935,19 @@ The seven Studio Options checks passed, and retail comparison matched all
 eight Doraemon archive imports and 11,082 Nickelodeon chunks. SDL Studio
 and headless Marcus matched three seeks and 240 playback positions on
 Text Acid. Evidence is in `tmp/c89-vxp-lazy-catalogue`.
+
+### Native Marcus installed-default source preparation
+
+The headless Marcus test kept stock dependencies across a failed portable
+lookup, repaired the catalogue, and mounted an installed package on retry.
+A second portable alias reused the completed mount. The existing content
+tests also checked missing installed members and ambiguous mounts. The
+Linux fixture covered bundled and stock requests bypassing catalogue
+lookup, a failed catalogue open, and a successful retry. The selected
+Windows groups passed 52 tests on x64 and 25 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64.
+
+The seven Studio Options checks passed. Retail comparison matched all
+eight Doraemon archives and 11,082 Nickelodeon chunks. SDL Studio and
+headless Marcus matched three seeks and 240 playback positions on Text
+Acid. Evidence is in `tmp/c89-vxp-default-preparation`.

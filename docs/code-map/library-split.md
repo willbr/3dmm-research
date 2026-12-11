@@ -4372,6 +4372,10 @@ Marcus's `MMVxpLazyCatalog` retains an opened catalogue or a confirmed
 absence for the life of its content object. Admission or migration
 failures leave the next lookup free to retry. The native owner closes the
 retained handle when Marcus releases the content.
+`mm_vxp_load_default_source` connects that owner to the shared movie source
+resolver. It mounts enabled defaults for a loose movie's first portable
+source and lets the resolver mark the native movie input loaded after the
+dependency and VFS transaction succeeds.
 The optional listing visitor receives rows from the same database read
 that prepares the native identity snapshot. Studio publishes its display
 rows only after that read succeeds and takes ownership of verified member

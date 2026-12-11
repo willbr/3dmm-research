@@ -6,6 +6,7 @@
 #include "mm/movie_package.h"
 #include <exception>
 #include <functional>
+#include <string_view>
 
 namespace StudioV3dmm
 {
@@ -17,6 +18,8 @@ void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::
                        const MM::V3dmm::PublicationChecks &, MMVmmResult opened, bool privateContent);
 
 void MountInstalledDefaults(MM::Content::Vfs &, MMVxpInstalledCatalog *, MMVmmDependencyList &);
+void PrepareMovieSource(MM::Content::Vfs &, MMVxpLazyCatalog &, const char *directory, MMVmmDependencyList &,
+                        std::string_view name, int bundled, int &defaultsLoaded);
 void MountPrivateMoviePackages(MM::Content::Vfs &, const MMVmmDependencyList &, MMVmmWork &,
                                const std::function<MMVxpInstalledCatalog *()> &openCatalog);
 

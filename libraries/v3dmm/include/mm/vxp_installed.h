@@ -145,6 +145,26 @@ typedef struct MMVxpDefaultMountResult
 MMVmmDependencyResult mm_vxp_installed_mount_defaults(MMVxpInstalledCatalog *, struct MMVfs *,
     MMVmmDependencyList *, const MMVxpInstallServices *, MMVxpMountFileError *, void *, MMVxpDefaultMountResult *);
 
+typedef struct MMVxpDefaultSource
+{
+    MMVxpLazyCatalog *catalog;
+    const char *directory;
+    struct MMVfs *files;
+    MMVxpOpenAdmittedCatalog *open;
+    MMVxpCatalogPathError *path_error;
+    void *catalog_context;
+    const MMVxpInstallServices *install;
+    MMVxpMountFileError *file_error;
+    MMVxpCatalogPathStatus catalog_status;
+    MMVmmDependencyResult mount_status;
+    MMVxpDefaultMountResult mount;
+} MMVxpDefaultSource;
+
+/* Load defaults for mm_movie_content_prepare_source. Resolve the catalogue
+ * lazily and mount in one dependency/VFS transaction. File diagnostics use
+ * the install context, while catalogue diagnostics use catalog_context. */
+int mm_vxp_load_default_source(void *, MMVmmDependencyList *);
+
 #ifdef __cplusplus
 }
 #endif

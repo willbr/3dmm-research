@@ -1147,6 +1147,19 @@ MMVmmDependencyResult mm_vxp_installed_mount_defaults(MMVxpInstalledCatalog *cat
     return status;
 }
 
+int mm_vxp_load_default_source(void *context, MMVmmDependencyList *dependencies)
+{
+    MMVxpDefaultSource *source = context;
+    MMVxpInstalledCatalog *catalog;
+    source->catalog_status = mm_vxp_lazy_catalog_get_utf8(source->catalog, source->directory, source->open,
+                                                          source->path_error, source->catalog_context, &catalog);
+    if (source->catalog_status != MM_VXP_CATALOG_PATH_READY && source->catalog_status != MM_VXP_CATALOG_PATH_ABSENT)
+        return 0;
+    source->mount_status = mm_vxp_installed_mount_defaults(catalog, source->files, dependencies, source->install,
+        source->file_error, source->install->context, &source->mount);
+    return source->mount_status == MM_VMM_DEPENDENCIES_OK;
+}
+
 static void clear_stage_files(FileRecords *records, int extracted, int manifest_written)
 {
     size_t i;
