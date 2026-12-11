@@ -610,6 +610,10 @@ It also sequences ISO bootstrap. The C89 host contract selects the cache
 override or preference directory, prepares and validates the content root,
 chooses bundled asset defaults, and commits the public ISO status. Studio
 supplies native paths, file operations and the environment binding.
+The ISO cache plan in `iso_cache_plan.c` owns the root and selected
+directory indexes during traversal. It visits them in disc order, checks
+the required retail files, and publishes the completed plan to Studio's
+cache writer. Studio supplies the image reader and reports the first error.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

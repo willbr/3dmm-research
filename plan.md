@@ -6280,9 +6280,15 @@ root, and configures bundled soundfont and font paths when the corresponding
 environment values are unset or empty. It publishes ISO status after those steps
 succeed. Studio supplies path conversion, filesystem access and diagnostics.
 
-Next, move the ISO image-to-cache planning traversal into C89. Reuse the
-existing ISO directory reader and cache plan. Preserve directory order,
-retail content selection, and the first failing source diagnostic.
+C89 now builds the ISO image-to-cache plan from the decoded root record.
+It reads the selected directories in disc order, checks required retail
+files after traversal, and returns the first directory or plan error.
+The completed plan is published after all checks succeed. Studio supplies
+bounded file reads, cache metadata and diagnostics.
+
+Next, move the requested expansion member traversal into C89. Reuse the
+ISO directory reader and member size checks. Preserve request order,
+original filename spelling and the first failure reported to the importer.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

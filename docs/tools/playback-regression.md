@@ -49578,3 +49578,24 @@ reproduced the prior storyboard VMM seek image and matched 32 retained
 retail scene-cut positions. Studio matched all four retail sound requests.
 The bootstrap compiled in strict C89 mode for Windows x86, Linux x64 and
 arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-bootstrap`.
+
+### Build the ISO cache plan in C89 (11 December 2026)
+
+The old traversal and the C89 scan matched the five directory reads,
+all 69 retail ISO file records, and the complete cache manifest in both
+disc and lowercase filename modes. The 19-file synthetic disc also
+matched. Both scanners reported `3dmovie.chk` as the first missing file
+on the Doraemon expansion fixture. Tests put a duplicate cache entry and
+a malformed directory in both orders and verified the first error and
+the lifetime of the caller's existing plan.
+
+Studio opened the fixture movie with the prepared retail cache and kept its
+completion manifest intact. The ISO cache test performed fresh synthetic
+extraction, reuse, repair and concurrent publication on Windows and Linux
+under headless QEMU. Thirteen selected x64 tests and ten x86 tests passed.
+All seven stock expansion workflow checks and nine V3DMM workflow checks
+passed. Five VMM exports retained dependency names, order and archive
+hashes. Both hosts matched the storyboard VMM seek image and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+The planner compiled in strict C89 mode for Windows x86, Linux x64 and
+arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-cache-scan`.

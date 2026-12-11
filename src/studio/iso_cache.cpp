@@ -90,6 +90,7 @@ std::uint64_t SectorOffset(MMU32 sector)
 }
 
 using IsoDirectory = std::unique_ptr<MMIsoDirectory, decltype(&mm_iso_directory_destroy)>;
+using CachePlan = std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)>;
 
 class Disc
 {
@@ -143,6 +144,18 @@ class Disc
     IsoDirectory Root()
     {
         return List(root);
+    }
+    CachePlan ScanCache(ProductNames names)
+    {
+        MMIsoCachePlan *plan;
+        const auto result = mm_iso_cache_scan_disc(names == ProductNames::Lowercase, imageBytes, ReadExtent, this,
+                                                  &root, &plan);
+        if (result.directory != MM_ISO_OK)
+            FailDecode(result.directory);
+        CheckPlan(result.cache);
+        if (result.missing_file)
+            Fail(std::string("ISO does not contain the retail 3D Movie Maker file ") + result.missing_file);
+        return CachePlan(plan, mm_iso_cache_plan_destroy);
     }
 };
 class CacheFiles
@@ -363,24 +376,7 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
     const auto source = fs::canonical(image);
     const auto cache = fs::absolute(cacheDirectory).lexically_normal();
     Disc disc(source);
-    std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)> plan(
-        mm_iso_cache_plan_create(names == ProductNames::Lowercase), mm_iso_cache_plan_destroy);
-    if (!plan)
-        throw std::bad_alloc();
-    auto root = disc.Root();
-    for (std::size_t slot = 0; slot < mm_iso_directory_count(root.get()); ++slot)
-    {
-        const auto folder = mm_iso_directory_at(root.get(), slot);
-        const auto kind = mm_iso_cache_folder(folder);
-        if (kind != MM_ISO_CACHE_SKIP)
-        {
-            auto records = disc.List(*folder);
-            for (std::size_t i = 0; i < mm_iso_directory_count(records.get()); ++i)
-                CheckPlan(mm_iso_cache_add_file(plan.get(), kind, mm_iso_directory_at(records.get(), i)));
-        }
-    }
-    if (const auto missing = mm_iso_cache_missing_file(plan.get()))
-        Fail(std::string("ISO does not contain the retail 3D Movie Maker file ") + missing);
+    auto plan = disc.ScanCache(names);
 
     const auto sourcePath = source.u8string();
     const auto sourceSize = std::to_string(fs::file_size(source));

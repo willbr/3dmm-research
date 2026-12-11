@@ -51,6 +51,19 @@ extern "C"
     /* Returns the first required product filename missing from the plan, or NULL. */
     const char *mm_iso_cache_missing_file(const MMIsoCachePlan *plan);
 
+    typedef struct MMIsoCacheScanResult
+    {
+        MMIsoResult directory;
+        MMIsoCacheResult cache;
+        const char *missing_file;
+    } MMIsoCacheScanResult;
+
+    /* Read the root and selected directories in disc order. Report the first
+     * directory or cache error, then check the required files after a complete
+     * scan. Publish the owned plan only on success. */
+    MMIsoCacheScanResult mm_iso_cache_scan_disc(int lowercase_product, MMWide image_bytes, MMIsoReadAt read_at,
+        void *context, const MMIsoRecord *root_record, MMIsoCachePlan **out);
+
     /* Finish once after adding disc files and checking required product files.
      * The host provides its canonical UTF-8 path and decimal file metadata.
      * Supplement bytes are borrowed through extraction. On error discard the plan. */

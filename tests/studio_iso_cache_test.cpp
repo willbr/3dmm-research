@@ -198,6 +198,76 @@ static void CheckDirectoryAdmission()
     CHECK(raw == directory.get());
 }
 
+static void CheckCacheScan()
+{
+    auto image = Fixture();
+    struct ReadLog
+    {
+        const std::vector<unsigned char> &image;
+        std::vector<MMU32> sectors;
+        MMU32 failed = 0;
+    } log{image, {}};
+    log.sectors.reserve(6);
+    const auto read = [](void *context, MMWide at, void *output, std::size_t count) -> int {
+        auto &log = *static_cast<ReadLog *>(context);
+        if (at.high || at.low > log.image.size() || count > log.image.size() - at.low ||
+            log.sectors.size() == log.sectors.capacity())
+            return 0;
+        const auto sector = at.low / MM_ISO_SECTOR_BYTES;
+        log.sectors.push_back(sector);
+        if (sector == log.failed)
+            return 0;
+        std::memcpy(output, log.image.data() + at.low, count);
+        return 1;
+    };
+    const auto replaceDirectory = [&](MMU32 sector, const std::vector<std::vector<unsigned char>> &records) {
+        auto cursor = image.begin() + sector * MM_ISO_SECTOR_BYTES;
+        std::fill_n(cursor, MM_ISO_SECTOR_BYTES, 0);
+        for (const auto &record : records)
+            cursor = std::copy(record.begin(), record.end(), cursor);
+    };
+    const auto product = Record("3DMOVIE", 19, MM_ISO_SECTOR_BYTES, true);
+    const auto samples = Record("SAMPLES", 20, MM_ISO_SECTOR_BYTES, true);
+    const auto setup = Record("SETUP", 21, MM_ISO_SECTOR_BYTES, true);
+    const auto support = Record("PSS", 22, MM_ISO_SECTOR_BYTES, true);
+    const auto ignored = Record("IGNORED", 23, MM_ISO_SECTOR_BYTES, true);
+    const MMIsoRecord root = {18, MM_ISO_SECTOR_BYTES, true, {}};
+    MMIsoCachePlan *plan = nullptr;
+    const auto scan = [&] {
+        log.sectors.clear();
+        return mm_iso_cache_scan_disc(0, {MMU32(image.size()), 0}, read, &log, &root, &plan);
+    };
+    replaceDirectory(18, {ignored, product, samples, setup, support});
+    image[23 * MM_ISO_SECTOR_BYTES] = 1; // This directory is outside the cache selection.
+    auto result = scan();
+    CHECK(result.directory == MM_ISO_OK && result.cache == MM_ISO_CACHE_OK && !result.missing_file);
+    CHECK(plan && mm_iso_cache_file_count(plan) == 19);
+    CHECK((log.sectors == std::vector<MMU32>{18, 19, 20, 21, 22}));
+    std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)> saved(plan, mm_iso_cache_plan_destroy);
+
+    replaceDirectory(22, {Record("3Dmm.HLP;1", 46, 7, false)}); // Conflicts with the product archive.
+    image[20 * MM_ISO_SECTOR_BYTES] = 1; // A distinct decoding error in the samples directory.
+    replaceDirectory(18, {product, support, samples, setup});
+    result = scan();
+    CHECK(result.directory == MM_ISO_OK && result.cache == MM_ISO_CACHE_DUPLICATE && !result.missing_file);
+    CHECK(plan == saved.get() && (log.sectors == std::vector<MMU32>{18, 19, 22}));
+    replaceDirectory(18, {product, samples, setup, support});
+    result = scan();
+    CHECK(result.directory == MM_ISO_RECORD && result.cache == MM_ISO_CACHE_OK && !result.missing_file);
+    CHECK(plan == saved.get() && (log.sectors == std::vector<MMU32>{18, 19, 20}));
+
+    replaceDirectory(18, {setup, ignored});
+    log.failed = 21;
+    result = scan();
+    CHECK(result.directory == MM_ISO_READ_FAILED && result.cache == MM_ISO_CACHE_OK && !result.missing_file);
+    CHECK(plan == saved.get() && (log.sectors == std::vector<MMU32>{18, 21}));
+    log.failed = 0;
+    result = scan();
+    CHECK(result.directory == MM_ISO_OK && result.cache == MM_ISO_CACHE_OK && result.missing_file);
+    CHECK(!std::strcmp(result.missing_file, "3dmovie.chk") && plan == saved.get());
+    CHECK((log.sectors == std::vector<MMU32>{18, 21}));
+}
+
 struct CacheRace
 {
     const MMIsoCachePlan *plan;
@@ -330,6 +400,7 @@ int main(int argc, char **argv)
         CHECK(argc == 2);
         CheckWideExtents();
         CheckDirectoryAdmission();
+        CheckCacheScan();
         CheckPublication();
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);

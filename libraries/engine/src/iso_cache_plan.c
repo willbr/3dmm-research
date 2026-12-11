@@ -157,6 +157,53 @@ const char *mm_iso_cache_missing_file(const MMIsoCachePlan *plan)
     return NULL;
 }
 
+MMIsoCacheScanResult mm_iso_cache_scan_disc(int lowercase_product, MMWide image_bytes, MMIsoReadAt read_at,
+    void *context, const MMIsoRecord *root_record, MMIsoCachePlan **out)
+{
+    MMIsoCacheScanResult result = {MM_ISO_OK, MM_ISO_CACHE_OK, NULL};
+    MMIsoCachePlan *plan = mm_iso_cache_plan_create(lowercase_product);
+    MMIsoDirectory *root;
+    size_t i;
+    if (!plan)
+    {
+        result.cache = MM_ISO_CACHE_MEMORY;
+        return result;
+    }
+    result.directory = mm_iso_read_directory(image_bytes, read_at, context, root_record, &root);
+    if (result.directory == MM_ISO_OK)
+    {
+        for (i = 0; i < mm_iso_directory_count(root); ++i)
+        {
+            const MMIsoRecord *folder = mm_iso_directory_at(root, i);
+            const MMIsoCacheFolder kind = mm_iso_cache_folder(folder);
+            MMIsoDirectory *entries;
+            size_t j;
+            if (kind == MM_ISO_CACHE_SKIP)
+                continue;
+            result.directory = mm_iso_read_directory(image_bytes, read_at, context, folder, &entries);
+            if (result.directory != MM_ISO_OK)
+                break;
+            for (j = 0; j < mm_iso_directory_count(entries) && result.cache == MM_ISO_CACHE_OK; ++j)
+                result.cache = mm_iso_cache_add_file(plan, kind, mm_iso_directory_at(entries, j));
+            mm_iso_directory_destroy(entries);
+            if (result.cache != MM_ISO_CACHE_OK)
+                break;
+        }
+        mm_iso_directory_destroy(root);
+    }
+    if (result.directory == MM_ISO_OK && result.cache == MM_ISO_CACHE_OK)
+    {
+        result.missing_file = mm_iso_cache_missing_file(plan);
+        if (!result.missing_file)
+        {
+            *out = plan;
+            return result;
+        }
+    }
+    mm_iso_cache_plan_destroy(plan);
+    return result;
+}
+
 static int relative_path(const char *name, size_t length)
 {
     size_t first = 0, end;
