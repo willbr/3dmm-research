@@ -1,7 +1,9 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
 #include "mm/iso_cache_publish.h"
+#include "mm/native_files.h"
 #include "mm/native_iso_cache.h"
+#include "mm/native_path.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error ISO cache interfaces must not import Windows SDK headers
 #endif
@@ -472,6 +474,26 @@ int main(int argc, char **argv)
         const auto image = root / "retail image.iso", cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());
+        const auto stageRoot = fs::canonical(root);
+        const auto stage = stageRoot / ".partial-retail-v1-test";
+        const auto stagePath = stage.u8string();
+        const auto stageParent = stageRoot.u8string();
+        const auto stageName = stage.filename().u8string();
+        int stageError;
+        CHECK(mm_native_directory_reserve_utf8(stagePath.c_str(), &stageError) == MM_NATIVE_DIRECTORY_CREATED);
+        CHECK(!stageError);
+        CHECK(mm_native_directory_reserve_utf8(stagePath.c_str(), &stageError) == MM_NATIVE_DIRECTORY_EXISTS);
+        CHECK(!stageError);
+        Write(stage / "partial.chk", "partial", 7);
+        CHECK(mm_native_iso_cache_discard(stageParent.c_str(), stageName.c_str()) == 0);
+        CHECK(!fs::exists(stage));
+        CHECK(mm_native_iso_cache_discard(stageParent.c_str(), stageName.c_str()) == 0);
+        Write(stage, "occupied", 8);
+        CHECK(mm_native_directory_reserve_utf8(stagePath.c_str(), &stageError) == MM_NATIVE_DIRECTORY_ERROR);
+        CHECK(stageError && Read(stage) == "occupied");
+        CHECK(mm_native_iso_cache_discard(stageParent.c_str(), stageName.c_str()) != 0);
+        CHECK(Read(stage) == "occupied");
+        fs::remove(stage);
         const auto mutableImage = root / "mutable image.iso";
         Write(mutableImage, bytes.data(), bytes.size());
         MMNativeIsoImage openImage{};

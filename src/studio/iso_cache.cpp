@@ -2,9 +2,9 @@
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
 #include "mm/iso_cache_publish.h"
+#include "mm/native_files.h"
 #include "mm/native_iso_cache.h"
 #ifndef _WIN32
-#include "mm/native_files.h"
 #include <cerrno>
 #endif
 #include <algorithm>
@@ -144,6 +144,7 @@ class CacheFiles
 {
     const fs::path &parent;
     Disc &disc;
+    std::string stageParent;
     std::optional<std::random_device> random;
     std::error_code renameError;
     std::exception_ptr failure;
@@ -217,12 +218,29 @@ class CacheFiles
     }
     static int Reserve(void *context, const char *staging)
     {
-        return Perform(context, -1, [&](CacheFiles &self) { return fs::create_directory(self.parent / staging); });
+        return Perform(context, -1, [&](CacheFiles &self) {
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+            constexpr auto operation = "cannot create directory";
+#else
+            constexpr auto operation = "create_directory";
+#endif
+            int error;
+            const auto path = self.parent / staging;
+            const std::unique_ptr<char, decltype(&std::free)> canonical(
+                mm_native_canonical_stage_parent_utf8(self.parent.u8string().c_str(), &error), std::free);
+            if (!canonical)
+                throw fs::filesystem_error(operation, path, MM::NativeFileError(error));
+            self.stageParent = canonical.get();
+            const auto status = mm_native_directory_reserve_utf8(path.u8string().c_str(), &error);
+            if (status == MM_NATIVE_DIRECTORY_ERROR)
+                throw fs::filesystem_error(operation, path, MM::NativeFileError(error));
+            return status == MM_NATIVE_DIRECTORY_CREATED ? 1 : 0;
+        });
     }
     static int CopyFile(void *context, const char *staging, const MMIsoCacheFile *file)
     {
         return Perform(context, 0, [&](CacheFiles &self) {
-            auto path = self.parent / staging / fs::u8path(file->path);
+            const auto path = self.parent / staging / fs::u8path(file->path);
             fs::create_directories(path.parent_path());
             self.disc.WriteAsset(path, file);
             return true;
@@ -249,9 +267,10 @@ class CacheFiles
         return Perform(context, MM_ISO_CACHE_RENAME_IO, [&](CacheFiles &self) {
             const auto from = self.parent / staging, to = self.parent / destination;
 #ifdef _WIN32
-            fs::rename(from, to, self.renameError);
-            if (!self.renameError)
+            int error;
+            if (mm_native_directory_rename_utf8(from.u8string().c_str(), to.u8string().c_str(), &error))
                 return MM_ISO_CACHE_RENAMED;
+            self.renameError = MM::NativeFileError(error);
             // A scanner may briefly prevent a completed directory from being renamed.
             if (self.renameError == std::errc::permission_denied || self.renameError.value() == 32)
                 return MM_ISO_CACHE_RENAME_TRANSIENT;
@@ -273,7 +292,18 @@ class CacheFiles
     static int Discard(void *context, const char *staging)
     {
         return Perform(context, 0, [&](CacheFiles &self) {
-            fs::remove_all(self.parent / staging);
+            const auto error = mm_native_iso_cache_discard(self.stageParent.c_str(), staging);
+            if (error < 0)
+                Fail("Cannot remove ISO cache staging directory");
+            if (error)
+            {
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+                constexpr auto operation = "cannot remove all";
+#else
+                constexpr auto operation = "remove_all";
+#endif
+                throw fs::filesystem_error(operation, self.parent / staging, MM::NativeFileError(error));
+            }
             return true;
         });
     }

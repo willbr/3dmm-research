@@ -151,6 +151,10 @@ The buffered input service also opens UTF-8 paths. The ISO cache
 reads the exact manifest length and tests for EOF on the same stream.
 The native symbolic-link query tests the leaf's type. It distinguishes
 Windows symbolic links from junctions and uses `lstat` on POSIX.
+ISO stage reservation uses ordinary directory permissions and treats a
+directory at the reserved name as a collision. Cleanup uses the canonical
+parent recorded at reservation, retaining the Windows extended path for
+reopening it. It reports the native failure from a guarded removal.
 
 ## POSIX backend
 

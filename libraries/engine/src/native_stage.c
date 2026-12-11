@@ -247,7 +247,7 @@ int mm_native_stage_remove_tree(MMNativeStage *stage)
     {
         memcpy(parent, stage->directory, stage->leaf_offset);
         parent[stage->leaf_offset] = '\0';
-        removed = mm_native_remove_stage_tree_utf8(parent, stage->directory + stage->leaf_offset);
+        removed = mm_native_remove_stage_tree_utf8(parent, stage->directory + stage->leaf_offset) == 0;
         free(parent);
     }
     free(stage);

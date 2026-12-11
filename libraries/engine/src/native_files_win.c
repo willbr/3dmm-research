@@ -291,7 +291,7 @@ static WCHAR *final_path_wide(HANDLE file, DWORD flags, DWORD *error)
     }
 }
 
-static char *canonical_path(HANDLE file, DWORD *error)
+static char *canonical_path(HANDLE file, int trim_namespace, DWORD *error)
 {
     static const WCHAR global_root[] = L"\\\\?\\GLOBALROOT";
     WCHAR *path = final_path_wide(file, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS, error), *expanded;
@@ -319,19 +319,19 @@ static char *canonical_path(HANDLE file, DWORD *error)
     if (!path)
         return NULL;
     name = path;
-    if (!wcsncmp(path, L"\\\\?\\UNC\\", 8))
+    if (trim_namespace && !wcsncmp(path, L"\\\\?\\UNC\\", 8))
     {
         path[6] = L'\\';
         name = path + 6;
     }
-    else if (!wcsncmp(path, L"\\\\?\\", 4) && path[4] && path[5] == L':')
+    else if (trim_namespace && !wcsncmp(path, L"\\\\?\\", 4) && path[4] && path[5] == L':')
         name = path + 4;
     result = utf8_path_result(name, error);
     free(path);
     return result;
 }
 
-char *mm_native_canonical_path_utf8(const char *path, int *error)
+static char *canonical_path_utf8(const char *path, int trim_namespace, int *error)
 {
     int status;
     WCHAR *wide = wide_path(path, &status);
@@ -343,7 +343,7 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
         free(wide);
         if (file != INVALID_HANDLE_VALUE)
         {
-            resolved = canonical_path(file, &code);
+            resolved = canonical_path(file, trim_namespace, &code);
             CloseHandle(file);
         }
     }
@@ -352,6 +352,16 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     if (error)
         *error = (int)code;
     return resolved;
+}
+
+char *mm_native_canonical_path_utf8(const char *path, int *error)
+{
+    return canonical_path_utf8(path, 1, error);
+}
+
+char *mm_native_canonical_stage_parent_utf8(const char *path, int *error)
+{
+    return canonical_path_utf8(path, 0, error);
 }
 
 static DWORD path_attribute_data(const WCHAR *path, WIN32_FILE_ATTRIBUTE_DATA *data)
@@ -376,6 +386,29 @@ static DWORD path_attribute_data(const WCHAR *path, WIN32_FILE_ATTRIBUTE_DATA *d
     return ERROR_SUCCESS;
 }
 
+static DWORD target_attributes(const WCHAR *path, DWORD *attributes)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    DWORD error = path_attribute_data(path, &data);
+    if (error != ERROR_SUCCESS)
+        return error;
+    *attributes = data.dwFileAttributes;
+    if (*attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+    {
+        HANDLE file = open_metadata_file(path, FILE_READ_ATTRIBUTES, 0, &error);
+        if (file != INVALID_HANDLE_VALUE)
+        {
+            FILE_BASIC_INFO info;
+            if (GetFileInformationByHandleEx(file, FileBasicInfo, &info, sizeof(info)))
+                *attributes = info.FileAttributes;
+            else
+                error = GetLastError();
+            CloseHandle(file);
+        }
+    }
+    return error;
+}
+
 static int path_status_utf8(const char *path, int regular, int *error)
 {
     int status, result = -1;
@@ -385,31 +418,16 @@ static int path_status_utf8(const char *path, int regular, int *error)
     {
         DWORD attributes = 0;
         if (regular)
-        {
-            WIN32_FILE_ATTRIBUTE_DATA data;
-            code = path_attribute_data(wide, &data);
-            if (code == ERROR_SUCCESS)
-                attributes = data.dwFileAttributes;
-        }
+            code = target_attributes(wide, &attributes);
         else
         {
             attributes = GetFileAttributesW(wide);
             code = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
-        }
-        if (code == ERROR_SUCCESS && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-        {
-            HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, 0, &code);
-            if (file != INVALID_HANDLE_VALUE)
+            if (code == ERROR_SUCCESS && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
             {
-                if (regular)
-                {
-                    FILE_BASIC_INFO info;
-                    if (GetFileInformationByHandleEx(file, FileBasicInfo, &info, sizeof(info)))
-                        attributes = info.FileAttributes;
-                    else
-                        code = GetLastError();
-                }
-                CloseHandle(file);
+                HANDLE file = open_metadata_file(wide, FILE_READ_ATTRIBUTES, 0, &code);
+                if (file != INVALID_HANDLE_VALUE)
+                    CloseHandle(file);
             }
         }
         free(wide);
@@ -921,13 +939,12 @@ int mm_native_path_replace_utf8(const char *source, const char *destination)
     free(to);
     return result;
 }
-int mm_native_directory_create_utf8(const char *path, int private_directory, int *error)
+static int create_directory_utf8(const char *path, int directory_collision, int *error)
 {
     int status;
     WCHAR *wide = wide_path(path, &status);
     DWORD code;
     int result = MM_NATIVE_DIRECTORY_ERROR;
-    (void)private_directory;
     if (!wide)
         code = wide_path_error(status);
     else if (CreateDirectoryW(wide, NULL))
@@ -938,13 +955,36 @@ int mm_native_directory_create_utf8(const char *path, int private_directory, int
     else
     {
         code = GetLastError();
-        if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
+        if (!directory_collision && (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS))
             result = MM_NATIVE_DIRECTORY_EXISTS;
+        else if (directory_collision && code == ERROR_ALREADY_EXISTS)
+        {
+            DWORD attributes;
+            code = target_attributes(wide, &attributes);
+            if (code == ERROR_SUCCESS)
+            {
+                if (attributes & FILE_ATTRIBUTE_DIRECTORY)
+                    result = MM_NATIVE_DIRECTORY_EXISTS;
+                else
+                    code = ERROR_ALREADY_EXISTS;
+            }
+        }
     }
     if (error)
         *error = (int)code;
     free(wide);
     return result;
+}
+
+int mm_native_directory_create_utf8(const char *path, int private_directory, int *error)
+{
+    (void)private_directory;
+    return create_directory_utf8(path, 0, error);
+}
+
+int mm_native_directory_reserve_utf8(const char *path, int *error)
+{
+    return create_directory_utf8(path, 1, error);
 }
 int mm_native_directory_create_exclusive_utf8(const char *path)
 {
@@ -1085,16 +1125,18 @@ static StageDirectory *pop_stage_directory(StageDirectory *directory)
     return parent;
 }
 
-static int stage_directory_next(StageDirectory *directory)
+static int stage_directory_next(StageDirectory *directory, DWORD *error)
 {
-    DWORD error;
     if (directory->entries == INVALID_HANDLE_VALUE)
     {
         WCHAR *pattern = join_wide_path(directory->path, L"*");
         if (!pattern)
+        {
+            *error = ERROR_NOT_ENOUGH_MEMORY;
             return MM_NATIVE_ITERATION_ERROR;
+        }
         directory->entries = FindFirstFileW(pattern, &directory->entry);
-        error = GetLastError();
+        *error = GetLastError();
         free(pattern);
         if (directory->entries != INVALID_HANDLE_VALUE)
             return MM_NATIVE_ENTRY;
@@ -1103,115 +1145,125 @@ static int stage_directory_next(StageDirectory *directory)
     {
         if (FindNextFileW(directory->entries, &directory->entry))
             return MM_NATIVE_ENTRY;
-        error = GetLastError();
+        *error = GetLastError();
     }
-    return error == ERROR_NO_MORE_FILES || error == ERROR_FILE_NOT_FOUND ? MM_NATIVE_END : MM_NATIVE_ITERATION_ERROR;
+    return *error == ERROR_NO_MORE_FILES || *error == ERROR_FILE_NOT_FOUND ? MM_NATIVE_END : MM_NATIVE_ITERATION_ERROR;
 }
 
-static int remove_stage_child(StageDirectory **directory)
+static DWORD remove_stage_child(StageDirectory **directory)
 {
     const WCHAR *leaf = (*directory)->entry.cFileName;
     WCHAR *path;
     HANDLE file;
     BY_HANDLE_FILE_INFORMATION info;
-    int removed = 0;
+    DWORD error = ERROR_SUCCESS;
     if (!wcscmp(leaf, L".") || !wcscmp(leaf, L".."))
-        return 1;
+        return ERROR_SUCCESS;
     path = join_wide_path((*directory)->path, leaf);
     if (!path)
-        return 0;
+        return ERROR_NOT_ENOUGH_MEMORY;
     file = open_stage_entry(path, DELETE);
     if (file != INVALID_HANDLE_VALUE)
     {
-        if (GetFileInformationByHandle(file, &info) && stage_entry_matches(file, path))
+        if (!GetFileInformationByHandle(file, &info))
+            error = GetLastError();
+        else if (!stage_entry_matches(file, path))
+            error = ERROR_ACCESS_DENIED;
+        else if (real_stage_directory(info.dwFileAttributes))
         {
-            if (real_stage_directory(info.dwFileAttributes))
+            StageDirectory *child = push_stage_directory(*directory, path, file);
+            if (child)
             {
-                StageDirectory *child = push_stage_directory(*directory, path, file);
-                if (child)
-                {
-                    *directory = child;
-                    return 1;
-                }
+                *directory = child;
+                return ERROR_SUCCESS;
             }
-            else
-                removed = mark_stage_entry_deleted(file);
+            error = ERROR_NOT_ENOUGH_MEMORY;
         }
+        else if (!mark_stage_entry_deleted(file))
+            error = GetLastError();
         CloseHandle(file);
     }
     else
     {
-        const DWORD error = GetLastError();
-        removed = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+        error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+            error = ERROR_SUCCESS;
     }
     free(path);
-    return removed;
+    return error;
 }
 
-static int remove_stage_directories(StageDirectory *directory)
+static DWORD remove_stage_directories(StageDirectory *directory)
 {
-    int ok = 1;
-    while (directory && ok)
+    DWORD error = ERROR_SUCCESS;
+    while (directory && error == ERROR_SUCCESS)
     {
-        const int status = stage_directory_next(directory);
+        const int status = stage_directory_next(directory, &error);
         if (status == MM_NATIVE_ENTRY)
-            ok = remove_stage_child(&directory);
+            error = remove_stage_child(&directory);
         else if (status == MM_NATIVE_END)
         {
             if (directory->entries != INVALID_HANDLE_VALUE)
                 FindClose(directory->entries);
             directory->entries = INVALID_HANDLE_VALUE;
-            ok = mark_stage_entry_deleted(directory->file);
+            error = mark_stage_entry_deleted(directory->file) ? ERROR_SUCCESS : GetLastError();
             directory = pop_stage_directory(directory);
         }
-        else
-            ok = 0;
     }
     while (directory)
         directory = pop_stage_directory(directory);
-    return ok;
+    return error;
 }
 
-static int remove_stage_root(HANDLE parent, const WCHAR *expected, const WCHAR *leaf)
+static DWORD remove_stage_root(HANDLE parent, const WCHAR *expected, const WCHAR *leaf)
 {
     BY_HANDLE_FILE_INFORMATION info;
     WCHAR *actual, *path;
     HANDLE file;
     StageDirectory *directory = NULL;
-    int removed = 0;
-    if (!GetFileInformationByHandle(parent, &info) || !real_stage_directory(info.dwFileAttributes))
-        return 0;
+    DWORD error;
+    if (!GetFileInformationByHandle(parent, &info))
+        return GetLastError();
+    if (!real_stage_directory(info.dwFileAttributes))
+        return ERROR_ACCESS_DENIED;
     actual = verified_stage_path(parent, expected);
     if (!actual)
-        return 0;
+        return ERROR_ACCESS_DENIED;
     path = join_wide_path(actual, leaf);
     free(actual);
     if (!path)
-        return 0;
+        return ERROR_NOT_ENOUGH_MEMORY;
     file = open_stage_entry(path, DELETE);
     if (file != INVALID_HANDLE_VALUE)
     {
-        if (GetFileInformationByHandle(file, &info) && real_stage_directory(info.dwFileAttributes) &&
-            stage_entry_matches(file, path))
+        if (!GetFileInformationByHandle(file, &info))
+            error = GetLastError();
+        else if (!real_stage_directory(info.dwFileAttributes) || !stage_entry_matches(file, path))
+            error = ERROR_ACCESS_DENIED;
+        else
+        {
             directory = push_stage_directory(NULL, path, file);
-        if (directory)
-            return remove_stage_directories(directory);
+            if (directory)
+                return remove_stage_directories(directory);
+            error = ERROR_NOT_ENOUGH_MEMORY;
+        }
         CloseHandle(file);
     }
     else
     {
-        const DWORD error = GetLastError();
-        removed = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+        error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+            error = ERROR_SUCCESS;
     }
     free(path);
-    return removed;
+    return error;
 }
 
 int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
 {
     WCHAR *wide = wide_path(parent, NULL), *name = wide_path(leaf, NULL);
     WCHAR *full = wide ? full_path_wide(wide, NULL) : NULL;
-    int removed = 0;
+    DWORD error = ERROR_INVALID_NAME;
     if (full && name)
     {
         size_t length = wcslen(full);
@@ -1221,14 +1273,16 @@ int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
         directory = open_stage_entry(full, 0);
         if (directory != INVALID_HANDLE_VALUE)
         {
-            removed = remove_stage_root(directory, full, name);
+            error = remove_stage_root(directory, full, name);
             CloseHandle(directory);
         }
+        else
+            error = GetLastError();
     }
     free(full);
     free(name);
     free(wide);
-    return removed;
+    return (int)error;
 }
 
 int mm_native_make_directory(const MMNativePathChar *path) { return CreateDirectory(native(path),NULL) != 0; }

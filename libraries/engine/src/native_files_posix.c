@@ -178,6 +178,11 @@ char *mm_native_canonical_path_utf8(const char *path, int *error)
     return resolved;
 }
 
+char *mm_native_canonical_stage_parent_utf8(const char *path, int *error)
+{
+    return mm_native_canonical_path_utf8(path, error);
+}
+
 static int stat_path(const char *path, struct stat *info)
 {
     int status;
@@ -597,6 +602,20 @@ int mm_native_directory_create_exclusive_utf8(const char *path)
 {
     return mm_native_directory_create_utf8(path, 1, NULL);
 }
+
+int mm_native_directory_reserve_utf8(const char *path, int *error)
+{
+    int result = mm_native_directory_create_utf8(path, 0, error);
+    if (result == MM_NATIVE_DIRECTORY_EXISTS)
+    {
+        struct stat info;
+        if (stat_path(path, &info) || !S_ISDIR(info.st_mode))
+            result = MM_NATIVE_DIRECTORY_ERROR;
+        else if (error)
+            *error = 0;
+    }
+    return result;
+}
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
 {
     const int code = rename(source, destination) == 0 ? 0 : errno;
@@ -825,7 +844,10 @@ static int open_stage_parent(const char *parent)
     char *path = mm_native_normalized_path_utf8(parent), *part, *end;
     int fd, next;
     if (!path)
+    {
+        errno = ENOMEM;
         return -1;
+    }
     fd = open_directory_nofollow(AT_FDCWD, "/");
     for (part = path + 1; fd >= 0 && *part; part = end + 1)
     {
@@ -833,7 +855,11 @@ static int open_stage_parent(const char *parent)
         if (end)
             *end = '\0';
         next = open_directory_nofollow(fd, part);
-        close(fd);
+        {
+            const int error = errno;
+            close(fd);
+            errno = error;
+        }
         fd = next;
         if (!end)
             break;
@@ -852,48 +878,54 @@ static int remove_stage_entry(int parent, const char *leaf, int root)
     struct stat original, current;
     struct dirent *item;
     DIR *directory;
-    int fd, ok;
+    int fd, error;
     if (fstatat(parent, leaf, &original, AT_SYMLINK_NOFOLLOW))
-        return errno == ENOENT;
+        return errno == ENOENT ? 0 : errno;
     if (!S_ISDIR(original.st_mode))
-        return !root && (!unlinkat(parent, leaf, 0) || errno == ENOENT);
+    {
+        if (root)
+            return ENOTDIR;
+        return unlinkat(parent, leaf, 0) == 0 || errno == ENOENT ? 0 : errno;
+    }
     directory = own_directory(open_directory_nofollow(parent, leaf));
     if (!directory)
-        return errno == ENOENT;
+        return errno == ENOENT ? 0 : errno;
     fd = dirfd(directory);
-    ok = !fstat(fd, &current) && same_directory(&original, &current);
-    while (ok)
+    error = fstat(fd, &current) ? errno : same_directory(&original, &current) ? 0 : EACCES;
+    while (!error)
     {
         errno = 0;
         item = readdir(directory);
         if (!item)
         {
-            ok = !errno;
+            error = errno;
             break;
         }
         if (strcmp(item->d_name, ".") && strcmp(item->d_name, ".."))
-            ok = remove_stage_entry(fd, item->d_name, 0);
+            error = remove_stage_entry(fd, item->d_name, 0);
     }
-    if (ok)
+    if (!error)
     {
         if (fstatat(parent, leaf, &current, AT_SYMLINK_NOFOLLOW))
-            ok = errno == ENOENT;
-        else
-            ok = same_directory(&original, &current) && (!unlinkat(parent, leaf, AT_REMOVEDIR) || errno == ENOENT);
+            error = errno == ENOENT ? 0 : errno;
+        else if (!same_directory(&original, &current))
+            error = EACCES;
+        else if (unlinkat(parent, leaf, AT_REMOVEDIR) && errno != ENOENT)
+            error = errno;
     }
     closedir(directory);
-    return ok;
+    return error;
 }
 
 int mm_native_remove_stage_tree_utf8(const char *parent, const char *leaf)
 {
     const int fd = open_stage_parent(parent);
-    int removed;
+    int error;
     if (fd < 0)
-        return 0;
-    removed = remove_stage_entry(fd, leaf, 1);
+        return errno;
+    error = remove_stage_entry(fd, leaf, 1);
     close(fd);
-    return removed;
+    return error;
 }
 
 static int visit_regular_files(const char *path, int nonempty, int (*visit)(void *, const char *),

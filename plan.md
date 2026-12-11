@@ -6418,9 +6418,15 @@ Symbolic links at the generation or asset leaf prevent reuse. Windows
 junctions retain their existing treatment and a native existence
 error retains its path diagnostic.
 
-Next, move ISO cache staging directory reservation and publication
-onto the native C89 directory services. Preserve collision handling,
-generation retries and partial-stage cleanup.
+ISO cache stage reservation and publication now use the native C89
+directory services. Ordinary directory permissions, collision types,
+generation retries and rename diagnostics are preserved. Failed stages
+use the guarded tree remover under the recorded canonical parent.
+The remover reports the native failure and leaves linked targets alone.
+
+Next, move cache parent and asset directory creation into C89. Preserve
+ordinary permissions, creation through linked parents, and the
+diagnostics for an occupied path component.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -16,6 +16,9 @@ char *mm_native_normalized_path_utf8(const char *path);
  * Free the returned path with free(). The optional error receives the
  * native code on failure and zero on success. */
 char *mm_native_canonical_path_utf8(const char *path, int *error);
+/* Resolve a staging parent, retaining the extended path on Windows so the
+ * cleanup can reopen it. Ownership and errors match canonical_path_utf8. */
+char *mm_native_canonical_stage_parent_utf8(const char *path, int *error);
 /* Query the target of a UTF-8 path, following links. Return one for an
  * existing object, zero for a missing target and minus one on a lookup
  * failure. Report the native error on failure and zero otherwise. */
@@ -59,6 +62,9 @@ int mm_native_visit_nonempty_files_utf8(const char *directory, int (*visit)(void
  * ordinary directory. Windows uses its default ACL. Report the OS error
  * through the optional output. */
 int mm_native_directory_create_utf8(const char *path, int private_directory, int *error);
+/* Create an ordinary directory. Report a collision only when the occupied
+ * path resolves to a directory. Other conflicts report a native error. */
+int mm_native_directory_reserve_utf8(const char *path, int *error);
 /* Rename a directory on its filesystem using the operating system's
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */

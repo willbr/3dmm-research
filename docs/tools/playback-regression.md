@@ -50125,3 +50125,28 @@ seek pixels. Studio matched all four retail sound requests. Marcus was
 relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-reuse`.
+
+### Reserve, publish and discard retail ISO cache stages in C89 (11 December 2026)
+
+The Windows probe matched `abde27da` on failed extraction and cleanup
+through ordinary, symbolic-link and extended cache paths. A file in
+place of an asset directory kept the previous diagnostic, and the
+tested failures left no partial stages. Concurrent imports through an
+aliased cache parent returned one completed generation with the same
+manifest. The 17 cache reuse cases also matched the prior build.
+
+Native checks distinguished a directory collision from an occupied
+file. Cleanup returned sharing error 32 for a locked asset and
+succeeded after release. A linked stage root and the target of a
+descendant link were preserved. The Linux headless probe under QEMU
+checked ordinary permissions under the umask, exclusive publication,
+collision handling and guarded cleanup. Strict C89 compilation covered
+Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed.
+The 22 Marcus startup cases matched the prior build. Both hosts matched
+32 retained retail frame positions and reproduced their storyboard VMM
+seek pixels. Studio matched all four retail sound requests. Marcus was
+relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-stage`.

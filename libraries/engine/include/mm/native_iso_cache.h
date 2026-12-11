@@ -34,6 +34,11 @@ int mm_native_iso_cache_file_info(const char *path, size_t *bytes, int *link);
  * may leave a prefix of the file in data. */
 int mm_native_iso_cache_read_manifest(const char *path, void *data, size_t bytes);
 
+/* Remove a reserved ISO stage under its recorded canonical parent. Return
+ * zero on removal or confirmed absence, a native error on failure, or minus
+ * one if the stage name is invalid. */
+int mm_native_iso_cache_discard(const char *parent, const char *stage);
+
 #ifdef __cplusplus
 }
 #endif

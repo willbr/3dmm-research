@@ -4367,6 +4367,12 @@ and owns the ordered extraction list and v1 completion manifest for
 Studio and Marcus.
 `iso_cache_publish.c` validates existing generations and sequences
 reservation, extraction, marker writes, rename retries and cleanup.
+Stage reservation now uses the ordinary native directory mode and
+retries only directory collisions. Publication uses the native
+rename operation on Windows and exclusive publication on POSIX.
+Failed stages are removed under their recorded canonical parent.
+Cleanup leaves a linked stage root in place and removes descendant
+links as entries. It passes native errors back to the adapter.
 The native C89 ISO cache writer transfers disc and supplemental
 assets, then writes the completion manifest through a buffered binary
 stream. It closes every stream before publication and reports the

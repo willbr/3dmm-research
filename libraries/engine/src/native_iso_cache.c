@@ -2,6 +2,8 @@
 #include "mm/native_iso_cache.h"
 #include "mm/native_path.h"
 #include "mm/native_stdio.h"
+#include "native_stage_platform.h"
+#include <string.h>
 
 MMNativeIsoCacheOutput mm_native_iso_cache_write_asset(const MMNativeIsoImage *image, const char *path,
                                                       const MMIsoCacheFile *file)
@@ -79,4 +81,12 @@ int mm_native_iso_cache_read_manifest(const char *path, void *data, size_t bytes
     exact = (!bytes || fread(data, 1, bytes, input) == bytes) && fgetc(input) == EOF && !ferror(input);
     fclose(input);
     return exact;
+}
+
+int mm_native_iso_cache_discard(const char *parent, const char *stage)
+{
+    static const char prefix[] = ".partial-retail-v1-";
+    if (strncmp(stage, prefix, sizeof(prefix) - 1) || strpbrk(stage, "/\\:"))
+        return -1;
+    return mm_native_remove_stage_tree_utf8(parent, stage);
 }
