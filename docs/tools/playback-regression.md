@@ -51002,3 +51002,20 @@ Studio Options checks passed. Retail pack comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. SDL Studio and headless Marcus
 matched three seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-vxp-native-workspace`.
+
+### Native default packages for Studio loose movies
+
+The Windows V3DMM test rejected a portable mount and checked that the loose
+movie container stayed empty. It then mounted startup defaults without a
+stock availability read, rejected a stock read while the defaults stayed
+mounted, and saved a loose movie as a VMM with the expected Nickelodeon and
+Doraemon declarations. Headless Studio opened installed defaults from a
+loose `.3mm` file after importing its package from a bundled movie. The
+Linux fixture verified the startup, loose open and failed stock read paths.
+
+The selected Windows groups passed 52 tests on x64 and 25 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64. The seven
+Studio Options checks passed. Retail pack comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. SDL Studio and headless Marcus
+matched three seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-vxp-loose-admission`.

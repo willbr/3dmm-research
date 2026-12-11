@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 
+typedef int MMVxpReadStock(void *, MMVmmStockLibraries *);
+
 typedef struct MMVxpWritableSelectionResult
 {
     size_t failed;
@@ -22,7 +24,7 @@ typedef struct MMVxpWritableMovieServices
     MMVxpInstalledCatalog *catalog;
     MMVxpSelectionServices selection;
     /* Read current availability only after opening a retained bundle. */
-    int (*read_stock)(void *, MMVmmStockLibraries *);
+    MMVxpReadStock *read_stock;
     MMVxpCatalogPathError *workspace_error;
     /* The callback borrows the authored dependencies until it returns. */
     void (*failed)(void *, const MMVmmDependencyList *, MMVmmDependencyResult, const MMVxpWritableSelectionResult *);
@@ -49,6 +51,13 @@ void mm_vxp_writable_movie_close(MMVxpWritableMovie *);
  * no defaults. On failure the caller keeps its previous output. */
 MMMoviePackageResult mm_vxp_installed_select_defaults(MMVxpInstalledCatalog *, const MMVxpSelectionServices *,
     MMMoviePackageSelection **, MMVxpCatalogResult *);
+
+/* Select enabled defaults for startup (null out) or a loose movie. Only
+ * a movie open reads stock and takes ownership of its declarations. Failure
+ * preserves the active mounts and caller's output. */
+MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *, const MMVxpSelectionServices *,
+    MMMoviePackageState *, void *mount_context, MMMovieContainer *out, MMVxpReadStock *, void *stock_context,
+    MMVxpCatalogResult *, int *mount_error);
 
 /* Resolve requested IDs and publish their mounts for the current movie.
  * The mount context is borrowed separately from the catalogue services. */

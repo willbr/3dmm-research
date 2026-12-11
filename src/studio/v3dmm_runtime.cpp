@@ -26,7 +26,6 @@ namespace StudioV3dmm
 namespace
 {
 namespace fs = std::filesystem;
-namespace V = MM::V3dmm;
 std::unique_ptr<Store> store;
 std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
     nullptr, mm_movie_package_state_close};
@@ -70,14 +69,6 @@ MMVmmStockLibraries AvailableStock()
     return stock;
 }
 
-V::DependencyList StockLibraries(MMVmmStockLibraries stock)
-{
-    auto libraries = V::CreateDependencies();
-    if (mm_vmm_append_available_stock(libraries.get(), stock) != MM_VMM_DEPENDENCIES_OK)
-        throw std::bad_alloc();
-    return libraries;
-}
-
 int WithPackageSaveFiles(void *working, void *output, MMMoviePackageWrite *write, void *context)
 {
     try
@@ -117,25 +108,22 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
         auto &movie = admission.value;
         const bool isBundled = store->AdmitMovie(source.c_str(), original && *bundled, working != nullptr,
                                                 AvailableStock, movie);
+        PackageFileAccess files{ValidatePackagePath, {}};
         if (isBundled)
         {
             String path;
             if (!StudioPacks::SetText(&path, movie.bundle.archive.path) ||
                 !mm_native_filename_build(static_cast<MMFilenameValue *>(working), path.Psz(), MM_FILENAME_NIL))
                 throw std::runtime_error("VMM working path cannot be represented by the movie engine");
+            int mountError = MM_VFS_OK;
+            const auto status = mm_movie_package_open(packageState.get(), &movie.bundle.archive, true,
+                movie.selection, movie.libraries, &files, result, &mountError);
+            CheckActivation(status, files, mountError);
+            movie.libraries = nullptr;
+            movie.selection = nullptr;
         }
         else
-        {
-            movie.selection = store->DefaultMoviePackages().release();
-            movie.libraries = StockLibraries(AvailableStock()).release();
-        }
-        PackageFileAccess files{ValidatePackagePath, {}};
-        int mountError = MM_VFS_OK;
-        const auto status = mm_movie_package_open(packageState.get(), &movie.bundle.archive, isBundled,
-            movie.selection, movie.libraries, &files, result, &mountError);
-        CheckActivation(status, files, mountError);
-        movie.libraries = nullptr;
-        movie.selection = nullptr;
+            store->ActivateDefaultPackages(packageState.get(), files, result, AvailableStock);
         *bundled = isBundled;
         return true;
     }
@@ -153,12 +141,8 @@ void Initialize()
     packageState.reset(mm_movie_package_state_create(StudioPacks::Filesystem().Handle(), &packageHost));
     if (!packageState)
         throw std::bad_alloc();
-    auto selection = store->DefaultMoviePackages();
     PackageFileAccess files{ValidatePackagePath, {}};
-    int mountError = MM_VFS_OK;
-    const auto status = mm_movie_package_defaults(packageState.get(), selection.get(), &files, &mountError);
-    CheckActivation(status, files, mountError);
-    selection.release();
+    store->ActivateDefaultPackages(packageState.get(), files, nullptr, nullptr);
     Movie::SetContainerPrepare(Prepare);
 }
 Store &Packages()

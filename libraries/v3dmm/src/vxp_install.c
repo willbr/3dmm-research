@@ -1059,6 +1059,15 @@ typedef struct WritableAdmission
     char *workspace_parent;
 } WritableAdmission;
 
+static MMVmmDependencyList *create_stock_libraries(MMVmmStockLibraries stock)
+{
+    MMVmmDependencyList *libraries = mm_vmm_dependency_list_create(mm_vmm_source_close);
+    if (libraries && mm_vmm_append_available_stock(libraries, stock) == MM_VMM_DEPENDENCIES_OK)
+        return libraries;
+    mm_vmm_dependency_list_close(libraries);
+    return NULL;
+}
+
 static MMVmmResult admit_writable_packages(void *context, const MMVmmDependencyList *dependencies, MMVmmWork *work)
 {
     WritableAdmission *admission = context;
@@ -1069,9 +1078,8 @@ static MMVmmResult admit_writable_packages(void *context, const MMVmmDependencyL
     (void)work;
     if (!host->read_stock(host->context, &stock))
         return MM_VMM_READ_FAILED;
-    admission->movie.libraries = mm_vmm_dependency_list_create(mm_vmm_source_close);
-    if (!admission->movie.libraries ||
-        mm_vmm_append_available_stock(admission->movie.libraries, stock) != MM_VMM_DEPENDENCIES_OK)
+    admission->movie.libraries = create_stock_libraries(stock);
+    if (!admission->movie.libraries)
         return MM_VMM_NO_MEMORY;
     status = select_writable_dependencies(dependencies, host, stock, &admission->movie, &result);
     if (status == MM_VMM_DEPENDENCIES_OK)
@@ -1170,6 +1178,41 @@ MMMoviePackageResult mm_vxp_installed_select_defaults(MMVxpInstalledCatalog *cat
     InstalledSelection selection;
     const MMMoviePackageCatalog provider = selection_catalog(&selection, catalog, services, result);
     return mm_movie_package_select_defaults(&provider, selected);
+}
+
+static MMMoviePackageResult open_loose_movie(MMMoviePackageState *state, MMMoviePackageSelection *selection,
+    void *mount_context, MMMovieContainer *out, MMVxpReadStock *read_stock, void *stock_context, int *mount_error)
+{
+    MMMovieWorkingArchive archive = {0};
+    MMVmmStockLibraries stock = 0;
+    MMVmmDependencyList *libraries;
+    MMMoviePackageResult status;
+    if (read_stock && !read_stock(stock_context, &stock))
+        return MM_MOVIE_PACKAGE_RESOLVE_FAILED;
+    libraries = create_stock_libraries(stock);
+    if (!libraries)
+        return MM_MOVIE_PACKAGE_MEMORY;
+    status = mm_movie_package_open(state, &archive, 0, selection, libraries, mount_context, out, mount_error);
+    if (status != MM_MOVIE_PACKAGE_CHANGED && status != MM_MOVIE_PACKAGE_UNCHANGED)
+        mm_vmm_dependency_list_close(libraries);
+    return status;
+}
+
+MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *catalog,
+    const MMVxpSelectionServices *services, MMMoviePackageState *state, void *mount_context, MMMovieContainer *out,
+    MMVxpReadStock *read_stock, void *stock_context, MMVxpCatalogResult *result, int *mount_error)
+{
+    MMMoviePackageSelection *selected;
+    MMMoviePackageResult status = mm_vxp_installed_select_defaults(catalog, services, &selected, result);
+    if (status != MM_MOVIE_PACKAGE_CHANGED)
+        return status;
+    if (out)
+        status = open_loose_movie(state, selected, mount_context, out, read_stock, stock_context, mount_error);
+    else
+        status = mm_movie_package_defaults(state, selected, mount_context, mount_error);
+    if (status != MM_MOVIE_PACKAGE_CHANGED && status != MM_MOVIE_PACKAGE_UNCHANGED)
+        mm_movie_package_selection_close(selected);
+    return status;
 }
 
 MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *catalog,

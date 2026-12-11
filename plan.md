@@ -6631,8 +6631,14 @@ Studio's writable VMM workspace is now created by the native filesystem
 services under the installed catalogue. A blocked workspace leaves the
 completed imports and the previous movie admission available for retry.
 
-Next, move Studio's loose movie package preparation into C89 so default
-selection and available stock declarations share native ownership.
+Studio now activates its installed defaults at startup and prepares loose
+movie packages in C89. A loose movie owns the available stock declarations
+for later VMM saves. A failed preparation preserves the active mounts and
+does not publish a movie container.
+
+Next, move the remaining bundled movie activation and archive handoff into
+the native package transaction so both Studio open paths transfer ownership
+in C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

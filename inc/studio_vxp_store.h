@@ -9,7 +9,9 @@ struct MMVxpInstalledCatalog;
 struct MMVxpInstalledMembers;
 struct MMVxpLazyCatalog;
 struct MMVxpWritableMovie;
+struct MMMovieContainer;
 struct MMMoviePackageSelection;
+struct MMMoviePackageState;
 struct MMMovieSaveState;
 
 namespace StudioV3dmm
@@ -63,7 +65,8 @@ class Store
     InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
     bool AdmitMovie(const char *source, bool required, bool workingAvailable, MMVmmStockLibraries (*readStock)(),
                     MMVxpWritableMovie &);
-    MovieSelection DefaultMoviePackages();
+    void ActivateDefaultPackages(MMMoviePackageState *, PackageFileAccess &, MMMovieContainer *,
+                                 MMVmmStockLibraries (*readStock)());
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);
     void SetEnabled(const std::string &hash, bool enabled);
 };

@@ -499,6 +499,39 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(!saveState.autosaveDirty);
     applyStore.ApplyMoviePackages(&saveState, nullptr, 0, access);
     Check(saveState.autosaveDirty && !mm_vfs_mounted(vfs.get(), "v3dmm"));
+
+    static int stockReads;
+    stockReads = 0;
+    const auto readStock = []() -> MMVmmStockLibraries {
+        ++stockReads;
+        return (1u << MM_VMM_NICKELODEON) | (1u << MM_VMM_DORAEMON);
+    };
+    MMMovieSaveState loose{};
+    invalidPath.error = {};
+    Reject([&] { applyStore.ActivateDefaultPackages(state.get(), invalidPath, &loose.container, readStock); },
+           "Path rejected");
+    Check(stockReads == 1 && !loose.container.document && !loose.container.services &&
+          mm_movie_package_active_count(state.get()) == 0 && !mm_vfs_mounted(vfs.get(), "v3dmm"));
+
+    applyStore.ActivateDefaultPackages(state.get(), access, nullptr, readStock);
+    Check(stockReads == 1 && mm_movie_package_active_count(state.get()) == 1 && mm_vfs_mounted(vfs.get(), "v3dmm"));
+    Reject([&] { applyStore.ActivateDefaultPackages(state.get(), access, &loose.container,
+        []() -> MMVmmStockLibraries { throw std::runtime_error("Stock read failed"); }); }, "Stock read failed");
+    Check(!loose.container.document && mm_movie_package_active_count(state.get()) == 1 &&
+          mm_vfs_mounted(vfs.get(), "v3dmm"));
+
+    applyStore.ActivateDefaultPackages(state.get(), access, &loose.container, readStock);
+    const std::unique_ptr<void, void (*)(void *)> looseDocument(loose.container.document, loose.container.services->release);
+    const auto *looseSelection = mm_movie_package_selection(&loose);
+    Check(stockReads == 2 && mm_movie_package_selection_count(looseSelection) == 1 &&
+          mm_movie_package_selection_at(looseSelection, 0)->id == kept && !loose.container.services->bundled(looseDocument.get()));
+    auto looseOutput = root / "studio-loose-publication.vmm";
+    files.error = {};
+    Check(loose.container.services->package(looseDocument.get(), &files, &looseOutput));
+    const auto looseBundle = V::ReadBundle(looseOutput);
+    Check(looseBundle.DependencyCount() == 4 && looseBundle.DependencyAt(0).name == "3dmm" &&
+          looseBundle.DependencyAt(1).name == "Nickelodeon" && looseBundle.DependencyAt(2).name == "Doraemon" &&
+          looseBundle.DependencyAt(3).name == name);
 }
 
 void NativeMountTest(const fs::path &root, const fs::path &wide)
@@ -852,7 +885,13 @@ void CatalogTests(const fs::path &root)
         Check(migrated.Entries()[1].hash == one.hash && migrated.Entries()[1].shortName == "fixture");
         const auto *first = mm_vmm_package_catalog_at(migrated.CatalogSnapshot(), 0);
         Check(first && first->id == two.hash && !first->enabled);
-        const auto defaults = migrated.DefaultMoviePackages();
+        const MMVxpInstallServices installServices{};
+        const MMVxpSelectionServices selectionServices{&installServices, nullptr, nullptr, nullptr};
+        MMVxpCatalogResult result;
+        MMMoviePackageSelection *selected = nullptr;
+        Check(mm_vxp_installed_select_defaults(native.get(), &selectionServices, &selected, &result) ==
+              MM_MOVIE_PACKAGE_CHANGED);
+        const StudioV3dmm::MovieSelection defaults(selected, mm_movie_package_selection_close);
         Check(mm_movie_package_selection_count(defaults.get()) == 1 &&
               mm_movie_package_selection_at(defaults.get(), 0)->id == one.hash);
         Check(migrated.Resolve(one.hash).MemberCount() == 2);

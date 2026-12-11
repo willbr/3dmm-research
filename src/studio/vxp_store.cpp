@@ -479,18 +479,32 @@ bool Store::AdmitMovie(const char *source, bool required, bool workingAvailable,
     return true;
 }
 
-MovieSelection Store::DefaultMoviePackages()
+void Store::ActivateDefaultPackages(MMMoviePackageState *state, PackageFileAccess &files, MMMovieContainer *out,
+                                    MMVmmStockLibraries (*readStock)())
 {
     SelectionAccess access(root, entries);
     const auto services = access.Services();
+    struct Stock
+    {
+        MMVmmStockLibraries (*read)();
+        std::exception_ptr error;
+    } stock{readStock, {}};
     MMVxpCatalogResult result;
-    MMMoviePackageSelection *selected = nullptr;
-    const auto status = mm_vxp_installed_select_defaults(catalog.get(), &services, &selected, &result);
-    MovieSelection selection(selected, mm_movie_package_selection_close);
+    int mountError = MM_VFS_OK;
+    const auto status = mm_vxp_installed_activate_defaults(catalog.get(), &services, state, &files, out,
+        [](void *context, MMVmmStockLibraries *available) noexcept -> int {
+            auto &self = *static_cast<Stock *>(context);
+            try
+            {
+                if (self.read) *available = self.read();
+                return 1;
+            }
+            catch (...) { self.error = std::current_exception(); return 0; }
+        }, &stock, &result, &mountError);
     access.Check(result);
-    if (status == MM_MOVIE_PACKAGE_MEMORY) throw std::bad_alloc();
-    if (status != MM_MOVIE_PACKAGE_CHANGED) throw std::runtime_error("Cannot resolve the default VXP packages");
-    return selection;
+    if (stock.error) std::rethrow_exception(stock.error);
+    if (status == MM_MOVIE_PACKAGE_RESOLVE_FAILED) throw std::runtime_error("Cannot resolve the default VXP packages");
+    CheckActivation(status, files, mountError);
 }
 
 void Store::ApplyMoviePackages(MMMovieSaveState *save, const char *const *ids, std::size_t count,

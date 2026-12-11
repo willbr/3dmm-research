@@ -4399,6 +4399,11 @@ The native admission creates `work` under the canonical catalogue root after
 dependency resolution. Studio formats the reported path and OS error if
 directory creation fails. The workspace owner removes the individual movie
 staging directory when its archive closes.
+`mm_vxp_installed_activate_defaults` resolves and mounts Studio's installed
+defaults at startup, and prepares the same ordered defaults for a loose
+movie. Loose movie opens also build the available stock declarations and
+hand them to the package document for later VMM saves. Startup leaves stock
+availability unread.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock
