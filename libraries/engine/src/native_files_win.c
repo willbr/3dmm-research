@@ -409,6 +409,12 @@ static DWORD target_attributes(const WCHAR *path, DWORD *attributes)
     return error;
 }
 
+static int missing_path_error(DWORD error)
+{
+    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_BAD_NETPATH ||
+           error == ERROR_INVALID_NAME || error == ERROR_DIRECTORY || error == ERROR_NETNAME_DELETED;
+}
+
 static int path_status_utf8(const char *path, int regular, int *error)
 {
     int status, result = -1;
@@ -433,8 +439,7 @@ static int path_status_utf8(const char *path, int regular, int *error)
         free(wide);
         if (code == ERROR_SUCCESS)
             result = !regular || !(attributes & FILE_ATTRIBUTE_DIRECTORY);
-        else if (code == ERROR_FILE_NOT_FOUND || code == ERROR_PATH_NOT_FOUND || code == ERROR_BAD_NETPATH ||
-                 code == ERROR_INVALID_NAME || code == ERROR_DIRECTORY || code == ERROR_NETNAME_DELETED)
+        else if (missing_path_error(code))
         {
             result = 0;
             code = ERROR_SUCCESS;
@@ -939,15 +944,11 @@ int mm_native_path_replace_utf8(const char *source, const char *destination)
     free(to);
     return result;
 }
-static int create_directory_utf8(const char *path, int directory_collision, int *error)
+static int create_directory_wide(const WCHAR *path, int directory_collision, DWORD *error)
 {
-    int status;
-    WCHAR *wide = wide_path(path, &status);
     DWORD code;
     int result = MM_NATIVE_DIRECTORY_ERROR;
-    if (!wide)
-        code = wide_path_error(status);
-    else if (CreateDirectoryW(wide, NULL))
+    if (CreateDirectoryW(path, NULL))
     {
         code = ERROR_SUCCESS;
         result = MM_NATIVE_DIRECTORY_CREATED;
@@ -960,7 +961,7 @@ static int create_directory_utf8(const char *path, int directory_collision, int 
         else if (directory_collision && code == ERROR_ALREADY_EXISTS)
         {
             DWORD attributes;
-            code = target_attributes(wide, &attributes);
+            code = target_attributes(path, &attributes);
             if (code == ERROR_SUCCESS)
             {
                 if (attributes & FILE_ATTRIBUTE_DIRECTORY)
@@ -970,9 +971,22 @@ static int create_directory_utf8(const char *path, int directory_collision, int 
             }
         }
     }
+    *error = code;
+    return result;
+}
+
+static int create_directory_utf8(const char *path, int directory_collision, int *error)
+{
+    int status, result = MM_NATIVE_DIRECTORY_ERROR;
+    WCHAR *wide = wide_path(path, &status);
+    DWORD code;
+    if (wide)
+        result = create_directory_wide(wide, directory_collision, &code);
+    else
+        code = wide_path_error(status);
+    free(wide);
     if (error)
         *error = (int)code;
-    free(wide);
     return result;
 }
 
@@ -985,6 +999,74 @@ int mm_native_directory_create_utf8(const char *path, int private_directory, int
 int mm_native_directory_reserve_utf8(const char *path, int *error)
 {
     return create_directory_utf8(path, 1, error);
+}
+
+static int wide_separator(WCHAR ch)
+{
+    return ch == L'\\' || ch == L'/';
+}
+
+static int drive_prefix(const WCHAR *path, size_t length)
+{
+    return length >= 2 && path[1] == L':' &&
+           ((path[0] >= L'A' && path[0] <= L'Z') || (path[0] >= L'a' && path[0] <= L'z'));
+}
+
+static size_t directory_components_start(const WCHAR *path, size_t length)
+{
+    size_t start = 0;
+    if (drive_prefix(path, length))
+        start = 2;
+    else if (length >= 4 && wide_separator(path[0]) && path[1] == L'?' && path[2] == L'?' &&
+             wide_separator(path[3]))
+        start = 3;
+    else if (length >= 3 && wide_separator(path[0]) && wide_separator(path[1]) && !wide_separator(path[2]))
+    {
+        start = 3;
+        while (start < length && !wide_separator(path[start]))
+            ++start;
+    }
+    while (start < length && wide_separator(path[start]))
+        ++start;
+    if (start && length - start >= 3 && drive_prefix(path + start, length - start) && wide_separator(path[start + 2]))
+        start += 2;
+    return start;
+}
+
+int mm_native_directory_ensure_utf8(const char *path, int *error)
+{
+    int status, result = -1;
+    WCHAR *wide = wide_path(path, &status);
+    DWORD code = ERROR_SUCCESS, last_blocker = ERROR_SUCCESS;
+    if (wide)
+    {
+        const size_t length = wcslen(wide);
+        size_t end = directory_components_start(wide, length);
+        while (end < length)
+        {
+            WCHAR saved;
+            while (wide_separator(wide[end]))
+                ++end;
+            while (end < length && !wide_separator(wide[end]))
+                ++end;
+            saved = wide[end];
+            wide[end] = 0;
+            create_directory_wide(wide, 1, &code);
+            wide[end] = saved;
+            if (code != ERROR_SUCCESS && !missing_path_error(code))
+                last_blocker = code;
+        }
+        result = code == ERROR_SUCCESS ? 1 : code == ERROR_ALREADY_EXISTS ? 0 : -1;
+        /* A blocked ancestor is more specific than a missing child path. */
+        if (code != ERROR_SUCCESS && last_blocker != ERROR_SUCCESS)
+            code = last_blocker;
+        free(wide);
+    }
+    else
+        code = path && !*path ? ERROR_PATH_NOT_FOUND : wide_path_error(status);
+    if (error)
+        *error = (int)code;
+    return result;
 }
 int mm_native_directory_create_exclusive_utf8(const char *path)
 {

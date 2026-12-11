@@ -6424,9 +6424,13 @@ generation retries and rename diagnostics are preserved. Failed stages
 use the guarded tree remover under the recorded canonical parent.
 The remover reports the native failure and leaves linked targets alone.
 
-Next, move cache parent and asset directory creation into C89. Preserve
-ordinary permissions, creation through linked parents, and the
-diagnostics for an occupied path component.
+ISO cache root, asset parent and sample directory creation now use the
+native C89 path service. It preserves ordinary permissions, follows
+existing directory links, and returns native errors for occupied paths.
+
+Next, move destination path composition and the cache publication
+callbacks into the native C89 ISO library. Return the failed operation
+and native error to the host so it can format the existing diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

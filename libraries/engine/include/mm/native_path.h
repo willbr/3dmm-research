@@ -65,6 +65,11 @@ int mm_native_directory_create_utf8(const char *path, int private_directory, int
 /* Create an ordinary directory. Report a collision only when the occupied
  * path resolves to a directory. Other conflicts report a native error. */
 int mm_native_directory_reserve_utf8(const char *path, int *error);
+/* Ensure the path and its parents exist with ordinary permissions. Follow
+ * existing directory links. Return one on success, zero when a non-directory
+ * occupies the requested leaf, and minus one for other failures. Report the
+ * native error on failure and zero on success. */
+int mm_native_directory_ensure_utf8(const char *path, int *error);
 /* Rename a directory on its filesystem using the operating system's
  * replacement rules. Publish the native error code on failure, zero on
  * success. The caller may omit the error output. */

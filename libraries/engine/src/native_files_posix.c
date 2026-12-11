@@ -616,6 +616,71 @@ int mm_native_directory_reserve_utf8(const char *path, int *error)
     }
     return result;
 }
+
+static int ensure_directories(char *path, int *error)
+{
+    size_t length = strlen(path), end;
+    struct stat info;
+    while (length > 1 && path[length - 1] == '/')
+        --length;
+    end = length;
+    for (;;)
+    {
+        const char saved = path[end];
+        path[end] = 0;
+        *error = stat_path(path, &info);
+        path[end] = saved;
+        if (!*error)
+        {
+            if (S_ISDIR(info.st_mode))
+                break;
+            *error = end == length ? EEXIST : ENOTDIR;
+            return end == length ? 0 : -1;
+        }
+        if (*error != ENOENT && *error != ENOTDIR)
+            return -1;
+        while (end && path[end - 1] != '/')
+            --end;
+        while (end && path[end - 1] == '/')
+            --end;
+        if (!end)
+            break;
+    }
+    while (end < length)
+    {
+        char saved;
+        int result;
+        while (path[end] == '/')
+            ++end;
+        while (end < length && path[end] != '/')
+            ++end;
+        saved = path[end];
+        path[end] = 0;
+        result = mm_native_directory_reserve_utf8(path, error);
+        path[end] = saved;
+        if (result == MM_NATIVE_DIRECTORY_ERROR)
+            return -1;
+    }
+    return 1;
+}
+
+int mm_native_directory_ensure_utf8(const char *path, int *error)
+{
+    int code = EINVAL, result = -1;
+    if (path && *path)
+    {
+        char *copy = join(path, strlen(path), "", 0);
+        code = ENOMEM;
+        if (copy)
+        {
+            result = ensure_directories(copy, &code);
+            free(copy);
+        }
+    }
+    if (error)
+        *error = code;
+    return result;
+}
 int mm_native_directory_rename_utf8(const char *source, const char *destination, int *error)
 {
     const int code = rename(source, destination) == 0 ? 0 : errno;

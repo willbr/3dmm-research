@@ -480,6 +480,11 @@ int main(int argc, char **argv)
         const auto stageParent = stageRoot.u8string();
         const auto stageName = stage.filename().u8string();
         int stageError;
+        const auto parents = stageRoot / "nested parents" / "assets";
+        const auto parentPath = parents.u8string();
+        CHECK(mm_native_directory_ensure_utf8(parentPath.c_str(), &stageError) == 1);
+        CHECK(!stageError && fs::is_directory(parents));
+        CHECK(mm_native_directory_ensure_utf8(parentPath.c_str(), &stageError) == 1 && !stageError);
         CHECK(mm_native_directory_reserve_utf8(stagePath.c_str(), &stageError) == MM_NATIVE_DIRECTORY_CREATED);
         CHECK(!stageError);
         CHECK(mm_native_directory_reserve_utf8(stagePath.c_str(), &stageError) == MM_NATIVE_DIRECTORY_EXISTS);
@@ -489,6 +494,9 @@ int main(int argc, char **argv)
         CHECK(!fs::exists(stage));
         CHECK(mm_native_iso_cache_discard(stageParent.c_str(), stageName.c_str()) == 0);
         Write(stage, "occupied", 8);
+        const auto blockedChild = (stage / "nested").u8string();
+        CHECK(mm_native_directory_ensure_utf8(stagePath.c_str(), &stageError) == 0 && stageError);
+        CHECK(mm_native_directory_ensure_utf8(blockedChild.c_str(), &stageError) < 1 && stageError);
         CHECK(mm_native_directory_reserve_utf8(stagePath.c_str(), &stageError) == MM_NATIVE_DIRECTORY_ERROR);
         CHECK(stageError && Read(stage) == "occupied");
         CHECK(mm_native_iso_cache_discard(stageParent.c_str(), stageName.c_str()) != 0);

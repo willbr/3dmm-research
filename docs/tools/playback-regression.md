@@ -50150,3 +50150,24 @@ seek pixels. Studio matched all four retail sound requests. Marcus was
 relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-stage`.
+
+### Create retail ISO cache directories in C89 (11 December 2026)
+
+The Windows probe matched the prior directory operation on 13 paths,
+including nested Unicode names, relative and extended drive paths,
+symbolic links, and occupied paths. Each case was also repeated. ISO
+imports matched `ff0543c4` on all 17 cache reuse cases, failed-stage
+diagnostics and cleanup, and concurrent publication through an alias.
+
+The Linux x64 headless probe under QEMU checked nested creation through
+a linked parent with the ordinary umask, repeated calls, and native
+errors for a file at the leaf or in an ancestor. Strict C89 compilation
+covered Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. The 22
+Marcus startup cases matched the prior build. Both hosts matched 32
+retained retail frame positions and reproduced their storyboard VMM
+seek pixels. Studio matched all four retail sound requests. Marcus was
+relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-dirs`.

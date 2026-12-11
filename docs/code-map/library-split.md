@@ -4376,8 +4376,9 @@ links as entries. It passes native errors back to the adapter.
 The native C89 ISO cache writer transfers disc and supplemental
 assets, then writes the completion manifest through a buffered binary
 stream. It closes every stream before publication and reports the
-first create, read, write or close failure. Studio supplies the
-staging paths, creates the directories and formats diagnostics.
+first create, read, write or close failure. The native path service
+creates the cache root, asset parents and sample directory. The
+adapter supplies their paths and formats native diagnostics.
 The cache reuse adapter now uses native C89 path checks and manifest
 reads. It follows manifest links, requires exact bytes and EOF, and
 checks each asset's regular-file size. A symbolic link at the

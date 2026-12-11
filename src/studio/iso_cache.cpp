@@ -26,6 +26,22 @@ namespace fs = std::filesystem;
 {
     throw std::runtime_error(message);
 }
+
+void EnsureDirectory(const fs::path &path)
+{
+    int error;
+    const auto result = mm_native_directory_ensure_utf8(path.u8string().c_str(), &error);
+    if (result > 0)
+        return;
+#if defined(__GLIBCXX__) && !defined(_WIN32)
+    if (!result)
+        error = ENOTDIR;
+    constexpr auto operation = "cannot create directories";
+#else
+    constexpr auto operation = "create_directories";
+#endif
+    throw fs::filesystem_error(operation, path, MM::NativeFileError(error));
+}
 [[noreturn]] void FailDecode(MMIsoResult result)
 {
     switch (result)
@@ -241,7 +257,7 @@ class CacheFiles
     {
         return Perform(context, 0, [&](CacheFiles &self) {
             const auto path = self.parent / staging / fs::u8path(file->path);
-            fs::create_directories(path.parent_path());
+            EnsureDirectory(path.parent_path());
             self.disc.WriteAsset(path, file);
             return true;
         });
@@ -249,7 +265,7 @@ class CacheFiles
     static int MakeDirectory(void *context, const char *staging, const char *name)
     {
         return Perform(context, 0, [&](CacheFiles &self) {
-            fs::create_directories(self.parent / staging / fs::u8path(name));
+            EnsureDirectory(self.parent / staging / fs::u8path(name));
             return true;
         });
     }
@@ -390,7 +406,7 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
     CheckPlan(mm_iso_cache_finish(plan.get(), sourcePath.get(), identity.size, identity.modified, inputs.data(),
                                  inputs.size()));
-    fs::create_directories(cache);
+    EnsureDirectory(cache);
     return CacheFiles(cache, disc).Publish(plan.get());
 }
 } // namespace StudioISO
