@@ -50221,3 +50221,26 @@ seek pixels. Studio matched all four retail sound requests. Marcus was
 relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-prepare`.
+
+### Publish Marcus retail media paths in C89 (11 December 2026)
+
+The Windows probe matched `9e7dfc2a` on 25 startup cases covering
+explicit and inferred paths, source aliases, cache identities, and
+ISO and installer diagnostics. Both builds preserved existing marker
+bytes. A directory at the marker path returned the same diagnostic
+and left the resource, content and description buffers untouched.
+
+The C-only Linux x64 probe under QEMU exercised Marcus's coordinator
+with a sparse retail ISO. It published the content and resource paths,
+reused the cache with an existing marker, and kept the caller's buffers
+unchanged when the marker path was occupied. The headless media test
+also checked append behavior for a Unicode path. Strict C89 compilation
+covered Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. Both hosts
+matched 32 retained retail frame positions and reproduced their
+storyboard VMM seek pixels. Studio matched all four retail sound
+requests. Marcus was relaunched after rebuilding. The temporary Studio
+validation build omitted the linker map after a disk-space failure.
+
+Evidence is in `tmp/c89-marcus-retail-native`.

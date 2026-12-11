@@ -95,6 +95,14 @@ static DWORD wide_path_error(int status)
     return ERROR_INVALID_NAME;
 }
 
+void *mm_native_file_open_append_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    void *file = wide ? open_append(wide, 1) : NULL;
+    free(wide);
+    return file;
+}
+
 static FILE *open_stdio_utf8(const char *path, const WCHAR *mode)
 {
     WCHAR *wide = wide_path(path, NULL);

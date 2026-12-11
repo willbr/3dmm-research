@@ -4397,6 +4397,10 @@ historical file-clock representation and resolves the cache parent
 when requested, preserving the order and formatting of path diagnostics.
 C callers may pass an absolute, normalized parent directly. The member
 reader also opens and closes the image in C and borrows output buffers.
+Marcus's C media coordinator calls native preparation and owns the
+returned root through expansion installation. It builds the retail
+product and resource paths, opens the UTF-8 media marker for append,
+and then copies the paths to the caller.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

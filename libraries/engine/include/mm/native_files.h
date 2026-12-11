@@ -51,6 +51,7 @@ void *mm_native_file_open(const MMNativePathChar *, const MMNativeOpenOptions *)
 /* Open a write-only append handle, creating the file if needed. Existing
  * bytes are preserved and each write appends even after seeking. */
 void *mm_native_file_open_append(const MMNativePathChar *);
+void *mm_native_file_open_append_utf8(const char *);
 #ifdef _WIN32
 /* Open a Windows UTF-16 path in either native path build profile. */
 void *mm_native_file_open_utf16(const wchar_t *, const MMNativeOpenOptions *);

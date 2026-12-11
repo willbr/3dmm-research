@@ -1,7 +1,7 @@
 #include "media_installer.h"
 #include "media_pack.h"
 #include "media_prepare.h"
-#include "iso_cache.h"
+#include "iso_cache_host.hpp"
 #include "studio_packs.h"
 #include "mm/native_files.h"
 #include "mm/file_identity.hpp"
@@ -152,10 +152,8 @@ struct MediaHost
     fs::path beside, workspace;
     std::array<fs::path, MARCUS_MEDIA_SOURCE_COUNT> paths{};
     std::array<std::string, MARCUS_MEDIA_SOURCE_COUNT> encodedPaths{};
-    fs::path root{}, product{};
-    std::unique_ptr<void, decltype(&mm_native_file_close)> marker{nullptr, mm_native_file_close};
+    StudioISO::CacheParent cacheParent{};
     MMFileMetadata metadata{};
-    std::string productPath{};
     std::exception_ptr failure{};
 
     const fs::path &Path(MarcusMediaSource source) const
@@ -188,23 +186,35 @@ struct MediaHost
         });
     }
 
-    static int PrepareBase(void *context, const char *directory, const char *key)
+    static int BaseRequest(void *context, const char *directory, const char *key, MMNativeIsoCacheRequest *request)
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Marcus"), SDL_free);
             Require(bool(preferences), "Cannot find the private Marcus media cache");
-            const auto cache = fs::u8path(preferences.get()) / directory / key;
-            host.root = StudioISO::Prepare(host.Path(MARCUS_MEDIA_BASE), cache, {}, StudioISO::ProductNames::Lowercase).root;
+            host.cacheParent.directory = fs::u8path(preferences.get()) / directory / key;
+            request->image = host.encodedPaths[MARCUS_MEDIA_BASE].c_str();
+            request->resolve_parent = StudioISO::CacheParent::Resolve;
+            request->parent_context = &host.cacheParent;
+            request->file_clock = MM::ISOFileClock;
+            request->reject_empty_image = MM::ISOFileClock == MM_FILE_CLOCK_GNU_NANOSECONDS;
             return 1;
         });
     }
 
-    static int PrepareIsoPack(void *context, MMStockExpansion pack, MarcusMediaSource image, MarcusMediaSource base,
-                              MarcusMediaSource fixups)
+    static void BaseError(void *context, MMNativeIsoCachePrepareResult result,
+                          const MMNativeIsoCachePrepareFailure *failure)
+    {
+        Attempt<MediaHost>(context, 0, [&](MediaHost &host) -> int {
+            StudioISO::FailPrepare(result, *failure, host.Path(MARCUS_MEDIA_BASE), host.cacheParent.error);
+        });
+    }
+
+    static int PrepareIsoPack(void *context, const char *root, MMStockExpansion pack, MarcusMediaSource image,
+                              MarcusMediaSource base, MarcusMediaSource fixups)
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &definition = *mm_stock_expansion_definition(pack);
-            PreparePack(definition, host.root, [&](const fs::path &, const fs::path &destination) {
+            PreparePack(definition, fs::u8path(root), [&](const fs::path &, const fs::path &destination) {
                 StudioPacks::ImportISO(static_cast<StudioPacks::Id>(pack), host.Path(image), host.Path(base),
                                        host.Path(fixups), destination);
             });
@@ -212,37 +222,14 @@ struct MediaHost
         });
     }
 
-    static int PrepareCommunityPack(void *context, MMStockExpansion pack, MarcusMediaSource archive, const char *member)
+    static int PrepareCommunityPack(void *context, const char *root, MMStockExpansion pack,
+                                    MarcusMediaSource archive, const char *member)
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const auto &definition = *mm_stock_expansion_definition(pack);
-            PreparePack(definition, host.root, [&](const fs::path &staging, const fs::path &destination) {
+            PreparePack(definition, fs::u8path(root), [&](const fs::path &staging, const fs::path &destination) {
                 ExtractCommunity(definition, host.Path(archive), member, staging, destination);
             });
-            return 1;
-        });
-    }
-
-    static int MarkMedia(void *context, const char *product, const char *marker)
-    {
-        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
-            host.product = host.root / product;
-            const auto path = host.product / marker;
-#ifdef _WIN32
-            host.marker.reset(mm_native_file_open_append_utf16(path.c_str()));
-#else
-            host.marker.reset(mm_native_file_open_append(path.c_str()));
-#endif
-            Require(bool(host.marker), "Cannot mark the VFS media root");
-            return 1;
-        });
-    }
-
-    static int ProductPath(void *context, const char *leaf, const char **path)
-    {
-        return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
-            host.productPath = leaf ? (host.product / leaf).u8string() : host.product.u8string();
-            *path = host.productPath.c_str();
             return 1;
         });
     }
@@ -263,9 +250,9 @@ try
     const auto executable = SDL_GetBasePath();
     MediaHost host{fs::u8path(executable ? executable : ""), fs::u8path(workspace)};
     const MarcusMediaOutput output{resources, content, description, resourcesSize, contentSize, descriptionSize};
-    const MarcusMediaServices services{&host, MediaHost::Resolve, MediaHost::Identity, MediaHost::PrepareBase,
-                                        MediaHost::PrepareIsoPack, MediaHost::PrepareCommunityPack, MediaHost::MarkMedia,
-                                        MediaHost::ProductPath, MediaHost::SourcePath};
+    const MarcusMediaServices services{&host, MediaHost::Resolve, MediaHost::Identity, MediaHost::BaseRequest,
+                                        mm_native_iso_cache_prepare, MediaHost::BaseError, MediaHost::PrepareIsoPack,
+                                        MediaHost::PrepareCommunityPack, nullptr, MediaHost::SourcePath};
     switch (marcus_prepare_media_inputs(options, &output, &services))
     {
     case MARCUS_MEDIA_READY:
@@ -279,6 +266,10 @@ try
         std::rethrow_exception(host.failure);
     case MARCUS_MEDIA_PATH_LIMIT:
         throw std::runtime_error("A Marcus media path is too long");
+    case MARCUS_MEDIA_MEMORY:
+        throw std::bad_alloc();
+    case MARCUS_MEDIA_MARK_ERROR:
+        throw std::runtime_error("Cannot mark the VFS media root");
     }
     return 0;
 }

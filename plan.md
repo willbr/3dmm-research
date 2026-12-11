@@ -6339,7 +6339,7 @@ C89 now publishes Marcus's final media outputs after the marker is created.
 It writes the optional resource path, the content path and the description
 in order. Each output needs space for the complete UTF-8 string and its
 terminator. An undersized buffer remains untouched, and earlier writes stay
-in place. Marcus supplies native path conversion and the marker write.
+in place. C89 constructs the retail product paths in UTF-8.
 
 Marcus now uses the shared C89 native file services to read and write
 community installer payloads. C89 reads the measured ZIP prefix into
@@ -6351,7 +6351,7 @@ separate results.
 C89 now launches the community installer through SDL and waits for the
 background process. A failed launch advances to the next executable. A
 started process retains SDL's background wait and exit-status behavior.
-The media host opens its marker through the shared native append service
+The media coordinator opens its marker through the shared native append service
 before publishing any output paths. An existing marker retains its bytes,
 and its handle stays open until media preparation returns.
 
@@ -6440,8 +6440,14 @@ and formats the resulting diagnostics. A C consumer can provide an
 absolute, normalized cache parent directly. Individual member reads
 also own the disc handle in C89.
 
-Next, call native ISO preparation from Marcus's C89 media coordinator
-and move publication of its retail product paths out of the C++ adapter.
+Marcus's C89 media coordinator calls the native ISO preparation service,
+owns the returned cache root through pack installation, and publishes the
+resource and content paths after opening the marker in append mode. The
+C++ host supplies the preferences path and formats native ISO diagnostics.
+
+Next, move ownership of resolved media sources and their metadata into
+the Marcus coordinator while preserving explicit and inferred lookup order
+and the original native path diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

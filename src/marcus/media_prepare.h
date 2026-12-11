@@ -2,6 +2,7 @@
 #define MARCUS_MEDIA_PREPARE_H
 
 #include "media.h"
+#include "mm/native_iso_cache.h"
 #include "mm/stock_content.h"
 
 #ifdef __cplusplus
@@ -37,17 +38,23 @@ typedef struct MarcusMediaServices
     /* Keep a resolved path by source. Return one for a match, zero for a
      * missing inferred candidate, or negative for a native error. */
     int (*resolve)(void *, MarcusMediaSource, MarcusMediaLocation, const char *path);
-    /* Lend canonical UTF-8 path and decimal metadata through the next call.
-     * The remaining callbacks return nonzero on success. */
+    /* Lend the canonical UTF-8 path and decimal metadata through the next
+     * call. Integer callbacks after resolve return nonzero on success. */
     int (*identity)(void *, MarcusMediaSource, MarcusMediaIdentity *);
-    int (*prepare_base)(void *, const char *cache_directory, const char *cache_key);
-    int (*prepare_iso_pack)(void *, MMStockExpansion, MarcusMediaSource image, MarcusMediaSource base,
-                            MarcusMediaSource fixups);
-    int (*prepare_community_pack)(void *, MMStockExpansion, MarcusMediaSource, const char *installer);
-    int (*mark_media)(void *, const char *product, const char *marker);
-    /* Resolve a child of the marked product, or the product itself for a NULL
-     * leaf. Lend the UTF-8 path through the next host call. */
-    int (*product_path)(void *, const char *leaf, const char **path);
+    /* Supply the source and cache parent through preparation. The ISO
+     * service transfers the root to the coordinator and lends diagnostics
+     * to base_error before the coordinator frees them. */
+    int (*base_request)(void *, const char *cache_directory, const char *cache_key, MMNativeIsoCacheRequest *);
+    MMNativeIsoCachePrepareResult (*prepare_base)(const MMNativeIsoCacheRequest *, char **root, int *reused,
+                                                  MMNativeIsoCachePrepareFailure *);
+    void (*base_error)(void *, MMNativeIsoCachePrepareResult, const MMNativeIsoCachePrepareFailure *);
+    /* Pack callbacks borrow the prepared root where they install content. */
+    int (*prepare_iso_pack)(void *, const char *root, MMStockExpansion, MarcusMediaSource image,
+                            MarcusMediaSource base, MarcusMediaSource fixups);
+    int (*prepare_community_pack)(void *, const char *root, MMStockExpansion, MarcusMediaSource, const char *installer);
+    /* Optional marker service. The default opens and holds the native file
+     * until the media paths have been published. */
+    int (*mark_media)(void *, const char *path);
     /* Lend the canonical input path until preparation returns. */
     int (*source_path)(void *, MarcusMediaSource, const char **path);
 } MarcusMediaServices;
@@ -55,7 +62,7 @@ typedef struct MarcusMediaServices
 typedef enum MarcusMediaResult
 {
     MARCUS_MEDIA_READY, MARCUS_MEDIA_SKIPPED, MARCUS_MEDIA_OPTION_CONFLICT, MARCUS_MEDIA_NEEDS_BASE,
-    MARCUS_MEDIA_HOST_ERROR, MARCUS_MEDIA_PATH_LIMIT
+    MARCUS_MEDIA_HOST_ERROR, MARCUS_MEDIA_PATH_LIMIT, MARCUS_MEDIA_MEMORY, MARCUS_MEDIA_MARK_ERROR
 } MarcusMediaResult;
 
 MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *, const MarcusMediaOutput *,

@@ -1,7 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
-#include "mm/native_iso_cache.h"
+#include "iso_cache_host.hpp"
 #include <cerrno>
 #include <cstdlib>
 #include <exception>
@@ -175,28 +175,22 @@ namespace fs = std::filesystem;
     Fail("Cannot prepare ISO cache");
 }
 
-struct CacheParent
-{
-    const fs::path &directory;
-    std::string path;
-    std::exception_ptr error;
-
-    static const char *Resolve(void *context) noexcept
-    {
-        auto &parent = *static_cast<CacheParent *>(context);
-        try
-        {
-            parent.path = fs::absolute(parent.directory).lexically_normal().u8string();
-            return parent.path.c_str();
-        }
-        catch (...)
-        {
-            parent.error = std::current_exception();
-            return nullptr;
-        }
-    }
-};
 } // namespace
+const char *CacheParent::Resolve(void *context) noexcept
+{
+    auto &parent = *static_cast<CacheParent *>(context);
+    try
+    {
+        parent.path = fs::absolute(parent.directory).lexically_normal().u8string();
+        return parent.path.c_str();
+    }
+    catch (...)
+    {
+        parent.error = std::current_exception();
+        return nullptr;
+    }
+}
+
 std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &image, const std::string &directory,
                                                             const std::vector<std::string> &names)
 {
@@ -245,37 +239,40 @@ Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::
     inputs.reserve(supplements.size());
     for (const auto &supplement : supplements)
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-    constexpr bool rejectEmptyImage = true;
-#else
-    constexpr bool rejectEmptyImage = false;
-#endif
     const MMNativeIsoCacheRequest request{sourcePath.c_str(), nullptr, CacheParent::Resolve, &parent, inputs.data(),
                                           inputs.size(), MM::ISOFileClock, names == ProductNames::Lowercase,
-                                          rejectEmptyImage};
+                                          MM::ISOFileClock == MM_FILE_CLOCK_GNU_NANOSECONDS};
     MMNativeIsoCachePrepareFailure failure;
     char *root = nullptr;
     int reused;
     const auto result = mm_native_iso_cache_prepare(&request, &root, &reused, &failure);
     const std::unique_ptr<char, decltype(&std::free)> product(root, std::free), source(failure.source, std::free),
         failedPath(failure.output.path, std::free);
+    if (result != MM_NATIVE_ISO_CACHE_PREPARED)
+        FailPrepare(result, failure, image, parent.error);
+    return {fs::u8path(product.get()), reused != 0};
+}
+
+[[noreturn]] void FailPrepare(MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure &failure,
+                              const fs::path &image, const std::exception_ptr &parentError)
+{
     switch (result)
     {
     case MM_NATIVE_ISO_CACHE_PREPARED:
-        return {fs::u8path(product.get()), reused != 0};
+        break;
     case MM_NATIVE_ISO_CACHE_PREPARE_MEMORY:
         throw std::bad_alloc();
     case MM_NATIVE_ISO_CACHE_PREPARE_SOURCE:
         throw MM::CanonicalFileError(image, failure.native_error);
     case MM_NATIVE_ISO_CACHE_PREPARE_PARENT:
-        if (parent.error)
-            std::rethrow_exception(parent.error);
+        if (parentError)
+            std::rethrow_exception(parentError);
         break;
     case MM_NATIVE_ISO_CACHE_PREPARE_DECODE:
         FailDecode(failure.scan.directory);
     case MM_NATIVE_ISO_CACHE_PREPARE_SIZE:
     case MM_NATIVE_ISO_CACHE_PREPARE_TIME:
-        throw MM::FileMetadataError(fs::u8path(source.get()), result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE,
+        throw MM::FileMetadataError(fs::u8path(failure.source), result == MM_NATIVE_ISO_CACHE_PREPARE_SIZE,
                                     failure.native_error);
     case MM_NATIVE_ISO_CACHE_PREPARE_PLAN:
         FailPlan(failure.scan.cache);

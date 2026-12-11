@@ -32,8 +32,16 @@ typedef struct Fixture
 } Fixture;
 
 static const char *const names[] = {"base.iso", "dora.iso", "nick.zip", "nick.iso", "fixups.zip", "frankie.zip"};
-static const char media_content[] = "cache/Microsoft Kids/3D Movie Maker";
-static const char media_resources[] = "cache/Microsoft Kids/3D Movie Maker/3dmovie.chk";
+#ifdef _WIN32
+#define MEDIA_SEPARATOR "\\"
+#else
+#define MEDIA_SEPARATOR "/"
+#endif
+#define MEDIA_ROOT "cache" MEDIA_SEPARATOR "Microsoft Kids"
+#define MEDIA_PRODUCT MEDIA_ROOT MEDIA_SEPARATOR "3D Movie Maker"
+static const char media_root[] = MEDIA_ROOT;
+static const char media_content[] = MEDIA_PRODUCT;
+static const char media_resources[] = MEDIA_PRODUCT MEDIA_SEPARATOR "3dmovie.chk";
 
 static int record(Fixture *test, const char *action, const char *detail)
 {
@@ -69,16 +77,41 @@ static int identity(void *context, MarcusMediaSource source, MarcusMediaIdentity
     return record((Fixture *)context, "metadata", names[source]);
 }
 
-static int base(void *context, const char *directory, const char *key)
+static int base_request(void *context, const char *directory, const char *key, MMNativeIsoCacheRequest *request)
 {
     Fixture *test = (Fixture *)context;
     CHECK(!strcmp(directory, "media-cache-v1") && test->cache_key && !strcmp(key, test->cache_key));
+    request->image = test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE];
+    request->parent_context = test;
     return record(test, "prepare", "base");
 }
 
-static int iso_pack(void *context, MMStockExpansion pack, MarcusMediaSource image, MarcusMediaSource base_source,
-                    MarcusMediaSource fixups)
+static MMNativeIsoCachePrepareResult prepare_base(const MMNativeIsoCacheRequest *request, char **root, int *reused,
+                                                  MMNativeIsoCachePrepareFailure *failure)
 {
+    const Fixture *test = request->parent_context;
+    CHECK(request->lowercase_product && !request->supplement_count &&
+          !strcmp(request->image, test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE]));
+    memset(failure, 0, sizeof(*failure));
+    if (test->failure && !strcmp(test->failure, "scan base"))
+        return MM_NATIVE_ISO_CACHE_PREPARE_DECODE;
+    *root = malloc(sizeof(media_root));
+    CHECK(*root);
+    memcpy(*root, media_root, sizeof(media_root));
+    *reused = 0;
+    return MM_NATIVE_ISO_CACHE_PREPARED;
+}
+
+static void base_error(void *context, MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure *failure)
+{
+    CHECK(result == MM_NATIVE_ISO_CACHE_PREPARE_DECODE && !failure->source && !failure->output.path);
+    record((Fixture *)context, "scan", "base");
+}
+
+static int iso_pack(void *context, const char *root, MMStockExpansion pack, MarcusMediaSource image,
+                    MarcusMediaSource base_source, MarcusMediaSource fixups)
+{
+    CHECK(!strcmp(root, media_root));
     if (pack == MM_STOCK_NICK)
         CHECK(image == MARCUS_MEDIA_NICK_ISO && base_source == MARCUS_MEDIA_BASE && fixups == MARCUS_MEDIA_NICK_FIXUPS);
     else
@@ -87,8 +120,10 @@ static int iso_pack(void *context, MMStockExpansion pack, MarcusMediaSource imag
     return record((Fixture *)context, "install", names[image]);
 }
 
-static int community_pack(void *context, MMStockExpansion pack, MarcusMediaSource image, const char *member)
+static int community_pack(void *context, const char *root, MMStockExpansion pack, MarcusMediaSource image,
+                          const char *member)
 {
+    CHECK(!strcmp(root, media_root));
     if (pack == MM_STOCK_NICK)
         CHECK(image == MARCUS_MEDIA_COMMUNITY && !strcmp(member, "N3DMMEXPb1a.exe"));
     else
@@ -96,17 +131,10 @@ static int community_pack(void *context, MMStockExpansion pack, MarcusMediaSourc
     return record((Fixture *)context, "install", names[image]);
 }
 
-static int mark_media(void *context, const char *product, const char *marker)
+static int mark_media(void *context, const char *marker)
 {
-    CHECK(!strcmp(product, "3D Movie Maker") && !strcmp(marker, ".marcus-media"));
+    CHECK(!strcmp(marker, MEDIA_PRODUCT MEDIA_SEPARATOR ".marcus-media"));
     return record((Fixture *)context, "publish", "media");
-}
-
-static int product_path(void *context, const char *leaf, const char **path)
-{
-    CHECK(!leaf || !strcmp(leaf, "3dmovie.chk"));
-    *path = leaf ? media_resources : media_content;
-    return record((Fixture *)context, "path", leaf ? "resources" : "content");
 }
 
 static int source_path(void *context, MarcusMediaSource source, const char **path)
@@ -119,8 +147,8 @@ static int source_path(void *context, MarcusMediaSource source, const char **pat
 static void expect_output(Fixture *test, const MarcusMediaOptions *options, const MarcusMediaOutput *output,
                           MarcusMediaResult result, const char *trace)
 {
-    MarcusMediaServices host = {NULL, resolve, identity, base, iso_pack, community_pack,
-                                mark_media, product_path, source_path};
+    MarcusMediaServices host = {NULL, resolve, identity, base_request, prepare_base, base_error,
+                                iso_pack, community_pack, mark_media, source_path};
     host.context = test;
     CHECK(marcus_prepare_media_inputs(options, output, &host) == result);
     if (strcmp(test->trace, trace))
@@ -167,6 +195,12 @@ static void test_media_output(void)
     test.found[MARCUS_MEDIA_BASE] = test.found[MARCUS_MEDIA_DORAEMON] = MARCUS_MEDIA_EXPLICIT;
     test.cache_key = "5d3c21def2e290d907c9c242";
     test.encoded_base = encoded;
+    test.failure = "scan base";
+    expect_output(&test, &options, &output, MARCUS_MEDIA_HOST_ERROR,
+                  "explicit base.iso;explicit dora.iso;beside nick.zip;workspace nick.zip;"
+                  "beside frankie.zip;workspace frankie.zip;metadata dora.iso;prepare base;scan base;");
+    CHECK(!strcmp(resources, "old resources") && !strcmp(content, "old content") &&
+          !strcmp(description, "old description"));
     test.failure = "publish media";
     expect_output(&test, &options, &output, MARCUS_MEDIA_HOST_ERROR, selected_trace);
     CHECK(!strcmp(resources, "old resources") && !strcmp(content, "old content") &&
@@ -174,21 +208,19 @@ static void test_media_output(void)
 
     test.failure = NULL;
     --output.resources_size;
-    sprintf(calls, "%spath resources;", selected_trace);
-    expect_output(&test, &options, &output, MARCUS_MEDIA_PATH_LIMIT, calls);
+    expect_output(&test, &options, &output, MARCUS_MEDIA_PATH_LIMIT, selected_trace);
     CHECK(!strcmp(resources, "old resources") && !strcmp(content, "old content") &&
           !strcmp(description, "old description"));
 
     ++output.resources_size;
     --output.content_size;
-    strcat(calls, "path content;");
-    expect_output(&test, &options, &output, MARCUS_MEDIA_PATH_LIMIT, calls);
+    expect_output(&test, &options, &output, MARCUS_MEDIA_PATH_LIMIT, selected_trace);
     CHECK(!strcmp(resources, media_resources) && !strcmp(content, "old content") &&
           !strcmp(description, "old description"));
 
     ++output.content_size;
     --output.description_size;
-    strcat(calls, "describe base.iso;describe dora.iso;");
+    sprintf(calls, "%sdescribe base.iso;describe dora.iso;", selected_trace);
     expect_output(&test, &options, &output, MARCUS_MEDIA_PATH_LIMIT, calls);
     CHECK(!strcmp(resources, media_resources) && !strcmp(content, media_content) &&
           !strcmp(description, "old description"));
@@ -203,8 +235,6 @@ static void test_media_output(void)
 
     output.resources = NULL;
     output.resources_size = 0;
-    test.failure = "path resources";
-    sprintf(calls, "%spath content;describe base.iso;describe dora.iso;", selected_trace);
     expect_output(&test, &options, &output, MARCUS_MEDIA_READY, calls);
     CHECK(!strcmp(content, media_content) && !strcmp(description, summary));
 }
@@ -935,27 +965,14 @@ static void test_media_marker_file(void)
 {
     const char *marker = "marker-\xe6\xbc\xa2";
     void *first, *second;
-#ifdef _WIN32
-    const wchar_t *native = L"marker-\x6f22";
-#endif
     mm_native_path_delete_utf8(marker);
-#ifdef _WIN32
-    CHECK(!mm_native_file_open_append_utf16(L"."));
-    first = mm_native_file_open_append_utf16(native);
-#else
-    CHECK(!mm_native_file_open_append("."));
-    first = mm_native_file_open_append(marker);
-#endif
+    CHECK(!mm_native_file_open_append_utf8("."));
+    first = mm_native_file_open_append_utf8(marker);
     CHECK(first && mm_native_file_close_checked(first));
     expect_installer_bytes(marker, "");
     write_installer_fixture(marker, "keep", 4);
-#ifdef _WIN32
-    first = mm_native_file_open_append_utf16(native);
-    second = mm_native_file_open_append_utf16(native);
-#else
-    first = mm_native_file_open_append(marker);
-    second = mm_native_file_open_append(marker);
-#endif
+    first = mm_native_file_open_append_utf8(marker);
+    second = mm_native_file_open_append_utf8(marker);
     CHECK(first && second);
     CHECK(mm_native_file_write_exact(second, "1", 1));
     CHECK(mm_native_file_write_exact(first, "2", 1));
@@ -1057,12 +1074,12 @@ int main(void)
     static const char loose[] = "beside base.iso;workspace base.iso;";
     static const char community[] = "beside base.iso;workspace base.iso;explicit dora.iso;beside nick.zip;"
         "beside frankie.zip;workspace frankie.zip;metadata dora.iso;metadata nick.zip;metadata frankie.zip;"
-        "prepare base;install nick.zip;install dora.iso;install frankie.zip;publish media;path resources;path content;"
+        "prepare base;install nick.zip;install dora.iso;install frankie.zip;publish media;"
         "describe base.iso;describe dora.iso;describe nick.zip;describe frankie.zip;";
     static const char fixups[] = "explicit base.iso;explicit dora.iso;explicit nick.iso;explicit fixups.zip;"
         "beside frankie.zip;workspace frankie.zip;metadata dora.iso;metadata nick.iso;metadata fixups.zip;"
         "metadata frankie.zip;prepare base;install nick.iso;install dora.iso;install frankie.zip;publish media;"
-        "path resources;path content;describe base.iso;describe dora.iso;describe nick.iso;describe fixups.zip;"
+        "describe base.iso;describe dora.iso;describe nick.iso;describe fixups.zip;"
         "describe frankie.zip;";
     Fixture test = {0};
     MarcusMediaOptions options = {0};
@@ -1112,7 +1129,7 @@ int main(void)
     test.cache_key = "7c370d9536d7d0d6a0f7cd7f";
     expect(&test, &options, MARCUS_MEDIA_READY,
            "explicit base.iso;beside dora.iso;workspace dora.iso;beside nick.zip;workspace nick.zip;"
-           "beside frankie.zip;workspace frankie.zip;prepare base;publish media;path resources;path content;describe base.iso;");
+           "beside frankie.zip;workspace frankie.zip;prepare base;publish media;describe base.iso;");
     test_media_output();
     test_media_pack();
     test_native_pack();

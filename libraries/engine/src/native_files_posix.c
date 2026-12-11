@@ -306,6 +306,11 @@ void *mm_native_file_open_append(const char *path)
     return fd < 0 ? NULL : file_handle(fd);
 }
 
+void *mm_native_file_open_append_utf8(const char *path)
+{
+    return mm_native_file_open_append(path);
+}
+
 void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)
 {
     void *file = NULL;

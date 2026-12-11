@@ -1,5 +1,7 @@
 #include "media_prepare.h"
+#include "mm/native_files.h"
 #include "mm/sha256.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum { MARCUS_MEDIA_CACHE_KEY_LENGTH = 24 };
@@ -30,11 +32,14 @@ static void hash_line(MMSha256 *hash, const char *line)
     mm_sha256_update(hash, "\n", 1);
 }
 
-static int prepare_base(const MarcusMediaServices *host, const int selected[MARCUS_MEDIA_SOURCE_COUNT])
+static int prepare_base(const MarcusMediaServices *host, const int selected[MARCUS_MEDIA_SOURCE_COUNT], char **root)
 {
     MMSha256 hash;
+    MMNativeIsoCacheRequest request = {0};
+    MMNativeIsoCachePrepareFailure failure;
+    MMNativeIsoCachePrepareResult result;
     char digest[MM_SHA256_TEXT_BYTES];
-    int i;
+    int i, reused;
     mm_sha256_init(&hash);
     for (i = MARCUS_MEDIA_DORAEMON; i < MARCUS_MEDIA_SOURCE_COUNT; ++i)
     {
@@ -52,25 +57,33 @@ static int prepare_base(const MarcusMediaServices *host, const int selected[MARC
     }
     mm_sha256_digest(&hash, digest);
     digest[MARCUS_MEDIA_CACHE_KEY_LENGTH] = '\0';
-    return host->prepare_base(host->context, "media-cache-v1", digest);
+    if (!host->base_request(host->context, "media-cache-v1", digest, &request))
+        return 0;
+    request.lowercase_product = 1;
+    result = host->prepare_base(&request, root, &reused, &failure);
+    if (result != MM_NATIVE_ISO_CACHE_PREPARED)
+        host->base_error(host->context, result, &failure);
+    free(failure.source);
+    free(failure.output.path);
+    return result == MM_NATIVE_ISO_CACHE_PREPARED;
 }
 
-static int prepare_packs(const MarcusMediaServices *host, const int selected[MARCUS_MEDIA_SOURCE_COUNT])
+static int prepare_packs(const MarcusMediaServices *host, const char *root, const int selected[MARCUS_MEDIA_SOURCE_COUNT])
 {
     void *context = host->context;
     if (selected[MARCUS_MEDIA_NICK_ISO] &&
-        !host->prepare_iso_pack(context, MM_STOCK_NICK, MARCUS_MEDIA_NICK_ISO, MARCUS_MEDIA_BASE,
+        !host->prepare_iso_pack(context, root, MM_STOCK_NICK, MARCUS_MEDIA_NICK_ISO, MARCUS_MEDIA_BASE,
                                 MARCUS_MEDIA_NICK_FIXUPS))
         return 0;
     if (selected[MARCUS_MEDIA_COMMUNITY] &&
-        !host->prepare_community_pack(context, MM_STOCK_NICK, MARCUS_MEDIA_COMMUNITY, "N3DMMEXPb1a.exe"))
+        !host->prepare_community_pack(context, root, MM_STOCK_NICK, MARCUS_MEDIA_COMMUNITY, "N3DMMEXPb1a.exe"))
         return 0;
     if (selected[MARCUS_MEDIA_DORAEMON] &&
-        !host->prepare_iso_pack(context, MM_STOCK_DORAEMON, MARCUS_MEDIA_DORAEMON, MARCUS_MEDIA_NO_SOURCE,
+        !host->prepare_iso_pack(context, root, MM_STOCK_DORAEMON, MARCUS_MEDIA_DORAEMON, MARCUS_MEDIA_NO_SOURCE,
                                 MARCUS_MEDIA_NO_SOURCE))
         return 0;
     if (selected[MARCUS_MEDIA_FRANKIE] &&
-        !host->prepare_community_pack(context, MM_STOCK_FRANKIE, MARCUS_MEDIA_FRANKIE, "3DMMEXP1v18.exe"))
+        !host->prepare_community_pack(context, root, MM_STOCK_FRANKIE, MARCUS_MEDIA_FRANKIE, "3DMMEXP1v18.exe"))
         return 0;
     return 1;
 }
@@ -124,25 +137,68 @@ static MarcusMediaResult describe_media(const MarcusMediaOutput *output, const M
     return MARCUS_MEDIA_READY;
 }
 
-static MarcusMediaResult publish_media(const MarcusMediaOutput *output, const MarcusMediaServices *host,
+static char *media_child(const char *parent, const char *leaf)
+{
+    const size_t prefix = strlen(parent), suffix = strlen(leaf);
+    size_t start = prefix;
+    char *path;
+    if (suffix > (size_t)-1 - 2 || prefix > (size_t)-1 - suffix - 2)
+        return NULL;
+    path = malloc(prefix + suffix + 2);
+    if (!path)
+        return NULL;
+    memcpy(path, parent, prefix);
+    if (prefix && !mm_native_is_separator(parent[prefix - 1]))
+        path[start++] = (char)mm_native_separator();
+    memcpy(path + start, leaf, suffix + 1);
+    return path;
+}
+
+static MarcusMediaResult publish_media(const MarcusMediaOutput *output, const MarcusMediaServices *host, const char *root,
                                        const int selected[MARCUS_MEDIA_SOURCE_COUNT])
 {
-    void *context = host->context;
-    const char *path;
-    if (!host->mark_media(context, "3D Movie Maker", ".marcus-media"))
-        return MARCUS_MEDIA_HOST_ERROR;
+    MarcusMediaResult result = MARCUS_MEDIA_MEMORY;
+    char *product = media_child(root, "3D Movie Maker");
+    char *path = product ? media_child(product, ".marcus-media") : NULL;
+    void *marker = NULL;
+    if (!path)
+        goto done;
+    if (host->mark_media)
+    {
+        if (!host->mark_media(host->context, path))
+        {
+            result = MARCUS_MEDIA_HOST_ERROR;
+            goto done;
+        }
+    }
+    else
+    {
+        marker = mm_native_file_open_append_utf8(path);
+        if (!marker)
+        {
+            result = MARCUS_MEDIA_MARK_ERROR;
+            goto done;
+        }
+    }
     if (output->resources)
     {
-        if (!host->product_path(context, "3dmovie.chk", &path))
-            return MARCUS_MEDIA_HOST_ERROR;
+        free(path);
+        path = media_child(product, "3dmovie.chk");
+        if (!path)
+            goto done;
         if (!copy_path(output->resources, output->resources_size, path))
-            return MARCUS_MEDIA_PATH_LIMIT;
+        {
+            result = MARCUS_MEDIA_PATH_LIMIT;
+            goto done;
+        }
     }
-    if (!host->product_path(context, NULL, &path))
-        return MARCUS_MEDIA_HOST_ERROR;
-    if (!copy_path(output->content, output->content_size, path))
-        return MARCUS_MEDIA_PATH_LIMIT;
-    return describe_media(output, host, selected);
+    result = copy_path(output->content, output->content_size, product) ? describe_media(output, host, selected)
+                                                                     : MARCUS_MEDIA_PATH_LIMIT;
+done:
+    mm_native_file_close(marker);
+    free(path);
+    free(product);
+    return result;
 }
 
 MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options, const MarcusMediaOutput *output,
@@ -150,6 +206,8 @@ MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options,
 {
     const int use_fixups = options->nick_iso || options->nick_fixups;
     int selected[MARCUS_MEDIA_SOURCE_COUNT] = {0};
+    char *root = NULL;
+    MarcusMediaResult result = MARCUS_MEDIA_HOST_ERROR;
     selected[MARCUS_MEDIA_BASE] = resolve_media(host, MARCUS_MEDIA_BASE, options->iso);
     if (selected[MARCUS_MEDIA_BASE] < 0)
         return MARCUS_MEDIA_HOST_ERROR;
@@ -178,7 +236,8 @@ MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options,
             return MARCUS_MEDIA_HOST_ERROR;
     }
     selected[MARCUS_MEDIA_FRANKIE] = resolve_media(host, MARCUS_MEDIA_FRANKIE, options->frankie_zip);
-    if (selected[MARCUS_MEDIA_FRANKIE] < 0 || !prepare_base(host, selected) || !prepare_packs(host, selected))
-        return MARCUS_MEDIA_HOST_ERROR;
-    return publish_media(output, host, selected);
+    if (selected[MARCUS_MEDIA_FRANKIE] >= 0 && prepare_base(host, selected, &root) && prepare_packs(host, root, selected))
+        result = publish_media(output, host, root, selected);
+    free(root);
+    return result;
 }
