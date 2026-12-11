@@ -3,9 +3,10 @@
 #include "iso_cache.h"
 #include "embedded_midi.h"
 #include "mm/native_content.h"
-#include "mm/source_discovery.h"
+#include "mm/native_iso_discovery.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -41,59 +42,16 @@ void ConfigureBundledPath(const char *name, const fs::path &path)
 }
 fs::path Discover()
 {
-    struct Search
-    {
-        fs::path executable, current, selected;
-        std::exception_ptr error;
-    } search;
-    if (const auto base = SDL_GetBasePath())
-        search.executable = fs::u8path(base);
-    search.current = fs::current_path();
-    const auto scan = [](void *context, MMSourceIsoDirectory location, MMSourceIsoVisit *visit,
-                         void *receiver) noexcept -> int {
-        auto &search = *static_cast<Search *>(context);
-        const auto &directory = location == MM_SOURCE_ISO_EXECUTABLE ? search.executable : search.current;
-        if (directory.empty())
-            return 1;
-        try
-        {
-            std::error_code error;
-            for (fs::directory_iterator it(directory, error), end; !error && it != end; it.increment(error))
-            {
-                const auto extension = it->path().extension().u8string();
-                struct Entry
-                {
-                    Search &search;
-                    const fs::directory_entry &file;
-                    std::error_code &error;
-                } entry{search, *it, error};
-                const auto check = [](void *context, int retain) noexcept -> int {
-                    auto &entry = *static_cast<Entry *>(context);
-                    try
-                    {
-                        if (!entry.file.is_regular_file(entry.error))
-                            return 0;
-                        if (retain)
-                            entry.search.selected = entry.file.path();
-                        return 1;
-                    }
-                    catch (...) { entry.search.error = std::current_exception(); return -1; }
-                };
-                if (!visit(receiver, extension.c_str(), check, &entry))
-                    return 0;
-            }
-            return 1;
-        }
-        catch (...) { search.error = std::current_exception(); return 0; }
-    };
-    const auto result = mm_source_discover_iso(scan, &search);
-    if (search.error)
-        std::rethrow_exception(search.error);
+    const auto executable = SDL_GetBasePath();
+    const auto current = fs::current_path().u8string();
+    char *path = nullptr;
+    const auto result = mm_native_discover_iso(executable, current.c_str(), &path);
+    const std::unique_ptr<char, decltype(&std::free)> selected(path, std::free);
     if (result == MM_SOURCE_ISO_AMBIGUOUS)
         throw std::runtime_error("More than one ISO was found; select one with --iso PATH");
     if (result == MM_SOURCE_ISO_ERROR)
         throw std::runtime_error("Cannot discover an ISO image");
-    return search.selected;
+    return selected ? fs::u8path(selected.get()) : fs::path{};
 }
 
 struct Bootstrap

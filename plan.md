@@ -6717,8 +6717,11 @@ root and ISO providers. The configured root binds directly from the native
 environment reader. The ISO cache root is checked for native encoding,
 absolute syntax, and length before the ISO startup callbacks publish it.
 
-Next, supply automatic ISO discovery through native directory scans and keep
-the C89 selection rules for the executable directory and current directory.
+Native C89 services now enumerate and check automatic ISO candidates. Studio
+passes the executable and working directories to the native adapter.
+
+Next, move ISO cache path validation and construction into the native C89
+services. SDL supplies the preference directory.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

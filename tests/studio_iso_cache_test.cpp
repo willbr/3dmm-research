@@ -3,6 +3,7 @@
 #include "mm/iso_cache_publish.h"
 #include "mm/native_files.h"
 #include "mm/native_iso_cache.h"
+#include "mm/native_iso_discovery.h"
 #include "mm/native_path.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error ISO cache interfaces must not import Windows SDK headers
@@ -58,6 +59,44 @@ static void Write(const fs::path &path, const void *data, std::size_t bytes)
     output.write(static_cast<const char *>(data), bytes);
     output.close();
     CHECK(output.good());
+}
+static void CheckDiscovery(const fs::path &root)
+{
+    const auto executable = root / "exe", current = root / "current";
+    const auto exePath = executable.u8string(), cwdPath = current.u8string();
+    const auto cwdIso = current / "fallback.IsO", exeIso = executable / fs::u8path(u8"r\u00e9tail.ISO");
+    const auto check = [&](MMSourceIsoResult expected, const fs::path &path = {}) {
+        char previous[] = "previous";
+        char *selected = previous;
+        const auto result = mm_native_discover_iso(exePath.c_str(), cwdPath.c_str(), &selected);
+        const std::unique_ptr<char, decltype(&std::free)> owned(selected == previous ? nullptr : selected, std::free);
+        CHECK(result == expected);
+        if (expected == MM_SOURCE_ISO_FOUND)
+            CHECK(owned && fs::u8path(owned.get()) == path);
+        else
+            CHECK(selected == previous);
+    };
+    check(MM_SOURCE_ISO_NONE);
+    fs::create_directories(current / "folder.iso");
+    Write(current / ".iso", "ignored", 7);
+    Write(current / "wrong.iso.txt", "ignored", 7);
+    check(MM_SOURCE_ISO_NONE);
+    Write(cwdIso, "", 0);
+    check(MM_SOURCE_ISO_FOUND, cwdIso);
+    fs::create_directories(executable);
+    Write(exeIso, "", 0);
+    Write(current / "second.iso", "", 0);
+    check(MM_SOURCE_ISO_FOUND, exeIso);
+    Write(executable / "second.iso", "", 0);
+    check(MM_SOURCE_ISO_AMBIGUOUS);
+    fs::remove(executable / "second.iso");
+    fs::remove(exeIso);
+    check(MM_SOURCE_ISO_AMBIGUOUS);
+#ifndef _WIN32
+    fs::remove(current / "second.iso");
+    fs::create_symlink(cwdIso, executable / "link.iso");
+    check(MM_SOURCE_ISO_FOUND, executable / "link.iso");
+#endif
 }
 static std::vector<unsigned char> Fixture(bool unsafe = false, bool multiExtent = false)
 {
@@ -494,6 +533,7 @@ int main(int argc, char **argv)
         CheckPublication();
         const auto root = fs::absolute(fs::path(argv[1])) / ("run-" + std::to_string(std::random_device()()));
         fs::create_directories(root);
+        CheckDiscovery(root / "discovery");
         const auto image = root / "retail image.iso", cache = root / "cache";
         auto bytes = Fixture();
         Write(image, bytes.data(), bytes.size());

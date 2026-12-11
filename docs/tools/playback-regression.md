@@ -51310,3 +51310,21 @@ admission, the embedded VMM round trip, and all seven Options workflows.
 Retail comparison matched eight Doraemon archives and 11,082 Nickelodeon
 chunks. Studio and Marcus matched three seeks and 240 playback positions
 on Text Acid. Evidence is in `tmp/c89-native-startup-roots`.
+
+### Native automatic ISO discovery
+
+Headless Studio opened the ISO beside its executable while the working
+directory contained two candidates. With the adjacent image removed, Studio
+reported the ambiguous working directory. Removing one candidate restored
+startup through the remaining image. The native tests also covered mixed-case
+extensions, UTF-8 names, empty regular files, directories with an ISO suffix,
+and symlink targets on Linux.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. The Unicode
+Studio content test and Linux runtime fixture passed. Strict C89 compilation
+covered Windows x86, Linux x64, and macOS arm64. Studio passed configured
+and explicit content startup, managed stock admission, the embedded VMM
+round trip, and all seven Options workflows. Retail comparison matched
+eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
+matched three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-native-iso-scan`.

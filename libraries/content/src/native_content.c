@@ -1,8 +1,10 @@
 /* Licensed under the MIT License. */
 #include "mm/native_content.h"
 #include "mm/native_input.h"
+#include "mm/native_iso_discovery.h"
 #include "mm/string_value.h"
 #include <stdlib.h>
+#include <string.h>
 
 int mm_native_read_configured_root(const MMStringValue *out)
 {
@@ -18,6 +20,77 @@ int mm_native_read_configured_root(const MMStringValue *out)
         return -1;
     mm_string_value_set(out, path, (MMI32)length);
     return 1;
+}
+
+typedef struct IsoSearch
+{
+    const char *executable, *current;
+    char *selected;
+} IsoSearch;
+
+typedef struct IsoDirectory
+{
+    const char *path, *entry;
+    MMSourceIsoVisit *visit;
+    void *receiver;
+    char **selected;
+} IsoDirectory;
+
+static int check_iso_entry(void *context, int retain)
+{
+    IsoDirectory *directory = context;
+    char *path = mm_native_child_path_utf8(directory->path, directory->entry);
+    int regular;
+    if (!path)
+        return -1;
+    regular = mm_native_path_is_regular_utf8(path, NULL) > 0;
+    if (regular && retain)
+        *directory->selected = path;
+    else
+        free(path);
+    return regular;
+}
+
+static int visit_iso_entry(void *context, const char *name)
+{
+    IsoDirectory *directory = context;
+    const char *extension = strrchr(name, '.');
+    if (!extension || extension == name)
+        return 1;
+    directory->entry = name;
+    return directory->visit(directory->receiver, extension, check_iso_entry, directory);
+}
+
+static int scan_iso_directory(void *context, MMSourceIsoDirectory location, MMSourceIsoVisit *visit, void *receiver)
+{
+    IsoSearch *search = context;
+    IsoDirectory directory;
+    directory.path = location == MM_SOURCE_ISO_EXECUTABLE ? search->executable : search->current;
+    if (!directory.path || !*directory.path)
+        return 1;
+    directory.visit = visit;
+    directory.receiver = receiver;
+    directory.selected = &search->selected;
+    /* An interrupted directory keeps its visited prefix. A visitor that
+     * stops the scan indicates a candidate failure. */
+    return mm_native_visit_entries_utf8(directory.path, visit_iso_entry, NULL, &directory) != 0;
+}
+
+MMSourceIsoResult mm_native_discover_iso(const char *executable, const char *current, char **path)
+{
+    IsoSearch search;
+    MMSourceIsoResult result;
+    if (!path)
+        return MM_SOURCE_ISO_ERROR;
+    search.executable = executable;
+    search.current = current;
+    search.selected = NULL;
+    result = mm_source_discover_iso(scan_iso_directory, &search);
+    if (result == MM_SOURCE_ISO_FOUND)
+        *path = search.selected;
+    else
+        free(search.selected);
+    return result;
 }
 
 static void *open_content(void *context, const char *path)

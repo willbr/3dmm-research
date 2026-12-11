@@ -84,7 +84,7 @@ target_compile_features(studio-iso-cache PUBLIC cxx_std_17)
 target_include_directories(studio-iso-cache PUBLIC "${PROJECT_SOURCE_DIR}/src/studio")
 target_link_libraries(studio-iso-cache PRIVATE mm-engine-c89 mm-native-iso)
 add_executable(studio-iso-cache-test EXCLUDE_FROM_ALL tests/studio_iso_cache_test.cpp)
-target_link_libraries(studio-iso-cache-test PRIVATE studio-iso-cache mm-engine-c89 Threads::Threads)
+target_link_libraries(studio-iso-cache-test PRIVATE studio-iso-cache mm-engine-c89 mm-native-content Threads::Threads)
 add_executable(studio-startup-test EXCLUDE_FROM_ALL tests/studio_startup_test.cpp kauai/src/launch_context.cpp)
 target_include_directories(studio-startup-test PRIVATE "${PROJECT_SOURCE_DIR}/inc" "${PROJECT_SOURCE_DIR}/kauai/src")
 add_executable(studio-entry-test EXCLUDE_FROM_ALL tests/studio_entry_test.cpp

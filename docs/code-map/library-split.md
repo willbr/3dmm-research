@@ -4487,7 +4487,9 @@ none contains the selected product's startup marker.
 Automatic ISO discovery also uses `source_discovery.c`. It selects a
 single regular image by case-insensitive extension, preferring the
 executable directory and rejecting a directory with multiple matches.
-The Studio adapter supplies directory iteration and file status.
+`native_content.c` supplies directory iteration and file status using the
+shared native file services. Studio supplies the executable and working
+directory paths.
 `iso9660.c` decodes the primary volume and its directory records for
 the ISO cache. C89 bounds each record to its sector and each extent to
 the image, including offsets above 4 GiB. The decoder also normalizes
