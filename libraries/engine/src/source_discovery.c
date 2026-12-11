@@ -324,6 +324,24 @@ MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *search, con
     return discover_installed_root(&probe, output);
 }
 
+MMSourceIsoInput mm_source_select_iso_input(int command_line, int automatic, MMSourceIsoEnvironment *environment,
+                                             void *context)
+{
+    MMSourceIsoInput selected = {MM_SOURCE_ISO_INPUT_COMMAND_LINE, NULL};
+    const char *path;
+    if (command_line)
+        return selected;
+    path = environment(context);
+    if (path && *path)
+    {
+        selected.kind = MM_SOURCE_ISO_INPUT_ENVIRONMENT;
+        selected.environment_path = path;
+    }
+    else
+        selected.kind = automatic ? MM_SOURCE_ISO_INPUT_DISCOVERY : MM_SOURCE_ISO_INPUT_NONE;
+    return selected;
+}
+
 static int visit_iso(void *context, const char *extension, MMSourceIsoCandidate *check, void *entry)
 {
     int *matches = context;

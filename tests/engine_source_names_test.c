@@ -1023,6 +1023,44 @@ static void content_root_search(unsigned unit)
     check_directory(&output, "E:\\Bin\\Microsoft Kids\\");
 }
 
+typedef struct IsoEnvironment
+{
+    const char *path;
+    int reads;
+} IsoEnvironment;
+
+static const char *iso_environment(void *context)
+{
+    IsoEnvironment *test = context;
+    ++test->reads;
+    return test->path;
+}
+
+static void iso_input(void)
+{
+    static const char configured[] = "retail image.iso";
+    IsoEnvironment environment = {configured, 0};
+    MMSourceIsoInput input = mm_source_select_iso_input(1, 1, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_COMMAND_LINE && !input.environment_path && !environment.reads);
+    input = mm_source_select_iso_input(1, 0, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_COMMAND_LINE && !input.environment_path && !environment.reads);
+    input = mm_source_select_iso_input(0, 0, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_ENVIRONMENT && input.environment_path == configured && environment.reads == 1);
+    input = mm_source_select_iso_input(0, 1, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_ENVIRONMENT && input.environment_path == configured && environment.reads == 2);
+
+    environment.path = "";
+    input = mm_source_select_iso_input(0, 0, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_NONE && !input.environment_path && environment.reads == 3);
+    input = mm_source_select_iso_input(0, 1, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_DISCOVERY && !input.environment_path && environment.reads == 4);
+    environment.path = NULL;
+    input = mm_source_select_iso_input(0, 1, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_DISCOVERY && !input.environment_path && environment.reads == 5);
+    input = mm_source_select_iso_input(0, 0, iso_environment, &environment);
+    CHECK(input.kind == MM_SOURCE_ISO_INPUT_NONE && !input.environment_path && environment.reads == 6);
+}
+
 typedef struct IsoCandidate
 {
     const char *extension;
@@ -1120,6 +1158,7 @@ int main(void)
     product_paths(2);
     content_root_search(1);
     content_root_search(2);
+    iso_input();
     automatic_iso();
     puts("source names/discovery passed");
     return 0;

@@ -21,6 +21,11 @@ const char *Environment(const char *name)
     const auto value = SDL_getenv(name);
     return value && *value ? value : nullptr;
 }
+MMSourceIsoInput SelectISOInput(bool automatic)
+{
+    return mm_source_select_iso_input(!requested.empty(), automatic,
+        [](void *) -> const char * { return SDL_getenv("THREEDMM_ISO"); }, nullptr);
+}
 fs::path Native(const Text &text)
 {
 #ifdef UNICODE
@@ -123,7 +128,7 @@ void SetISORequest(const Text &path)
 }
 bool HasISORequest()
 {
-    return !requested.empty() || Environment("THREEDMM_ISO");
+    return SelectISOInput(false).kind != MM_SOURCE_ISO_INPUT_NONE;
 }
 const ISOStatus &CurrentISO()
 {
@@ -133,13 +138,22 @@ Root PrepareISO(bool automaticDiscovery)
 {
     try
     {
+        const auto input = SelectISOInput(automaticDiscovery);
         fs::path image;
-        if (!requested.empty())
+        switch (input.kind)
+        {
+        case MM_SOURCE_ISO_INPUT_COMMAND_LINE:
             image = Native(requested);
-        else if (const auto configured = Environment("THREEDMM_ISO"))
-            image = fs::u8path(configured);
-        else if (automaticDiscovery)
+            break;
+        case MM_SOURCE_ISO_INPUT_ENVIRONMENT:
+            image = fs::u8path(input.environment_path);
+            break;
+        case MM_SOURCE_ISO_INPUT_DISCOVERY:
             image = Discover();
+            break;
+        case MM_SOURCE_ISO_INPUT_NONE:
+            return {};
+        }
         if (image.empty())
             return {};
         fs::path cacheDirectory;

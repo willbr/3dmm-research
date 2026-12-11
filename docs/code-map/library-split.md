@@ -603,6 +603,9 @@ The same library validates Studio's counted content root before source
 discovery. It supports POSIX and Windows path prefixes with one- and
 two-byte native units. The environment, POSIX catalogue reader and ISO
 bootstrap use the same validator.
+`source_discovery.c` selects Studio's ISO input for both startup request
+detection and preparation. It applies command-line and environment precedence
+and enables the automatic scan when the content root search requests it.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

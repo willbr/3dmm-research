@@ -6268,9 +6268,15 @@ keeps the platform's absolute path rules, the 255-unit limit and the empty
 override used by discovery. Native source discovery opens and verifies the
 selected tree.
 
-Next, move Studio's ISO input selection into C89. Preserve command-line
-precedence, the environment fallback and the automatic discovery gate.
-Keep native filename conversion and media preparation at the host boundary.
+Studio now chooses ISO inputs in C89. The request check and the media
+loader use the same selector. A command-line path takes precedence over
+the environment, and an empty environment value permits automatic discovery
+when source discovery reaches that stage. Studio converts the selected path
+to native form and supplies directory and media services.
+
+Next, move Studio's ISO cache-directory selection and bootstrap sequencing
+into C89. Preserve explicit cache overrides, the platform preference path,
+and when the prepared content root, asset paths and ISO status are published.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

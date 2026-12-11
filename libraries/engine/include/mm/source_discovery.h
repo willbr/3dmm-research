@@ -79,6 +79,23 @@ extern "C"
     MMSourceRootResult mm_source_discover_root(const MMSourceRootSearch *, const MMSourceRootMedia *,
                                                const MMFilenameCaseHost *, const MMFilenameValue *output);
 
+    typedef enum MMSourceIsoInputKind
+    {
+        MM_SOURCE_ISO_INPUT_NONE, MM_SOURCE_ISO_INPUT_COMMAND_LINE, MM_SOURCE_ISO_INPUT_ENVIRONMENT,
+        MM_SOURCE_ISO_INPUT_DISCOVERY
+    } MMSourceIsoInputKind;
+    typedef struct MMSourceIsoInput
+    {
+        MMSourceIsoInputKind kind;
+        const char *environment_path;
+    } MMSourceIsoInput;
+    typedef const char *MMSourceIsoEnvironment(void *);
+
+    /* An explicit command-line path bypasses the environment provider.
+     * An empty environment value allows discovery when enabled. The result
+     * borrows an environment path only when selecting that source. */
+    MMSourceIsoInput mm_source_select_iso_input(int command_line, int automatic, MMSourceIsoEnvironment *, void *);
+
     typedef enum MMSourceIsoDirectory
     {
         MM_SOURCE_ISO_EXECUTABLE, MM_SOURCE_ISO_CURRENT

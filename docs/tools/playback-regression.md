@@ -49535,3 +49535,22 @@ Both hosts reproduced the prior storyboard VMM seek image and matched
 32 retained retail scene-cut frame positions. Studio matched all four
 retail sound requests. Marcus was relaunched. Evidence is in
 `tmp/c89-configured-root`.
+
+### Select Studio's ISO input in C89 (11 December 2026)
+
+The previous and rebuilt Studio executables matched in eight startup
+scenarios using prepared retail caches. These covered command-line and
+environment precedence, failure of an explicitly selected image, empty
+environment values, configured-root precedence over automatic discovery,
+and the diagnostic for ambiguous discovery. Successful runs matched the
+selected image and mounted archive paths. The C selection and discovery
+tests also passed on Linux under headless QEMU.
+
+Thirteen selected x64 tests and nine x86 tests passed, including Studio's
+ISO cache test with a synthetic disc. All seven stock expansion workflow
+checks and nine V3DMM workflow checks passed. Five VMM exports retained
+their dependency names, order and archive hashes. Both hosts reproduced
+the prior storyboard VMM seek image and matched 32 retained retail
+scene-cut frame positions. Studio matched all four retail sound requests.
+The selector compiled in strict C89 mode for Windows x86, Linux x64
+and arm64 macOS. Marcus was relaunched. Evidence is in `tmp/c89-iso-input`.
