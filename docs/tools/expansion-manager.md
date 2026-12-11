@@ -76,14 +76,17 @@ No registry data is written. Windows legacy registrations are read only for
 source names and IDs.
 
 The importer uses the existing chunky-file and expansion libraries, the ISO
-reader, pinned miniz for ZIP reading and nlohmann/json for manifests. Python,
-game artwork and local image residuals are not bundled into the executable.
+reader, pinned miniz for ZIP reading, and the shared C89 JSON reader backed
+by SQLite. Python, game artwork and local image residuals are not bundled
+into the executable.
 
 ## Validation
 
 `studio-packs-test` covers SHA-256 vectors, staging, publication/rollback,
 invalid inputs and ownership-preserving removal. Optional `--nick` and `--dora`
 modes validate local discs against local reference content.
+`managed-pack-runtime-test` exercises commit ordering and retries after
+publication, preference save and startup removal failures.
 `tests/studio_packs_workflow.py` uses SDL dummy drivers and private settings to
 exercise install/cancel, save/restart, toggles, browser discovery and removal
 through the actual Options controls.

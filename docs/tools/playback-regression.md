@@ -49385,3 +49385,26 @@ for Windows x86 and Linux x64. Both hosts reproduced the storyboard VMM
 seek image and matched the 32 retained retail scene-cut frame positions.
 Studio matched all four retail sound requests. Marcus was relaunched.
 Evidence is in `tmp/c89-managed-preferences`.
+
+### Sequence managed pack commits and startup removal in C89 (11 December 2026)
+
+The C runtime test injected a publication failure and a preference save
+failure. The next commit resumed publication at the remaining stages or
+retried the save, and stage records retired only after the save succeeded.
+Startup checks covered pending removal, an inspection failure before
+settings were saved, and repeated startup after a failed save.
+
+A Windows Studio run locked an owned Nickelodeon fixture archive during
+startup. Its generation stayed disabled and pending, while another pack
+completed removal and saved its updated settings. The next startup
+finished the unlocked removal and cleared the pending generation.
+
+Seven selected x64 tests and five x86 tests passed. The Studio expansion
+workflow passed all six checks with synthetic packs, including cancel,
+publish and restart, toggles, browser discovery and owned-file removal.
+The nine Studio V3DMM checks passed, and five VMM exports retained their
+dependency names, order and archive hashes. Both hosts reproduced the
+storyboard VMM seek image and matched the 32 retained retail scene-cut
+frame positions. Studio matched all four retail sound requests. The new
+coordinator compiled in strict C89 mode for Windows x86 and Linux x64.
+Marcus was relaunched. Evidence is in `tmp/c89-managed-runtime`.

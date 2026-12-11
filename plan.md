@@ -6223,9 +6223,16 @@ limit, and retains the legacy source-ID conversions. The store uses the
 same C89 generation format for settings, pending paths and installed
 paths. The host supplies entropy, settings I/O and error reporting.
 
-Next, move managed pack edit commit and startup removal sequencing into
-C89. Preserve the publication, preference save and stage retirement
-order and the existing retry behavior.
+Studio's managed pack edit commit and startup removal now run through
+the C89 coordinator. Commit publishes pending stages in stock order,
+saves preferences, and then retires the stage records. A failed commit
+keeps the records for retry or discard. Startup disables a queued
+generation before removal, retains incomplete removals, and saves
+completed removals after inspecting the packs. Studio supplies storage,
+inspection and diagnostics.
+
+Next, move managed pack edit state into C89. Preserve the existing
+install, enable and removal-toggle rules, including undo and cancel.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

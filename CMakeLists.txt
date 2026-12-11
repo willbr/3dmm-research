@@ -550,7 +550,7 @@ target_include_directories(mm-package-json PUBLIC "${PROJECT_SOURCE_DIR}/librari
 target_link_libraries(mm-package-json PUBLIC package-sqlite PRIVATE mm-engine-c89)
 
 add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c libraries/expansion/src/managed_stage.c
-  libraries/expansion/src/managed_preferences.c)
+  libraries/expansion/src/managed_preferences.c libraries/expansion/src/managed_runtime.c)
 set_target_properties(mm-managed-pack PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-managed-pack PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
 target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json)
@@ -574,7 +574,9 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src" -isystem "${package_sqlite_SOURCE_DIR}"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_pack.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c"
-        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_preferences.c")
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_preferences.c"
+        "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_runtime.c"
+        "${PROJECT_SOURCE_DIR}/tests/managed_runtime_test.c")
   add_test(NAME nick-expansion-c89-syntax
     COMMAND "${ENGINE_C89_COMPILER}" -std=c89 -pedantic-errors -Werror=declaration-after-statement -Wall -Wextra -Werror
       -I "${PROJECT_SOURCE_DIR}/libraries/engine/include"
@@ -630,6 +632,9 @@ target_include_directories(studio-pack-store PUBLIC "${PROJECT_SOURCE_DIR}/inc" 
 target_link_libraries(studio-pack-store PRIVATE mm-expansion mm-managed-pack studio-iso-cache mm-movie-content)
 add_executable(studio-packs-test EXCLUDE_FROM_ALL tests/studio_packs_test.cpp)
 target_link_libraries(studio-packs-test PRIVATE studio-pack-store mm-expansion engine-core studio-iso-cache)
+add_executable(managed-pack-runtime-test EXCLUDE_FROM_ALL tests/managed_runtime_test.c)
+set_target_properties(managed-pack-runtime-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_link_libraries(managed-pack-runtime-test PRIVATE mm-managed-pack)
 add_executable(v3dmm-test EXCLUDE_FROM_ALL tests/v3dmm_test.cpp)
 target_link_libraries(v3dmm-test PRIVATE studio-pack-store engine-core miniz)
 add_executable(vxp-database-test EXCLUDE_FROM_ALL tests/vxp_database_test.c)
@@ -1733,7 +1738,7 @@ if(STUDIO_SDL3)
   target_sources(studio PRIVATE src/studio/iso_bootstrap.cpp src/studio/embedded_midi.cpp)
   target_link_libraries(studio PRIVATE studio-iso-cache SDL3::SDL3-static kauai-compressed-wave)
   target_sources(studio PRIVATE src/studio/pack_runtime.cpp src/studio/pack_options.cpp src/studio/v3dmm_runtime.cpp)
-  target_link_libraries(studio PRIVATE studio-settings studio-pack-store)
+  target_link_libraries(studio PRIVATE studio-settings studio-pack-store mm-managed-pack)
   include(StudioBundledMIDI)
   studio_bundle_midi(studio)
 endif()
@@ -2255,7 +2260,8 @@ if(BUILD_TESTING)
   add_test(NAME studio-content COMMAND studio-content-test)
   add_test(NAME studio-iso-cache COMMAND studio-iso-cache-test "${PROJECT_SOURCE_DIR}/tmp/iso-cache-unit")
   add_test(NAME studio-packs COMMAND studio-packs-test "${PROJECT_SOURCE_DIR}/tmp/packs-unit")
-  add_dependencies(core-checks studio-packs-test)
+  add_test(NAME managed-pack-runtime COMMAND managed-pack-runtime-test)
+  add_dependencies(core-checks studio-packs-test managed-pack-runtime-test)
   add_test(NAME v3dmm COMMAND v3dmm-test "${PROJECT_SOURCE_DIR}/tmp/v3dmm-unit")
   add_test(NAME vxp-database COMMAND vxp-database-test)
   if(ENGINE_C89_COMPILER)

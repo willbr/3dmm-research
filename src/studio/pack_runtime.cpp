@@ -2,6 +2,7 @@
 #include "studio_pack_runtime.h"
 #include "studio_settings.h"
 #include "mm/content_vfs.hpp"
+#include "mm/managed_runtime.h"
 #include "mm/stock_content.h"
 #include <algorithm>
 #include <cstdio>
@@ -117,6 +118,67 @@ Info External(const fs::path &contentRoot, std::size_t index)
     }
     return info;
 }
+
+template <class Host, class Operation> int RunManaged(void *context, Operation operation, int failed = 0)
+{
+    auto &host = *static_cast<Host *>(context);
+    try
+    {
+        return operation(host);
+    }
+    catch (...)
+    {
+        host.error = std::current_exception();
+        return failed;
+    }
+}
+
+struct StartupPacks
+{
+    const fs::path &root;
+    std::exception_ptr error;
+
+    static int Remove(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
+    {
+        return RunManaged<StartupPacks>(context, [&](auto &) {
+            auto &preference = active[pack];
+            preference.enabled = row->enabled != 0;
+            try
+            {
+                if (store->Remove(Id(pack), preference))
+                    std::fprintf(stderr, "Expansion removal preserved changed files: %s\n", Definitions()[pack].title);
+                return 1;
+            }
+            catch (const std::exception &failure)
+            {
+                std::fprintf(stderr, "Expansion removal pending: %s\n", failure.what());
+                return 0;
+            }
+        }, -1);
+    }
+
+    static int Inspect(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
+    {
+        return RunManaged<StartupPacks>(context, [&](auto &host) {
+            auto &preference = active[pack];
+            if (!row->generation_length)
+                preference.generation.clear();
+            preference.enabled = row->enabled != 0;
+            preference.remove = row->remove != 0;
+            infos[pack] = store->Inspect(Id(pack), preference);
+            external[pack] = External(host.root, pack);
+            return 1;
+        });
+    }
+
+    static int Save(void *context)
+    {
+        return RunManaged<StartupPacks>(context, [](auto &) {
+            SavePreferences(active);
+            return 1;
+        });
+    }
+};
 } // namespace
 Preferences SavedPreferences()
 {
@@ -170,33 +232,20 @@ void Initialize(const StudioContent::Text &contentRoot)
             {
             }
         }
-    bool changed = text.empty();
-    for (std::size_t i = 0; i < 3; ++i)
+    const fs::path contentPath(contentRoot);
+    MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT];
+    static_assert(std::tuple_size<Preferences>::value == MM_STOCK_EXPANSION_COUNT);
+    for (std::size_t i = 0; i < active.size(); ++i)
     {
-        if (active[i].remove && !active[i].generation.empty())
-        {
-            active[i].enabled = false;
-            try
-            {
-                auto kept = store->Remove(Id(i), active[i]);
-                if (kept)
-                    std::fprintf(stderr, "Expansion removal preserved changed files: %s\n", Definitions()[i].title);
-                active[i].generation.clear();
-                active[i].remove = false;
-                changed = true;
-            }
-            catch (const std::exception &error)
-            {
-                std::fprintf(stderr, "Expansion removal pending: %s\n", error.what());
-            }
-        }
-        infos[i] = store->Inspect(Id(i), active[i]);
-        external[i] = External(fs::path(contentRoot), i);
+        const auto &row = active[i];
+        packs[i] = {row.generation.data(), row.generation.size(), row.enabled, row.remove, row.sourceId};
     }
-    if (changed)
-        SavePreferences(active);
+    StartupPacks startup{contentPath, {}};
+    const MMManagedStartupServices services{&startup, StartupPacks::Remove, StartupPacks::Inspect, StartupPacks::Save};
+    if (!mm_managed_startup(packs, text.empty(), &services))
+        std::rethrow_exception(startup.error);
     filesystem = MM::Content::Vfs{};
-    filesystem.MountRetail(fs::path(contentRoot), MM_STOCK_RETAIL_DISCOVER);
+    filesystem.MountRetail(contentPath, MM_STOCK_RETAIL_DISCOVER);
     for (std::size_t i = 0; i < 3; ++i)
     {
         struct CatalogueMount
@@ -357,15 +406,37 @@ void Edits::ToggleRemove(std::size_t index)
 }
 void Edits::Commit()
 {
-    for (auto &stage : staged)
-        if (!stage.generation.empty())
-            ManagedStore().Publish(stage);
-    SavePreferences(values);
-    for (auto &stage : staged)
+    struct CommitHost
     {
-        stage.path.clear();
-        stage.generation.clear();
-    }
-    original = values;
+        std::array<Staged, MM_STOCK_EXPANSION_COUNT> &stages;
+        const Preferences &values;
+        std::exception_ptr error;
+    } host{staged, values, {}};
+    Preferences committed = values;
+    int pending[MM_STOCK_EXPANSION_COUNT];
+    for (std::size_t i = 0; i < staged.size(); ++i)
+        pending[i] = !staged[i].generation.empty() && !staged[i].path.empty();
+    const MMManagedCommitServices services{
+        &host,
+        [](void *context, MMStockExpansion pack) {
+            return RunManaged<CommitHost>(context, [&](auto &binding) {
+                ManagedStore().Publish(binding.stages[pack]);
+                return 1;
+            });
+        },
+        [](void *context) {
+            return RunManaged<CommitHost>(context, [](auto &binding) {
+                SavePreferences(binding.values);
+                return 1;
+            });
+        },
+        [](void *context, MMStockExpansion pack) {
+            auto &stage = static_cast<CommitHost *>(context)->stages[pack];
+            stage.path.clear();
+            stage.generation.clear();
+        }};
+    if (!mm_managed_commit(pending, &services))
+        std::rethrow_exception(host.error);
+    original = std::move(committed);
 }
 } // namespace StudioPacks

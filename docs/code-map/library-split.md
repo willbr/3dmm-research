@@ -572,6 +572,10 @@ copies and opens the archives, and writes the completed manifest bytes.
 generation identifiers, and compact settings JSON. The ownership manifest
 and preferences share counted-string quoting, exact key lookup and numeric
 token decoding through `mm-package-json`.
+`managed_runtime.c` sequences Studio's staged publications, settings
+save and stage retirement. It also drives startup removal and inspection
+in stock order. Studio retains the native paths and supplies `Store`,
+INI and inspection services.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded
