@@ -6750,9 +6750,8 @@ The C89 coordinator transfers the prepared paths into Studio's published
 ISO status after validation and asset binding. Studio's diagnostics and
 expansion options read borrowed paths from that state.
 
-Studio and Marcus link the native ISO library and the shared host
-diagnostic formatter. The ISO cache and pack tests link their C++ adapters
-from test support.
+Studio and Marcus link the native ISO library. The ISO cache and pack tests
+link their C++ adapters from test support.
 
 Studio assembles the bundled ISO asset table in C89. Windows reads the
 embedded SoundFont resource and POSIX reads the linked data. CMake generates
@@ -6765,11 +6764,16 @@ the command-line path when selected.
 
 Studio's C89 ISO startup adapter supplies SDL directories and bundled
 assets, binds asset paths in both environments, and exposes its native
-source-root callbacks directly to Studio. The host formatter preserves the
-existing filesystem diagnostics and standard-library cache clock profile.
+source-root callbacks directly to Studio.
 
-Next, migrate the remaining ISO diagnostics and cache clock profile out of
-the C++ host while preserving startup error messages and cache reuse.
+The native ISO library now formats preparation and asset errors for both
+hosts. The C89 cache policy retains the historical Windows FILETIME,
+libstdc++, and libc++ timestamp representations. The build selects the
+POSIX profile with the configured standard library so existing caches
+remain reusable.
+
+Next, move Marcus's remaining media startup directory handling and callback
+results into C89 while keeping the existing startup and diagnostic behavior.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

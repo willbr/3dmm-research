@@ -330,7 +330,7 @@ char *mm_native_path_to_utf8(const void *path, unsigned unit, int *error)
     return result;
 }
 
-char *mm_native_legacy_path_utf8(const char *path, int *error)
+static char *legacy_path_utf8(const char *path, int allow_replacement, int *error)
 {
     int status, count;
     const UINT page = legacy_path_code_page();
@@ -344,7 +344,7 @@ char *mm_native_legacy_path_utf8(const char *path, int *error)
         return NULL;
     }
     flags = page == CP_UTF8 || page == 54936 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS;
-    used = flags == WC_NO_BEST_FIT_CHARS ? &replaced : NULL;
+    used = !allow_replacement && flags == WC_NO_BEST_FIT_CHARS ? &replaced : NULL;
     count = WideCharToMultiByte(page, flags, wide, -1, NULL, 0, NULL, used);
     if (!count && GetLastError() == ERROR_INVALID_FLAGS)
     {
@@ -368,6 +368,16 @@ char *mm_native_legacy_path_utf8(const char *path, int *error)
     free(wide);
     *error = (int)code;
     return narrow;
+}
+
+char *mm_native_legacy_path_utf8(const char *path, int *error)
+{
+    return legacy_path_utf8(path, 0, error);
+}
+
+char *mm_native_path_display(const char *path, int *error)
+{
+    return legacy_path_utf8(path, 1, error);
 }
 
 char *mm_native_normalized_path_utf8(const char *path)

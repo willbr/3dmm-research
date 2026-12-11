@@ -1,11 +1,12 @@
 #include "media_installer.h"
 #include "media_pack.h"
 #include "media_prepare.h"
-#include "iso_cache_host.hpp"
 #include "mm/native_files.h"
+#include "mm/native_iso_diagnostics.h"
 #include "mm/file_identity.hpp"
 #include "mm/stock_iso_diagnostics.hpp"
 #include <SDL3/SDL.h>
+#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -65,7 +66,11 @@ struct MediaHost
                           const MMNativeIsoCachePrepareFailure *failure)
     {
         Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
-            StudioISO::FailPrepare(result, *failure, request->image, request->parent);
+            const std::unique_ptr<char, decltype(&std::free)> message(
+                mm_native_iso_cache_error(request, result, failure), std::free);
+            if (!message)
+                throw std::bad_alloc();
+            throw std::runtime_error(message.get());
         });
     }
 
@@ -173,7 +178,7 @@ try
                                      }, MediaHost::ImportIsoError, marcus_install_community_pack_sdl,
                                      MediaHost::InstallerError, SDL_Delay, MediaHost::PathError};
     const MarcusMediaServices services{&host, executable ? executable : "", workspace, MM::CacheFileClock,
-                                        MM::ISOFileClock, nullptr, nullptr, MediaHost::FileError,
+                                        mm_native_iso_cache_clock(), nullptr, nullptr, MediaHost::FileError,
                                         MediaHost::PreferenceDirectory, nullptr, MediaHost::BaseError, &packs,
                                         marcus_prepare_media_pack_files,
                                         MediaHost::PackError, nullptr};

@@ -1,8 +1,8 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_iso.h"
 #include "embedded_midi.h"
-#include "iso_cache_diagnostics.h"
 #include "mm/native_content.h"
+#include "mm/native_iso_diagnostics.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -72,6 +72,25 @@ static int set_asset(void *context, const char *variable, const char *path)
     return 1;
 }
 
+static void report_error(char *message)
+{
+    fprintf(stderr, "ISO content error: %s\n", message ? message : mm_native_iso_memory_error());
+    free(message);
+}
+
+static void report_prepare_error(void *context, const MMNativeIsoCacheRequest *request,
+                                 MMNativeIsoCachePrepareResult result, const MMNativeIsoCachePrepareFailure *failure)
+{
+    (void)context;
+    report_error(mm_native_iso_cache_error(request, result, failure));
+}
+
+static void report_asset_error(void *context, const char *path, int error)
+{
+    (void)context;
+    report_error(mm_native_iso_asset_error(path, error));
+}
+
 int studio_iso_set_request(const void *path, size_t length, unsigned unit)
 {
     return register_cleanup() && mm_native_iso_set_request(&startup, path, length, unit);
@@ -96,7 +115,7 @@ static int report_result(MMNativeIsoBootstrapResult result, int native_error)
         return 1;
     }
     case MM_NATIVE_ISO_BOOTSTRAP_ENCODING:
-        studio_iso_report_conversion_error(native_error);
+        report_error(mm_native_iso_encoding_error(native_error));
         return -1;
     case MM_NATIVE_ISO_BOOTSTRAP_WORKING_DIRECTORY:
         fprintf(stderr, "ISO content error: Cannot resolve the current directory: %s\n", SDL_GetError());
@@ -120,7 +139,7 @@ static int report_result(MMNativeIsoBootstrapResult result, int native_error)
         message = "ISO cache path exceeds Studio's 255-character path limit; set THREEDMM_CACHE_DIR";
         break;
     case MM_NATIVE_ISO_BOOTSTRAP_MEMORY:
-        studio_iso_report_memory_error();
+        report_error(NULL);
         return -1;
     case MM_NATIVE_ISO_BOOTSTRAP_HOST_ERROR:
         return -1;
@@ -147,11 +166,11 @@ static int prepare(void *context, int automatic, const MMStringValue *output)
     services.context = &host;
     services.environment = read_environment;
     services.directory = read_directory;
-    services.file_clock = studio_iso_file_clock();
+    services.file_clock = mm_native_iso_cache_clock();
     services.supplements = read_supplements;
-    services.prepare_error = studio_iso_report_prepare_error;
+    services.prepare_error = report_prepare_error;
     services.set_asset = set_asset;
-    services.asset_error = studio_iso_report_asset_error;
+    services.asset_error = report_asset_error;
     result = mm_native_bootstrap_iso(&startup, automatic, &services, output, &native_error);
     status = report_result(result, native_error);
     SDL_free(host.directory);

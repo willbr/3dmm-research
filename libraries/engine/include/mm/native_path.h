@@ -19,6 +19,11 @@ char *mm_native_path_to_utf8(const void *path, unsigned unit, int *error);
 /* Convert a UTF-8 path to the legacy narrow path encoding without replacing
  * characters that cannot be represented. Free with free(). */
 char *mm_native_legacy_path_utf8(const char *path, int *error);
+#ifdef _WIN32
+/* Convert UTF-8 for legacy diagnostic display, allowing unmappable characters
+ * to use the code page's default character. Free the result with free(). */
+char *mm_native_path_display(const char *path, int *error);
+#endif
 /* Lexically normalize an absolute UTF-8 path without opening it. Free with free(). */
 char *mm_native_normalized_path_utf8(const char *path);
 /* As above, with a native error code on failure and zero on success. */

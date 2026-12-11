@@ -1,8 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "studio_iso_cache_test_support.h"
-#include "iso_cache_host.hpp"
-#include "mm/file_identity.hpp"
 #include "mm/iso_diagnostics.hpp"
+#include "mm/native_iso_diagnostics.h"
 #include <cstdlib>
 #include <exception>
 #include <memory>
@@ -54,16 +53,22 @@ Cache Prepare(const char *image, const char *cacheDirectory, const std::vector<S
     inputs.reserve(supplements.size());
     for (const auto &supplement : supplements)
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
-    const MMNativeIsoCacheRequest request{image, cacheDirectory, inputs.data(),
-                                          inputs.size(), MM::ISOFileClock, names == ProductNames::Lowercase,
-                                          MM::ISOFileClock == MM_FILE_CLOCK_GNU_NANOSECONDS};
+    const auto clock = mm_native_iso_cache_clock();
+    const MMNativeIsoCacheRequest request{image, cacheDirectory, inputs.data(), inputs.size(), clock,
+                                          names == ProductNames::Lowercase, clock == MM_FILE_CLOCK_GNU_NANOSECONDS};
     MMNativeIsoCachePrepareFailure failure;
     MMNativeIsoCachePrepared prepared{};
     const auto result = mm_native_iso_cache_prepare(&request, &prepared, &failure);
     const std::unique_ptr<char, decltype(&std::free)> product(prepared.product, std::free),
         source(prepared.source, std::free), failedSource(failure.source, std::free), failedPath(failure.output.path, std::free);
     if (result != MM_NATIVE_ISO_CACHE_PREPARED)
-        FailPrepare(result, failure, image, cacheDirectory);
+    {
+        const std::unique_ptr<char, decltype(&std::free)> message(mm_native_iso_cache_error(&request, result, &failure),
+                                                               std::free);
+        if (!message)
+            throw std::bad_alloc();
+        throw std::runtime_error(message.get());
+    }
     return {product.get(), source.get(), prepared.reused != 0};
 }
 } // namespace StudioISO

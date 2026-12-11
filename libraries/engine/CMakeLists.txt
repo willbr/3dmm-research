@@ -135,9 +135,24 @@ endif()
 add_library(mm-native-input STATIC src/native_input.c)
 target_link_libraries(mm-native-input PUBLIC mm-native-files mm-engine-c89)
 set_target_properties(mm-native-input PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
-add_library(mm-native-iso STATIC src/native_iso.c src/native_iso_cache.c)
+add_library(mm-native-iso STATIC src/native_iso.c src/native_iso_cache.c src/native_iso_diagnostics.c)
 target_link_libraries(mm-native-iso PUBLIC mm-native-input PRIVATE mm-file-identity)
 set_target_properties(mm-native-iso PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
+if(NOT WIN32)
+  # Match ISO caches produced by the former std::filesystem adapter, including
+  # Clang builds configured to use libstdc++.
+  include(CheckCXXSourceCompiles)
+  check_cxx_source_compiles([=[
+    #include <cstddef>
+    #ifndef __GLIBCXX__
+    #error This build uses a different C++ standard library
+    #endif
+    int main() { return 0; }
+  ]=] MM_ISO_USES_LIBSTDCXX)
+  if(MM_ISO_USES_LIBSTDCXX)
+    target_compile_definitions(mm-native-iso PRIVATE MM_ISO_USES_LIBSTDCXX)
+  endif()
+endif()
 add_library(mm-native-movie-publish STATIC src/native_movie_publish.c src/native_stage.c src/native_movie_save.c)
 target_link_libraries(mm-native-movie-publish PUBLIC mm-native-files mm-engine-c89 PRIVATE mm-native-text)
 set_target_properties(mm-native-movie-publish PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
@@ -1765,6 +1780,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso9660.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_iso.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/native_iso_cache.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_iso_diagnostics.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_plan.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_publish.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/file_identity.c"

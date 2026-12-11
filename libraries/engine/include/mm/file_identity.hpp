@@ -9,14 +9,10 @@ namespace MM
 {
 #ifdef _WIN32
 inline constexpr auto CacheFileClock = MM_FILE_CLOCK_WINDOWS_FILETIME;
-inline constexpr auto ISOFileClock = CacheFileClock;
 #elif defined(__GLIBCXX__)
 inline constexpr auto CacheFileClock = MM_FILE_CLOCK_GNU_NANOSECONDS;
-inline constexpr auto ISOFileClock = CacheFileClock;
 #else
 inline constexpr auto CacheFileClock = MM_FILE_CLOCK_UNIX_NANOSECONDS;
-// The retail ISO cache historically stored its libc++ timestamp as long long.
-inline constexpr auto ISOFileClock = MM_FILE_CLOCK_UNIX_NANOSECONDS_64;
 #endif
 
 inline std::error_code NativeFileError(int code)

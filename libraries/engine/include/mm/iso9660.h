@@ -37,6 +37,10 @@ extern "C"
         MM_ISO_REQUEST_FILE
     } MMIsoResult;
 
+    /* Borrow the diagnostic for an ISO decoder result. Memory failures use
+     * the calling application's allocation diagnostic. */
+    const char *mm_iso_decode_error(MMIsoResult result);
+
     typedef struct MMIsoRecord
     {
         MMU32 sector, bytes;

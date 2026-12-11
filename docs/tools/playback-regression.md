@@ -51558,3 +51558,20 @@ ISO workflow exercised FreeType and the bundled MIDI bank, authored a scene,
 and saved and reopened the movie. Studio and Marcus matched the previous
 build's three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-studio-iso-sdl`.
+
+### Native ISO diagnostics and cache timestamps
+
+The C89 formatter matched 61 cases from the former C++ formatter on MSVC
+and on Linux with libc++. The comparison included ISO decoding, cache
+publication, filesystem errors, allocation failures, and Unicode paths.
+Both runtimes selected the same cache clock as the former implementation.
+Strict C89 compilation passed for Windows x86, Linux x64, and macOS arm64,
+including the Linux libstdc++ profile. The targeted Windows groups passed
+56 tests on x64 and 29 on x86.
+
+Studio kept the same startup errors for missing and truncated images and
+a relative cache override. It reused its existing preference cache and
+passed the retail ISO workflow for bundled MIDI, FreeType, scene authoring,
+save, and reopen. Marcus rendered a retail ISO frame and reused its existing
+cache generation. Studio and Marcus matched three seeks and 240 authored
+playback positions on Text Acid. Evidence is in `tmp/c89-native-iso-diagnostics`.

@@ -427,6 +427,18 @@ void mm_native_iso_cache_prepared_clear(MMNativeIsoCachePrepared *prepared)
     prepared->reused = 0;
 }
 
+MMFileClock mm_native_iso_cache_clock(void)
+{
+#ifdef _WIN32
+    return MM_FILE_CLOCK_WINDOWS_FILETIME;
+#elif defined(MM_ISO_USES_LIBSTDCXX)
+    return MM_FILE_CLOCK_GNU_NANOSECONDS;
+#else
+    /* The previous libc++ ISO cache stored the count as signed 64-bit. */
+    return MM_FILE_CLOCK_UNIX_NANOSECONDS_64;
+#endif
+}
+
 MMNativeIsoCachePrepareResult mm_native_iso_cache_prepare(const MMNativeIsoCacheRequest *request,
                                                           MMNativeIsoCachePrepared *prepared,
                                                           MMNativeIsoCachePrepareFailure *failure)

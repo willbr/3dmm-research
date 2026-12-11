@@ -91,6 +91,9 @@ typedef struct MMNativeIsoCacheRequest
     int reject_empty_image;
 } MMNativeIsoCacheRequest;
 
+/* Match the cache key used by the former filesystem adapter on this build. */
+MMFileClock mm_native_iso_cache_clock(void);
+
 typedef struct MMNativeIsoCachePrepared
 {
     char *product, *source;

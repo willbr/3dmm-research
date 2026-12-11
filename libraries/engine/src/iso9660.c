@@ -17,6 +17,28 @@ struct MMIsoDirectory
     unsigned short ordered[MM_ISO_DIRECTORY_MAX_ENTRIES];
 };
 
+const char *mm_iso_decode_error(MMIsoResult result)
+{
+    switch (result)
+    {
+    case MM_ISO_SHORT_IMAGE: return "Cannot read ISO image";
+    case MM_ISO_READ_FAILED: return "Cannot read ISO contents";
+    case MM_ISO_SIGNATURE: return "Expected an ISO 9660 image";
+    case MM_ISO_SECTOR_SIZE: return "Unsupported ISO sector size";
+    case MM_ISO_TRUNCATED: return "ISO image is truncated";
+    case MM_ISO_NO_PRIMARY: return "ISO primary volume descriptor is missing";
+    case MM_ISO_RECORD: return "Unsupported or corrupt ISO directory record";
+    case MM_ISO_ENDIAN: return "Inconsistent ISO directory record";
+    case MM_ISO_EXTENT: return "ISO file extends beyond the image";
+    case MM_ISO_VERSION: return "Unsupported ISO file version";
+    case MM_ISO_FILENAME: return "Unsafe ISO filename";
+    case MM_ISO_DIRECTORY_SIZE: return "Invalid ISO directory";
+    case MM_ISO_DIRECTORY_ENTRIES: return "Ambiguous or excessive ISO directory entries";
+    case MM_ISO_REQUEST_NAME: return "Invalid requested ISO filename";
+    default: return "Cannot decode ISO contents";
+    }
+}
+
 MMWide mm_iso_sector_offset(MMU32 sector)
 {
     MMWide offset;
