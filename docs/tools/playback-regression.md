@@ -51328,3 +51328,22 @@ round trip, and all seven Options workflows. Retail comparison matched
 eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
 matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-native-iso-scan`.
+
+### Native ISO cache paths
+
+Headless Studio created a cache in an absolute directory with spaces and a
+non-ASCII character. It reused the same cache with forward slashes and a
+parent traversal in the override. It rejected relative, drive-relative, and
+current-drive-rooted overrides with the existing absolute-path diagnostic.
+The Windows native path check matched the previous filesystem parser across
+37,449 short inputs. Preference path joins matched across five representative
+directory spellings. The Linux runtime fixture checked POSIX absoluteness and
+joining a UTF-8 preference path.
+
+The Windows groups passed 54 tests on x64 and 27 on x86. Strict C89
+compilation covered Windows x86, Linux x64, and macOS arm64. Studio passed
+automatic ISO and configured root startup, managed stock admission, the
+embedded VMM round trip, and all seven Options workflows. Retail comparison
+matched eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and
+Marcus matched three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-native-iso-cache-path`.

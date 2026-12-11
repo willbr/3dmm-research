@@ -34,6 +34,38 @@ static unsigned process_id(void)
     return (unsigned)getpid();
 #endif
 }
+static void check_path_syntax(void)
+{
+    char *joined;
+    CHECK(!mm_native_path_is_absolute_utf8(NULL));
+    CHECK(!mm_native_path_is_absolute_utf8(""));
+    CHECK(!mm_native_path_is_absolute_utf8("relative/cache"));
+#ifdef _WIN32
+    CHECK(!mm_native_path_is_absolute_utf8("C:"));
+    CHECK(!mm_native_path_is_absolute_utf8("C:cache"));
+    CHECK(!mm_native_path_is_absolute_utf8("1:/cache"));
+    CHECK(!mm_native_path_is_absolute_utf8("/cache"));
+    CHECK(!mm_native_path_is_absolute_utf8("//"));
+    CHECK(!mm_native_path_is_absolute_utf8("///cache"));
+    CHECK(mm_native_path_is_absolute_utf8("c:\\cache"));
+    CHECK(mm_native_path_is_absolute_utf8("C:/cache"));
+    CHECK(mm_native_path_is_absolute_utf8("//server/share"));
+    CHECK(mm_native_path_is_absolute_utf8("\\\\?\\UNC\\server\\share"));
+    CHECK(mm_native_path_is_absolute_utf8("\\?" "?\\C:\\cache"));
+    joined = mm_native_child_path_utf8("C:\\donn\xc3\xa9" "es\\", "iso-cache");
+    CHECK(joined && !strcmp(joined, "C:\\donn\xc3\xa9" "es\\iso-cache"));
+#else
+    CHECK(!mm_native_path_is_absolute_utf8("C:/cache"));
+    CHECK(!mm_native_path_is_absolute_utf8("\\cache"));
+    CHECK(mm_native_path_is_absolute_utf8("/"));
+    CHECK(mm_native_path_is_absolute_utf8("//cache"));
+    CHECK(mm_native_path_is_absolute_utf8("/cache/new path"));
+    joined = mm_native_child_path_utf8("/donn\xc3\xa9" "es/", "iso-cache");
+    CHECK(joined && !strcmp(joined, "/donn\xc3\xa9" "es/iso-cache"));
+#endif
+    free(joined);
+}
+
 static void check_utf8_file(void)
 {
     const char path[] = "archive-\xf0\x9f\x8e\xac.3mm";
@@ -536,6 +568,7 @@ int main(void)
 #endif
     CHECK(mm_native_current_directory(saved,2048));
     CHECK(mm_native_change_directory(root,&error)&&!error&&mm_native_current_directory(output,2048)&&mm_native_paths_equal(output,root));
+    check_path_syntax();
     check_utf8_file();
     check_file_identity();
     check_temporary_file();

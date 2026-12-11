@@ -19,6 +19,9 @@ char *mm_native_legacy_path_utf8(const char *path, int *error);
 char *mm_native_normalized_path_utf8(const char *path);
 /* As above, with a native error code on failure and zero on success. */
 char *mm_native_normalized_path_utf8_result(const char *path, int *error);
+/* Test for an absolute native path by syntax, without reading the filesystem
+ * or resolving the current directory. Null and empty paths are relative. */
+int mm_native_path_is_absolute_utf8(const char *path);
 /* Append a flat UTF-8 leaf using the native separator. An empty directory
  * copies the leaf. Free the returned path with free(). */
 char *mm_native_child_path_utf8(const char *directory, const char *leaf);

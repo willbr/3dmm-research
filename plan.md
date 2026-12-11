@@ -6720,8 +6720,12 @@ absolute syntax, and length before the ISO startup callbacks publish it.
 Native C89 services now enumerate and check automatic ISO candidates. Studio
 passes the executable and working directories to the native adapter.
 
-Next, move ISO cache path validation and construction into the native C89
-services. SDL supplies the preference directory.
+Studio now checks the syntax of ISO cache overrides with the native C89
+path service. The same service joins the cache leaf to SDL's application
+preference directory.
+
+Next, move cache parent resolution and normalization from the shared C++
+adapter into the native ISO preparation path used by Studio and Marcus.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

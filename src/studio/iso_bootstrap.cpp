@@ -4,12 +4,14 @@
 #include "embedded_midi.h"
 #include "mm/native_content.h"
 #include "mm/native_iso_discovery.h"
+#include "mm/native_path.h"
 #include <SDL3/SDL.h>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <new>
 #include <stdexcept>
 namespace StudioContent
 {
@@ -90,7 +92,7 @@ struct Bootstrap
     {
         return Run(context, [&](auto &host) {
             host.cache = fs::u8path(configured);
-            if (!host.cache.is_absolute())
+            if (!mm_native_path_is_absolute_utf8(configured))
                 throw std::runtime_error("THREEDMM_CACHE_DIR must be an absolute path");
             return 1;
         });
@@ -102,7 +104,11 @@ struct Bootstrap
             std::unique_ptr<char, decltype(&SDL_free)> preferences(SDL_GetPrefPath("3DMMForever", "Studio"), SDL_free);
             if (!preferences)
                 throw std::runtime_error("Cannot find a writable application cache directory");
-            host.cache = fs::u8path(preferences.get()) / leaf;
+            const std::unique_ptr<char, decltype(&std::free)> cache(mm_native_child_path_utf8(preferences.get(), leaf),
+                                                                  std::free);
+            if (!cache)
+                throw std::bad_alloc();
+            host.cache = fs::u8path(cache.get());
             return 1;
         });
     }
