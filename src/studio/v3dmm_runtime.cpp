@@ -29,10 +29,6 @@ namespace fs = std::filesystem;
 std::unique_ptr<Store> store;
 std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
     nullptr, mm_movie_package_state_close};
-std::string FilenameUTF8(const MMFilenameValue *filename)
-{
-    return StudioPacks::UTF8(mm_native_filename_path(filename), mm_string_value_count(&filename->path));
-}
 void Report(const std::exception &error)
 {
     std::fprintf(stderr, "v3dmm: %s\n", error.what());
@@ -99,17 +95,9 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
 {
     try
     {
-        const auto source = original
-            ? fs::absolute(fs::u8path(FilenameUTF8(static_cast<const MMFilenameValue *>(original)))).u8string()
-            : std::string{};
         PackageFileAccess files{ValidatePackagePath, {}};
-        *bundled = store->OpenMovie(source.c_str(), original && *bundled, packageState.get(), files, *result,
-            AvailableStock, working, [](void *filename, const char *staged) {
-                String path;
-                if (!StudioPacks::SetText(&path, staged) ||
-                    !mm_native_filename_build(static_cast<MMFilenameValue *>(filename), path.Psz(), MM_FILENAME_NIL))
-                    throw std::runtime_error("VMM working path cannot be represented by the movie engine");
-            });
+        *bundled = store->OpenMovie(static_cast<const MMFilenameValue *>(original), *bundled != 0,
+            static_cast<const MMFilenameValue *>(working), packageState.get(), files, *result, AvailableStock);
         return true;
     }
     catch (const std::exception &error)

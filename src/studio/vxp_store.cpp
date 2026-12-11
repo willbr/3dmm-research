@@ -441,39 +441,21 @@ struct MovieAdmissionAccess
     SelectionAccess selection;
     MMVmmStockLibraries (*readStock)();
     std::exception_ptr error;
-    bool workingAvailable = true;
-    void *working = nullptr;
-    void (*bindWorking)(void *, const char *) = nullptr;
 
-    int ReadStock(MMVmmStockLibraries *stock, bool bundled) noexcept
-    {
-        try
-        {
-            if (readStock) *stock = readStock();
-            if (bundled && !workingAvailable) throw std::runtime_error("VMM working path is unavailable");
-            return 1;
-        }
-        catch (...) { error = std::current_exception(); return 0; }
-    }
-
-    static int ReadLooseStock(void *context, MMVmmStockLibraries *stock) noexcept
-    {
-        return static_cast<MovieAdmissionAccess *>(context)->ReadStock(stock, false);
-    }
-
-    static int BindWorkingPath(void *context, const char *path) noexcept
+    static int ReadStock(void *context, MMVmmStockLibraries *stock) noexcept
     {
         auto &self = *static_cast<MovieAdmissionAccess *>(context);
-        try { self.bindWorking(self.working, path); return 1; }
+        try
+        {
+            if (self.readStock) *stock = self.readStock();
+            return 1;
+        }
         catch (...) { self.error = std::current_exception(); return 0; }
     }
 
     MMVxpWritableMovieServices WritableServices(MMVxpInstalledCatalog *catalog)
     {
-        return {this, catalog, selection.Services(),
-            [](void *context, MMVmmStockLibraries *stock) noexcept {
-                return static_cast<MovieAdmissionAccess *>(context)->ReadStock(stock, true);
-            },
+        return {this, catalog, selection.Services(), ReadStock,
             [](void *context, MMVxpCatalogPathOperation operation, const char *path, int error) noexcept {
                 auto &self = *static_cast<MovieAdmissionAccess *>(context);
                 CaptureCatalogPathError(&self.error, operation, path, error);
@@ -509,28 +491,33 @@ struct MovieAdmissionAccess
 };
 } // namespace
 
-bool Store::AdmitMovie(const char *source, bool required, bool workingAvailable, MMVmmStockLibraries (*readStock)(),
-                      MMVxpWritableMovie &movie)
+bool Store::AdmitMovie(const char *source, bool required, MMVmmStockLibraries (*readStock)(), MMVxpWritableMovie &movie)
 {
-    MovieAdmissionAccess access{{root, entries}, readStock, {}, workingAvailable};
+    MovieAdmissionAccess access{{root, entries}, readStock, {}};
     const auto services = access.WritableServices(catalog.get());
     const auto status = mm_vxp_installed_admit_movie(source, required, &services, &movie);
     access.CheckAdmission(status);
     return status == MM_VMM_OK;
 }
 
-bool Store::OpenMovie(const char *source, bool required, MMMoviePackageState *state, PackageFileAccess &files,
-                      MMMovieContainer &out, MMVmmStockLibraries (*readStock)(), void *working,
-                      void (*bindWorking)(void *, const char *))
+bool Store::OpenMovie(const MMFilenameValue *original, bool required, const MMFilenameValue *working,
+                      MMMoviePackageState *state, PackageFileAccess &files, MMMovieContainer &out,
+                      MMVmmStockLibraries (*readStock)())
 {
-    MovieAdmissionAccess access{{root, entries}, readStock, {}, working && bindWorking, working, bindWorking};
+    MovieAdmissionAccess access{{root, entries}, readStock, {}};
     const auto writable = access.WritableServices(catalog.get());
-    const MMVxpMovieOpenServices services{&writable, MovieAdmissionAccess::ReadLooseStock,
-                                          MovieAdmissionAccess::BindWorkingPath, &files};
+    const MMVxpMovieOpenServices services{&writable, &files};
     int bundled;
     MMVxpMovieOpenResult result;
-    if (mm_vxp_installed_open_movie(source, required, &services, state, &bundled, &out, &result))
+    if (mm_vxp_installed_open_movie(original, required, working, &services, state, &bundled, &out, &result))
         return bundled != 0;
+    switch (result.name_error)
+    {
+    case MM_VXP_MOVIE_OPEN_SOURCE_NAME: throw std::runtime_error("Movie path cannot be represented as UTF-8");
+    case MM_VXP_MOVIE_OPEN_NO_WORKING_NAME: throw std::runtime_error("VMM working path is unavailable");
+    case MM_VXP_MOVIE_OPEN_WORKING_NAME: throw std::runtime_error("VMM working path cannot be represented by the movie engine");
+    case MM_VXP_MOVIE_OPEN_NAME_OK: break;
+    }
     access.CheckAdmission(result.admission);
     if (result.admission == MM_VMM_NOT_BUNDLE)
         access.CheckDefaults(result.activation, result.defaults, files, result.mount);
@@ -547,7 +534,7 @@ void Store::ActivateDefaultPackages(MMMoviePackageState *state, PackageFileAcces
     MMVxpCatalogResult result;
     int mountError = MM_VFS_OK;
     const auto status = mm_vxp_installed_activate_defaults(catalog.get(), &services, state, &files, out,
-        MovieAdmissionAccess::ReadLooseStock, &access, &result, &mountError);
+        MovieAdmissionAccess::ReadStock, &access, &result, &mountError);
     access.CheckDefaults(status, result, files, mountError);
 }
 

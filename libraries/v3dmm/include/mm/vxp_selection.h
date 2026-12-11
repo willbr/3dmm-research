@@ -23,7 +23,7 @@ typedef struct MMVxpWritableMovieServices
     void *context;
     MMVxpInstalledCatalog *catalog;
     MMVxpSelectionServices selection;
-    /* Read current availability only after opening a retained bundle. */
+    /* Read availability during writable preflight or after resolving loose defaults. */
     MMVxpReadStock *read_stock;
     MMVxpCatalogPathError *workspace_error;
     /* The callback borrows the authored dependencies until it returns. */
@@ -68,14 +68,18 @@ MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *,
 typedef struct MMVxpMovieOpenServices
 {
     const MMVxpWritableMovieServices *writable;
-    MMVxpReadStock *read_loose_stock;
-    /* Optional host filename binding before a bundle's mounts are activated. */
-    int (*bind_working_path)(void *, const char *);
     void *mount_context;
 } MMVxpMovieOpenServices;
 
+typedef enum MMVxpMovieOpenNameError
+{
+    MM_VXP_MOVIE_OPEN_NAME_OK, MM_VXP_MOVIE_OPEN_SOURCE_NAME, MM_VXP_MOVIE_OPEN_NO_WORKING_NAME,
+    MM_VXP_MOVIE_OPEN_WORKING_NAME
+} MMVxpMovieOpenNameError;
+
 typedef struct MMVxpMovieOpenResult
 {
+    MMVxpMovieOpenNameError name_error;
     MMVmmResult admission;
     /* Set after a successful admission or a non-bundle probe. */
     MMMoviePackageResult activation;
@@ -83,13 +87,14 @@ typedef struct MMVxpMovieOpenResult
     int mount;
 } MMVxpMovieOpenResult;
 
-/* Open a bundle or, after a non-bundle probe, activate the loose
- * movie defaults. The stock and filename callbacks use writable->context.
- * Return one on success and publish bundled and out together. On failure
- * retain the prior mounts, bundled flag and container. Durable imports
- * remain in the catalogue. */
-int mm_vxp_installed_open_movie(const char *source, int required, const MMVxpMovieOpenServices *,
-    MMMoviePackageState *, int *bundled, MMMovieContainer *out, MMVxpMovieOpenResult *);
+struct MMFilenameValue;
+/* Probe the original native name, or prepare a new loose movie when it is
+ * null. A bundle requires a working name. Publish that name, bundled and
+ * out only after successful activation. Durable imports remain installed
+ * if a later step fails. */
+int mm_vxp_installed_open_movie(const struct MMFilenameValue *original, int required,
+    const struct MMFilenameValue *working, const MMVxpMovieOpenServices *, MMMoviePackageState *, int *bundled,
+    MMMovieContainer *out, MMVxpMovieOpenResult *);
 
 typedef struct MMVxpMovieSaveResult
 {

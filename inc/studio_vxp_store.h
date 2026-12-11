@@ -9,6 +9,7 @@ struct MMVxpInstalledCatalog;
 struct MMVxpInstalledMembers;
 struct MMVxpLazyCatalog;
 struct MMVxpWritableMovie;
+struct MMFilenameValue;
 struct MMMovieContainer;
 struct MMMoviePackageSelection;
 struct MMMoviePackageState;
@@ -63,10 +64,10 @@ class Store
     // unchanged, previously verified files reuse their persisted fingerprints.
     Installation Resolve(std::string hash, bool forceValidation = false);
     InstalledMembers ResolveMembers(std::string hash, bool forceValidation = false);
-    bool AdmitMovie(const char *source, bool required, bool workingAvailable, MMVmmStockLibraries (*readStock)(),
+    bool AdmitMovie(const char *source, bool required, MMVmmStockLibraries (*readStock)(),
                     MMVxpWritableMovie &);
-    bool OpenMovie(const char *source, bool required, MMMoviePackageState *, PackageFileAccess &, MMMovieContainer &,
-                   MMVmmStockLibraries (*readStock)(), void *working, void (*bindWorking)(void *, const char *));
+    bool OpenMovie(const MMFilenameValue *original, bool required, const MMFilenameValue *working,
+                   MMMoviePackageState *, PackageFileAccess &, MMMovieContainer &, MMVmmStockLibraries (*readStock)());
     void ActivateDefaultPackages(MMMoviePackageState *, PackageFileAccess &, MMMovieContainer *,
                                  MMVmmStockLibraries (*readStock)());
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);

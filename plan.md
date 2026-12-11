@@ -6657,8 +6657,13 @@ adapter. C89 checks the destination type and converts both counted names
 to UTF-8 before invoking the writer. The host still reports rejected formats
 and filesystem errors.
 
-Next, use the native filename adapters on the open path for the original
-movie and the staged working filename.
+Studio now passes its original and working filename values to the C89 open
+operation. It converts the original name, prepares the staged filename and
+publishes that name only after successful bundle activation. A missing
+working filename stops a recognized bundle before package imports.
+
+Next, move Studio's mounted package filename validation onto the native
+path adapter and share the portable member sizing path with Marcus.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

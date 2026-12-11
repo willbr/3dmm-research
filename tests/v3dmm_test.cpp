@@ -333,7 +333,7 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     {
         StudioV3dmm::Store installed(root / "movie-store"), duplicate(root / "duplicate-movie-store");
         StudioV3dmm::WritableMovieAdmission admission;
-        Check(installed.AdmitMovie(bundle.u8string().c_str(), true, true, []() -> MMVmmStockLibraries { return 0; },
+        Check(installed.AdmitMovie(bundle.u8string().c_str(), true, []() -> MMVmmStockLibraries { return 0; },
                                    admission.value));
         selection.reset(admission.value.selection);
         admission.value.selection = nullptr;
@@ -557,22 +557,21 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
         return (1u << MM_VMM_NICKELODEON) | (1u << MM_VMM_DORAEMON);
     };
     MMMovieSaveState loose{};
-    const auto looseSource = files.movie.u8string();
     invalidPath.error = {};
-    Reject([&] { applyStore.OpenMovie(looseSource.c_str(), false, state.get(), invalidPath, loose.container,
-                                     readStock, nullptr, nullptr); },
+    Reject([&] { applyStore.OpenMovie(&workingName, false, nullptr, state.get(), invalidPath, loose.container,
+                                     readStock); },
            "Path rejected");
     Check(stockReads == 1 && !loose.container.document && !loose.container.services &&
           mm_movie_package_active_count(state.get()) == 0 && !mm_vfs_mounted(vfs.get(), "v3dmm"));
 
     applyStore.ActivateDefaultPackages(state.get(), access, nullptr, readStock);
     Check(stockReads == 1 && mm_movie_package_active_count(state.get()) == 1 && mm_vfs_mounted(vfs.get(), "v3dmm"));
-    Reject([&] { applyStore.OpenMovie(looseSource.c_str(), false, state.get(), access, loose.container,
-        []() -> MMVmmStockLibraries { throw std::runtime_error("Stock read failed"); }, nullptr, nullptr); }, "Stock read failed");
+    Reject([&] { applyStore.OpenMovie(&workingName, false, nullptr, state.get(), access, loose.container,
+        []() -> MMVmmStockLibraries { throw std::runtime_error("Stock read failed"); }); }, "Stock read failed");
     Check(!loose.container.document && mm_movie_package_active_count(state.get()) == 1 &&
           mm_vfs_mounted(vfs.get(), "v3dmm"));
 
-    Check(!applyStore.OpenMovie(looseSource.c_str(), false, state.get(), access, loose.container, readStock, nullptr, nullptr));
+    Check(!applyStore.OpenMovie(&workingName, false, nullptr, state.get(), access, loose.container, readStock));
     const std::unique_ptr<void, void (*)(void *)> looseDocument(loose.container.document, loose.container.services->release);
     const auto *looseSelection = mm_movie_package_selection(&loose);
     Check(stockReads == 2 && mm_movie_package_selection_count(looseSelection) == 1 &&
@@ -587,31 +586,48 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
 
     const auto truncated = (root / "studio-truncated.vmm").u8string();
     Write(fs::u8path(truncated), "v3dmm\1");
-    Reject([&] { applyStore.OpenMovie(truncated.c_str(), false, state.get(), access, loose.container,
-                                     readStock, nullptr, nullptr); }, "Truncated v3dmm data");
-    Reject([&] { applyStore.OpenMovie(looseSource.c_str(), true, state.get(), access, loose.container,
-                                     readStock, nullptr, nullptr); }, "Unsupported VMM signature or version");
+    MMNativeFilename bundleStorage{}, truncatedStorage{}, wrappedStorage{};
+    const auto bundleName = mm_native_filename_view(&bundleStorage);
+    const auto truncatedName = mm_native_filename_view(&truncatedStorage);
+    const auto wrappedName = mm_native_filename_view(&wrappedStorage);
+    Check(mm_native_filename_build_utf8(&bundleName, bundle.u8string().c_str(), MM_FILENAME_NIL));
+    Check(mm_native_filename_build_utf8(&truncatedName, truncated.c_str(), MM_FILENAME_NIL));
+    mm_filename_owned_copy(&wrappedName, &workingName, 1, nullptr);
+    Reject([&] { applyStore.OpenMovie(&emptyName, false, nullptr, state.get(), access, loose.container, readStock); },
+           "Movie path cannot be represented as UTF-8");
+    Reject([&] { applyStore.OpenMovie(&truncatedName, false, nullptr, state.get(), access, loose.container, readStock); },
+           "Truncated v3dmm data");
+    Reject([&] { applyStore.OpenMovie(&workingName, true, nullptr, state.get(), access, loose.container, readStock); },
+           "Unsupported VMM signature or version");
     Check(stockReads == 2 && loose.container.document == looseDocument.get() && mm_vfs_mounted(vfs.get(), "v3dmm"));
 
-    const auto bundleSource = bundle.u8string();
     MMMovieContainer wrapped{};
-    Reject([&] { applyStore.OpenMovie(bundleSource.c_str(), false, state.get(), access, wrapped,
-                                     readStock, nullptr, nullptr); }, "VMM working path is unavailable");
-    fs::path staged;
-    Reject([&] { applyStore.OpenMovie(bundleSource.c_str(), false, state.get(), access, wrapped, readStock, &staged,
-        [](void *context, const char *path) {
-            *static_cast<fs::path *>(context) = fs::u8path(path);
-            Check(fs::exists(*static_cast<fs::path *>(context)));
-            throw std::runtime_error("VMM filename rejected");
-        }); }, "VMM filename rejected");
-    Check(stockReads == 4 && !wrapped.document && !wrapped.services && !staged.empty() && !fs::exists(staged.parent_path()) &&
+    Reject([&] { applyStore.OpenMovie(&bundleName, false, nullptr, state.get(), access, wrapped, readStock); },
+           "VMM working path is unavailable");
+    auto incompatible = wrappedName;
+    incompatible.path.unit = 0;
+    Reject([&] { applyStore.OpenMovie(&bundleName, false, &incompatible, state.get(), access, wrapped, readStock); },
+           "VMM working path cannot be represented by the movie engine");
+    const auto workspace = applyStore.Root() / "work";
+    Check(stockReads == 4 && !wrapped.document && !wrapped.services && fs::is_empty(workspace) &&
           mm_vfs_mounted(vfs.get(), "v3dmm"));
-    Check(applyStore.OpenMovie(bundleSource.c_str(), false, state.get(), access, wrapped, readStock, &staged,
-        [](void *context, const char *path) { *static_cast<fs::path *>(context) = fs::u8path(path); }));
+
+    const std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> retryState(
+        mm_movie_package_state_create(vfs.get(), &host), mm_movie_package_state_close);
+    Check(bool(retryState));
+    invalidPath.error = {};
+    Reject([&] { applyStore.OpenMovie(&bundleName, false, &wrappedName, retryState.get(), invalidPath, wrapped, readStock); },
+           "Path rejected");
+    char stagedPath[MM_STRING_UTF8_MAX + 1];
+    Check(!wrapped.document && !wrapped.services && fs::is_empty(workspace) &&
+          mm_native_filename_utf8(&wrappedName, stagedPath, sizeof(stagedPath)) && fs::equivalent(fs::u8path(stagedPath), files.movie));
+
+    Check(applyStore.OpenMovie(&bundleName, false, &wrappedName, retryState.get(), access, wrapped, readStock));
     std::unique_ptr<void, void (*)(void *)> wrappedDocument(wrapped.document, wrapped.services->release);
-    Check(stockReads == 5 && wrapped.services->bundled(wrappedDocument.get()) && Read(staged) == movieBytes);
+    Check(stockReads == 6 && wrapped.services->bundled(wrappedDocument.get()) &&
+          mm_native_filename_utf8(&wrappedName, stagedPath, sizeof(stagedPath)) && Read(fs::u8path(stagedPath)) == movieBytes);
     wrappedDocument.reset();
-    Check(!fs::exists(staged.parent_path()));
+    Check(fs::is_empty(workspace));
 }
 
 void NativeMountTest(const fs::path &root, const fs::path &wide)
@@ -846,7 +862,7 @@ void CatalogTests(const fs::path &root)
         stock = 0;
         const MMI32 sources[] = {17, 23, 29};
         const auto admit = [&](const fs::path &source, bool required = true) {
-            return imports.AdmitMovie(source.u8string().c_str(), required, true, [] {
+            return imports.AdmitMovie(source.u8string().c_str(), required, [] {
                 ++stockReads;
                 return stock;
             }, output);

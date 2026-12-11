@@ -4422,6 +4422,9 @@ any archive lookup or staging.
 legacy counted filenames using the same native UTF-8 conversion as movie
 staging. The named save adapter reports a rejected extension before the
 package writer runs.
+The open operation also accepts native filename values. It builds the
+working name with `mm_native_filename_build_utf8` and copies it to the
+caller only after the package document takes ownership of the workspace.
 `vmm_dependencies.c` matches published Studio product IDs against configured
 stock source IDs using exact decimal spelling. The same availability set
 checks authored libraries during writable VMM open and emits saved stock

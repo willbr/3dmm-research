@@ -51087,3 +51087,20 @@ wide filename cross-compile on Windows. The seven Studio Options checks
 passed. Retail pack comparison matched eight Doraemon archives and 11,082
 Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-vmm-save-names`.
+
+### Native filename binding for Studio movie opens
+
+The V3DMM test checked an invalid original filename, a missing working
+filename, incompatible working filename storage and a rejected package
+mount. Failure preserved the previous working filename and removed any
+staging directory. A retry published the staged filename and closed it with
+the document. The Linux fixture also exercised opening a new loose movie
+and binding the bundled working name. Headless Studio opened loose and
+bundled movies and saved and reopened the bundled one.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64, including
+wide filename compilation on Windows. The seven Studio Options checks
+passed. Retail pack comparison matched eight Doraemon archives and 11,082
+Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-vmm-open-names`.

@@ -1,6 +1,7 @@
 /* Licensed under the MIT License. */
 #include "mm/vxp_selection.h"
 #include "mm/vxp_mount.h"
+#include "mm/native_movie_save.h"
 #include "mm/native_path.h"
 #include "mm/native_stage.h"
 #include "vxp_json.h"
@@ -1086,6 +1087,7 @@ typedef struct WritableAdmission
     const MMVxpWritableMovieServices *host;
     MMVxpWritableMovie movie;
     char *workspace_parent;
+    MMVxpMovieOpenNameError *missing_working;
 } WritableAdmission;
 
 static MMVmmDependencyList *create_stock_libraries(MMVmmStockLibraries stock)
@@ -1107,6 +1109,11 @@ static MMVmmResult admit_writable_packages(void *context, const MMVmmDependencyL
     (void)work;
     if (!host->read_stock(host->context, &stock))
         return MM_VMM_READ_FAILED;
+    if (admission->missing_working)
+    {
+        *admission->missing_working = MM_VXP_MOVIE_OPEN_NO_WORKING_NAME;
+        return MM_VMM_READ_FAILED;
+    }
     admission->movie.libraries = create_stock_libraries(stock);
     if (!admission->movie.libraries)
         return MM_VMM_NO_MEMORY;
@@ -1144,13 +1151,14 @@ void mm_vxp_writable_movie_close(MMVxpWritableMovie *movie)
     memset(movie, 0, sizeof(*movie));
 }
 
-MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const MMVxpWritableMovieServices *host,
-                                        MMVxpWritableMovie *out)
+static MMVmmResult admit_installed_movie(const char *source, int required, const MMVxpWritableMovieServices *host,
+                                         MMVxpWritableMovie *out, MMVxpMovieOpenNameError *missing_working)
 {
     WritableAdmission admission = {0};
     MMVmmAdmissionServices services = {NULL, "", MM_VMM_WRITABLE_CATALOG, NULL, admit_writable_packages};
     MMVmmResult result;
     admission.host = host;
+    admission.missing_working = missing_working;
     services.context = &admission;
     if (host->catalog)
         services.workspace_parent = writable_workspace_parent;
@@ -1165,6 +1173,12 @@ MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const
     else
         mm_vxp_writable_movie_close(&admission.movie);
     return result;
+}
+
+MMVmmResult mm_vxp_installed_admit_movie(const char *source, int required, const MMVxpWritableMovieServices *host,
+                                        MMVxpWritableMovie *out)
+{
+    return admit_installed_movie(source, required, host, out, NULL);
 }
 
 MMMoviePackageResult mm_vxp_writable_movie_activate(MMVxpWritableMovie *movie, MMMoviePackageState *state,
@@ -1256,23 +1270,37 @@ MMMoviePackageResult mm_vxp_installed_activate_defaults(MMVxpInstalledCatalog *c
     return status;
 }
 
-int mm_vxp_installed_open_movie(const char *source, int required, const MMVxpMovieOpenServices *services,
-    MMMoviePackageState *state, int *bundled, MMMovieContainer *out, MMVxpMovieOpenResult *result)
+int mm_vxp_installed_open_movie(const MMFilenameValue *original, int required, const MMFilenameValue *working,
+    const MMVxpMovieOpenServices *services, MMMoviePackageState *state, int *bundled, MMMovieContainer *out,
+    MMVxpMovieOpenResult *result)
 {
     const MMVxpWritableMovieServices *host = services->writable;
     MMVxpWritableMovie movie = {0};
+    MMNativeFilename storage = {0};
+    const MMFilenameValue staged = mm_native_filename_view(&storage);
+    char source[MM_STRING_UTF8_MAX + 1] = "";
     memset(result, 0, sizeof(*result));
     result->mount = MM_VFS_OK;
-    result->admission = mm_vxp_installed_admit_movie(source, required, host, &movie);
+    if (original && !mm_native_filename_utf8(original, source, sizeof(source)))
+    {
+        result->name_error = MM_VXP_MOVIE_OPEN_SOURCE_NAME;
+        return 0;
+    }
+    result->admission = admit_installed_movie(source, original && required, host, &movie,
+                                              working ? NULL : &result->name_error);
     if (result->admission == MM_VMM_NOT_BUNDLE)
         result->activation = mm_vxp_installed_activate_defaults(host->catalog, &host->selection, state,
-            services->mount_context, out, services->read_loose_stock, host->context, &result->defaults, &result->mount);
+            services->mount_context, out, host->read_stock, host->context, &result->defaults, &result->mount);
     else if (result->admission == MM_VMM_OK)
     {
-        if (!services->bind_working_path || services->bind_working_path(host->context, movie.bundle.archive.path))
-            result->activation = mm_vxp_writable_movie_activate(&movie, state, services->mount_context, out, &result->mount);
-        else
-            result->activation = MM_MOVIE_PACKAGE_RESOLVE_FAILED;
+        if (!working->state || !working->path.buffer || working->path.unit != staged.path.unit ||
+            !mm_native_filename_build_utf8(&staged, movie.bundle.archive.path, MM_FILENAME_NIL))
+        {
+            result->name_error = MM_VXP_MOVIE_OPEN_WORKING_NAME;
+            mm_vxp_writable_movie_close(&movie);
+            return 0;
+        }
+        result->activation = mm_vxp_writable_movie_activate(&movie, state, services->mount_context, out, &result->mount);
         mm_vxp_writable_movie_close(&movie);
     }
     else
@@ -1280,6 +1308,8 @@ int mm_vxp_installed_open_movie(const char *source, int required, const MMVxpMov
     if (result->activation != MM_MOVIE_PACKAGE_CHANGED && result->activation != MM_MOVIE_PACKAGE_UNCHANGED)
         return 0;
     *bundled = result->admission == MM_VMM_OK;
+    if (*bundled)
+        mm_filename_owned_copy(working, &staged, 1, NULL);
     return 1;
 }
 

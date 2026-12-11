@@ -23,6 +23,8 @@ void mm_native_movie_save_bind_paths(MMNativeMovieSavePaths *, MMNativeFilename 
 
 /* Encode a counted native filename into a terminated UTF-8 path. */
 int mm_native_filename_utf8(const MMFilenameValue *, char *, size_t capacity);
+/* Build a native filename from a UTF-8 path, keeping the prior value on failure. */
+int mm_native_filename_build_utf8(const MMFilenameValue *, const char *, MMI32 default_type);
 
 typedef struct MMNativeMovieSaveNames
 {

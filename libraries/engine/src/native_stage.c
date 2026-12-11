@@ -225,6 +225,19 @@ static int stage_path_to_native(const char *path, MMNativePathChar *output, size
     return 1;
 }
 
+int mm_native_filename_build_utf8(const MMFilenameValue *filename, const char *path, MMI32 default_type)
+{
+    MMNativeFilename storage = {0};
+    const MMFilenameValue candidate = mm_native_filename_view(&storage);
+    MMNativePathChar native[MM_STRING_MAX + 1];
+    if (!filename || !filename->state || !filename->path.buffer || filename->path.unit != candidate.path.unit ||
+        !path || !stage_path_to_native(path, native, sizeof(native) / sizeof(native[0])) ||
+        !mm_native_filename_build(&candidate, native, default_type))
+        return 0;
+    mm_filename_owned_copy(filename, &candidate, 1, NULL);
+    return 1;
+}
+
 MMNativeStage *mm_native_stage_open_movie(const MMBlockFileServices *files, const MMNativePathChar *destination,
                                          MMNativePathChar *output, size_t capacity, int *status)
 {
