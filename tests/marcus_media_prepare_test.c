@@ -360,6 +360,62 @@ static void test_media_installer(void)
     expect_installer(&test, name, MARCUS_INSTALLER_ZIP, "SR");
 }
 
+typedef struct InstallerCommandFixture
+{
+    size_t attempts, launch_at;
+    MarcusInstallerProcessResult launched;
+} InstallerCommandFixture;
+
+static MarcusInstallerProcessResult run_installer_command(void *context, const char *const *arguments)
+{
+    static const char *const programs[] = {"7z", "7zz", "C:/Program Files/7-Zip/7z.exe",
+                                          "C:/Program Files (x86)/7-Zip/7z.exe"};
+    static const char *const expected[] = {"e", "-tNsis", "-y", "-spd", "-ssc-", "-p-",
+        "-oC:/Media Cache/Stock Pack", "--", "C:/Private Stage/installer.exe",
+        "Stock Pack/Mixed Name.3TH", "Stock Pack/FIRST.3CN"};
+    InstallerCommandFixture *test = context;
+    size_t i;
+    CHECK(test->attempts < sizeof(programs) / sizeof(*programs));
+    CHECK(arguments[0] && !strcmp(arguments[0], programs[test->attempts++]));
+    for (i = 0; i < sizeof(expected) / sizeof(*expected); ++i)
+        CHECK(arguments[i + 1] && !strcmp(arguments[i + 1], expected[i]));
+    CHECK(!arguments[i + 1]);
+    return test->attempts == test->launch_at ? test->launched : MARCUS_INSTALLER_NOT_LAUNCHED;
+}
+
+static void test_installer_command(void)
+{
+    static const char *const archives[] = {"Mixed Name.3TH", "FIRST.3CN"};
+    static const struct InstallerCommandCase
+    {
+        size_t launch_at, attempts;
+        MarcusInstallerProcessResult launched;
+        MarcusInstallerCommandResult result;
+    } cases[] = {
+        {1, 1, MARCUS_INSTALLER_EXIT_OK, MARCUS_INSTALLER_COMMAND_OK},
+        {3, 3, MARCUS_INSTALLER_EXIT_OK, MARCUS_INSTALLER_COMMAND_OK},
+        {2, 2, MARCUS_INSTALLER_EXIT_FAILED, MARCUS_INSTALLER_COMMAND_FAILED},
+        {0, 4, MARCUS_INSTALLER_NOT_LAUNCHED, MARCUS_INSTALLER_COMMAND_UNAVAILABLE}};
+    MMStockExpansionDefinition pack = {"test", "Test", "Stock Pack", "TEST", 0, archives, 2};
+    InstallerCommandFixture test = {0, 0, MARCUS_INSTALLER_NOT_LAUNCHED};
+    const char *input = "C:/Private Stage/installer.exe", *output = "C:/Media Cache/Stock Pack";
+    size_t i;
+    for (i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
+    {
+        test.attempts = 0;
+        test.launch_at = cases[i].launch_at;
+        test.launched = cases[i].launched;
+        CHECK(marcus_run_community_installer(&pack, input, output, run_installer_command, &test) == cases[i].result);
+        CHECK(test.attempts == cases[i].attempts);
+    }
+
+    pack.archive_count = (size_t)-1;
+    test.attempts = 0;
+    CHECK(marcus_run_community_installer(&pack, input, output, run_installer_command, &test) ==
+          MARCUS_INSTALLER_COMMAND_MEMORY);
+    CHECK(!test.attempts);
+}
+
 int main(void)
 {
     static const char loose[] = "beside base.iso;workspace base.iso;";
@@ -420,5 +476,6 @@ int main(void)
            "beside frankie.zip;workspace frankie.zip;prepare base;publish media;");
     test_media_pack();
     test_media_installer();
+    test_installer_command();
     return 0;
 }

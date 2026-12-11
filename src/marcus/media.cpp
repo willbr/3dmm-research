@@ -12,7 +12,6 @@
 #include <random>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 namespace
 {
@@ -112,39 +111,38 @@ void ExtractInstaller(const fs::path &archive, const char *memberName, const fs:
     }
 }
 
+MarcusInstallerProcessResult RunInstallerProcess(void *, const char *const *arguments)
+{
+    const auto properties = SDL_CreateProperties();
+    SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<const char **>(arguments));
+    SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+    auto process = SDL_CreateProcessWithProperties(properties);
+    SDL_DestroyProperties(properties);
+    if (!process)
+        return MARCUS_INSTALLER_NOT_LAUNCHED;
+    int status = -1;
+    const auto exited = SDL_WaitProcess(process, true, &status);
+    SDL_DestroyProcess(process);
+    return exited && status == 0 ? MARCUS_INSTALLER_EXIT_OK : MARCUS_INSTALLER_EXIT_FAILED;
+}
+
 void ExtractCommunity(const MMStockExpansionDefinition &pack, const fs::path &archive, const char *memberName,
                       const fs::path &staging, const fs::path &output)
 {
     const auto installer = staging / "installer.exe";
     ExtractInstaller(archive, memberName, installer);
-    const auto input = installer.u8string();
-    const auto destination = "-o" + output.u8string();
-    std::vector<std::string> names;
-    for (std::size_t i = 0; i < pack.archive_count; ++i)
-        names.push_back(std::string(pack.source_title) + "/" + pack.archives[i]);
-    const char *programs[] = {"7z", "7zz", "C:/Program Files/7-Zip/7z.exe", "C:/Program Files (x86)/7-Zip/7z.exe"};
-    for (const auto *program : programs)
+    const auto input = installer.u8string(), destination = output.u8string();
+    switch (marcus_run_community_installer(&pack, input.c_str(), destination.c_str(), RunInstallerProcess, nullptr))
     {
-        std::vector<const char *> args{program, "e", "-tNsis", "-y", "-spd", "-ssc-", "-p-", destination.c_str(),
-                                       "--", input.c_str()};
-        for (const auto &name : names)
-            args.push_back(name.c_str());
-        args.push_back(nullptr);
-        const auto properties = SDL_CreateProperties();
-        SDL_SetPointerProperty(properties, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args.data());
-        SDL_SetBooleanProperty(properties, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
-        auto process = SDL_CreateProcessWithProperties(properties);
-        SDL_DestroyProperties(properties);
-        if (!process)
-            continue;
-        int status = -1;
-        const auto exited = SDL_WaitProcess(process, true, &status);
-        SDL_DestroyProcess(process);
-        if (!exited || status != 0)
-            throw std::runtime_error("7-Zip could not read the " + std::string(pack.label) + " installer");
+    case MARCUS_INSTALLER_COMMAND_OK:
         return;
+    case MARCUS_INSTALLER_COMMAND_MEMORY:
+        throw std::bad_alloc();
+    case MARCUS_INSTALLER_COMMAND_UNAVAILABLE:
+        throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.label) + " ZIP");
+    case MARCUS_INSTALLER_COMMAND_FAILED:
+        throw std::runtime_error("7-Zip could not read the " + std::string(pack.label) + " installer");
     }
-    throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.label) + " ZIP");
 }
 
 template<class Prepare> struct PackHost

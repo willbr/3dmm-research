@@ -49781,3 +49781,28 @@ hashes. Both hosts matched the prior storyboard VMM seek pixels and 32
 retained retail scene-cut positions. Studio matched all four retail sound
 requests. Marcus was relaunched after an x64 relink without debug symbols.
 Evidence is in `tmp/c89-marcus-installer`.
+
+### Build Marcus community installer commands in C89 (11 December 2026)
+
+The headless command test checked all four executable candidates, the
+argument order, paths with spaces, the exact stock archive filters, and
+the end of the search after a reported exit failure. It passed on Windows
+x64 and x86 and Linux x64 under QEMU. The source and tests also compiled
+in strict C89 mode for arm64 macOS.
+
+Native probes from `63e84aa2` and the rebuilt importer matched the
+executable and arguments when `7z` was missing and `7zz` was present.
+With both present, a child exit stopped the search in both builds. SDL's
+background wait still reported status zero for a nonzero child exit. The
+subsequent archive check rejected the incomplete pack. Both builds also
+reported the same error when all executable candidates were unavailable.
+Cold imports from the original Nickelodeon and Frankie ZIPs matched all
+10 and 16 archive hashes respectively.
+
+Sixteen selected x64 CTests and thirteen x86 CTests passed. All seven Studio
+stock expansion workflow checks and nine V3DMM workflow checks passed.
+Five VMM exports matched dependency names, order and archive hashes.
+Both hosts matched the prior storyboard VMM seek pixels and 32 retained
+retail scene-cut positions. Studio matched all four retail sound requests.
+Marcus was relaunched after an x64 relink without debug symbols. Evidence
+is in `tmp/c89-marcus-installer-command`.

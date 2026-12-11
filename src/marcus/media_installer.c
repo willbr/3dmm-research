@@ -1,5 +1,6 @@
 #include "media_installer.h"
 #include <stdlib.h>
+#include <string.h>
 
 typedef struct InstallerOutput
 {
@@ -67,5 +68,78 @@ MarcusInstallerResult marcus_extract_installer(const char *member, const MarcusI
         mm_zip_close(zip);
     }
     free(bytes);
+    return result;
+}
+
+static char *join_argument(const char *prefix, const char *separator, const char *suffix)
+{
+    const size_t first = strlen(prefix), second = strlen(separator), last = strlen(suffix) + 1;
+    char *argument;
+    if (first > (size_t)-1 - second || first + second > (size_t)-1 - last)
+        return NULL;
+    argument = malloc(first + second + last);
+    if (argument)
+    {
+        memcpy(argument, prefix, first);
+        memcpy(argument + first, separator, second);
+        memcpy(argument + first + second, suffix, last);
+    }
+    return argument;
+}
+
+static MarcusInstallerCommandResult run_installer(const char **arguments, MarcusInstallerRun run, void *context)
+{
+    static const char *const programs[] = {"7z", "7zz", "C:/Program Files/7-Zip/7z.exe",
+                                          "C:/Program Files (x86)/7-Zip/7z.exe"};
+    size_t i;
+    for (i = 0; i < sizeof(programs) / sizeof(*programs); ++i)
+    {
+        MarcusInstallerProcessResult result;
+        arguments[0] = programs[i];
+        result = run(context, arguments);
+        if (result != MARCUS_INSTALLER_NOT_LAUNCHED)
+            return result == MARCUS_INSTALLER_EXIT_OK ? MARCUS_INSTALLER_COMMAND_OK : MARCUS_INSTALLER_COMMAND_FAILED;
+    }
+    return MARCUS_INSTALLER_COMMAND_UNAVAILABLE;
+}
+
+MarcusInstallerCommandResult marcus_run_community_installer(const MMStockExpansionDefinition *pack, const char *input,
+                                                            const char *output, MarcusInstallerRun run, void *context)
+{
+    static const char *const switches[] = {"e", "-tNsis", "-y", "-spd", "-ssc-", "-p-"};
+    const size_t destination = 1 + sizeof(switches) / sizeof(*switches);
+    const size_t first_archive = destination + 3;
+    const char **arguments;
+    char *output_option;
+    size_t i;
+    MarcusInstallerCommandResult result = MARCUS_INSTALLER_COMMAND_MEMORY;
+    if (pack->archive_count > (size_t)-1 / sizeof(*arguments) - first_archive - 1)
+        return result;
+    arguments = malloc((first_archive + pack->archive_count + 1) * sizeof(*arguments));
+    if (!arguments)
+        return result;
+    output_option = join_argument("-o", "", output);
+    if (output_option)
+    {
+        memcpy(arguments + 1, switches, sizeof(switches));
+        arguments[destination] = output_option;
+        arguments[destination + 1] = "--";
+        arguments[destination + 2] = input;
+        for (i = 0; i < pack->archive_count; ++i)
+        {
+            arguments[first_archive + i] = join_argument(pack->source_title, "/", pack->archives[i]);
+            if (!arguments[first_archive + i])
+                break;
+        }
+        if (i == pack->archive_count)
+        {
+            arguments[first_archive + i] = NULL;
+            result = run_installer(arguments, run, context);
+        }
+        while (i)
+            free((void *)arguments[first_archive + --i]);
+    }
+    free(output_option);
+    free(arguments);
     return result;
 }

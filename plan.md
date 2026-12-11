@@ -6329,10 +6329,16 @@ shared ZIP reader. It preserves the 64 MiB archive and member limits, the
 case-insensitive full-name lookup, and the diagnostics for an inadmissible
 member or a failed extraction. Marcus supplies the native file streams.
 
-Next, move community installer command construction and executable selection
-into C89. Preserve the 7-Zip executable search order, the exact stock archive
-arguments and the distinction between launch and exit failures. Marcus
-supplies native path encoding and process execution.
+C89 now builds the community installer arguments from the stock catalogue
+and selects 7-Zip in the existing search order. It tries another executable
+only after a launch failure. Marcus supplies native path encoding and SDL
+process services. SDL background waits still report exit status zero, and
+the pack cache checks that the required archives were produced.
+
+Next, move Marcus's final media output formatting into C89. Preserve the
+bounded resource and content paths, the description order and the existing
+capacity diagnostics. Marcus supplies native path conversion and the media
+marker write.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

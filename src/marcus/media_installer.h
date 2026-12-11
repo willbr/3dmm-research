@@ -2,6 +2,7 @@
 #define MARCUS_MEDIA_INSTALLER_H
 
 #include "mm/zip.h"
+#include "mm/stock_content.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -30,6 +31,26 @@ typedef struct MarcusInstallerServices
 } MarcusInstallerServices;
 
 MarcusInstallerResult marcus_extract_installer(const char *member, const MarcusInstallerServices *);
+
+typedef enum MarcusInstallerProcessResult
+{
+    MARCUS_INSTALLER_NOT_LAUNCHED, MARCUS_INSTALLER_EXIT_OK, MARCUS_INSTALLER_EXIT_FAILED
+} MarcusInstallerProcessResult;
+
+/* Borrow the NUL-terminated argument vector until the callback returns.
+ * A failed wait is reported as a failed exit after launching. */
+typedef MarcusInstallerProcessResult (*MarcusInstallerRun)(void *, const char *const *arguments);
+
+typedef enum MarcusInstallerCommandResult
+{
+    MARCUS_INSTALLER_COMMAND_OK, MARCUS_INSTALLER_COMMAND_MEMORY, MARCUS_INSTALLER_COMMAND_UNAVAILABLE,
+    MARCUS_INSTALLER_COMMAND_FAILED
+} MarcusInstallerCommandResult;
+
+/* Paths are encoded by the host. Pass only the requested stock members to
+ * the installer reader. Retry another executable only on a failed launch. */
+MarcusInstallerCommandResult marcus_run_community_installer(const MMStockExpansionDefinition *, const char *input,
+                                                            const char *output, MarcusInstallerRun, void *);
 
 #ifdef __cplusplus
 }

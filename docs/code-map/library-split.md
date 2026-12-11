@@ -3611,7 +3611,10 @@ stage cleanup. The host supplies directory scans and native file operations.
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size
 limit. The bounded extraction checks the payload length and CRC while the
-host supplies native file streams and starts 7-Zip.
+host supplies native file streams. C89 also builds the 7-Zip argument vector
+and selects the executable, retrying after a failed launch. Marcus supplies
+the native paths and SDL process binding. Background waits retain SDL's
+zero exit status, and pack admission verifies the resulting files.
 
 Marcus's C89 stock mount step detects retail media, reads the Studio
 preferences snapshot and applies the shared stock precedence rules.
