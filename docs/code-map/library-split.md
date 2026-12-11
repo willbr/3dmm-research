@@ -595,6 +595,10 @@ source lookup. It also checks external installations against the expected
 archive set using immediate regular filenames. `mm-native-content` supplies
 the UTF-8 probes and reader. Studio and Marcus share the reader for directory
 mounts, with the mount order set by their respective stock policies.
+Studio's retail root discovery also uses `mm-native-content`. It supplies
+the root and archive probes and streams child directories in native order
+to the retail mount policy in `stock_content.c`, which Marcus also uses for
+direct mounts.
 `managed_runtime.c` imports stock source IDs before initial inspection
 and save. It borrows the existing product catalogue in enumeration order
 and retains the last valid ID per stock expansion. `stock_content.c`

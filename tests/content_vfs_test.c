@@ -395,13 +395,13 @@ static int retail_file(void *context, const char *name)
     RetailCase *test = context;
     return !strcmp(name, "BKGDS.3CN") ? test->upper : test->lower;
 }
-static int retail_child(void *context, const char **name)
+static int retail_children(void *context, MMStockRetailVisit *visit, void *visitor)
 {
     static const char *const children[] = {"Expansions", "3D Movie Maker", "3DMovie", "3DMM"};
     RetailCase *test = context;
-    if (test->scanned == 4)
-        return 0;
-    *name = children[test->scanned++];
+    while (test->scanned < (int)(sizeof(children) / sizeof(*children)))
+        if (!visit(visitor, children[test->scanned++]))
+            return 0;
     return 1;
 }
 static int retail_mount(void *context, const char *child, const char *source)
@@ -422,7 +422,7 @@ static int retail_mount(void *context, const char *child, const char *source)
 static int retail_mounts(void)
 {
     RetailCase test = {0};
-    MMStockRetailMount host = {NULL, retail_root, retail_file, retail_child, retail_mount};
+    MMStockRetailMount host = {NULL, retail_root, retail_file, retail_children, retail_mount};
     host.context = &test;
     CHECK(mm_stock_mount_retail(MM_STOCK_RETAIL_DISCOVER, &host) && !test.direct && !test.scanned);
     test.root = 1;

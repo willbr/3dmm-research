@@ -114,29 +114,40 @@ int mm_stock_mount_expansion(MMStockLayout layout, int enabled, int remove, cons
     return mount_directory(host, MM_STOCK_ADJACENT, folder, title, folder) >= 0;
 }
 
+static const char retail_source[] = "3dmovie";
+
+typedef struct RetailChildren
+{
+    const MMStockRetailMount *host;
+    int mounted;
+} RetailChildren;
+
+static int mount_retail_child(void *context, const char *child)
+{
+    RetailChildren *children = context;
+    char key[sizeof(retail_source)];
+    if (mm_vfs_source_key(child, NULL, key, sizeof(key)) && !strcmp(key, retail_source))
+        children->mounted = children->host->mount(children->host->context, child, retail_source);
+    return children->mounted == 0;
+}
+
 int mm_stock_mount_retail(MMStockRetailLayout layout, const MMStockRetailMount *host)
 {
-    static const char retail[] = "3dmovie";
-    const char *child;
-    char key[sizeof(retail)];
+    RetailChildren children;
     int status = host->root_exists(host->context);
     if (status <= 0)
         return status == 0;
     if (layout == MM_STOCK_RETAIL_DIRECT)
-        return host->mount(host->context, NULL, retail) >= 0;
+        return host->mount(host->context, NULL, retail_source) >= 0;
     status = host->file_exists(host->context, "BKGDS.3CN");
     if (!status)
         status = host->file_exists(host->context, "bkgds.3cn");
     if (status)
-        return status > 0 && host->mount(host->context, NULL, retail) >= 0;
-    while ((status = host->next_directory(host->context, &child)) > 0)
-        if (mm_vfs_source_key(child, NULL, key, sizeof(key)) && !strcmp(key, retail))
-        {
-            status = host->mount(host->context, child, retail);
-            if (status)
-                return status > 0;
-        }
-    return status == 0;
+        return status > 0 && host->mount(host->context, NULL, retail_source) >= 0;
+    children.host = host;
+    children.mounted = 0;
+    status = host->scan_directories(host->context, mount_retail_child, &children);
+    return status >= 0 && children.mounted >= 0;
 }
 
 static unsigned char product_byte(const void *units, unsigned unit, size_t index)

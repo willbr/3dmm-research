@@ -211,6 +211,96 @@ static void test_external_directory(void)
     CHECK(mm_native_stage_remove_tree(workspace));
 }
 
+static void expect_retail_mount(const char *root, MMStockRetailLayout layout, const char *name, const char *location,
+                                const char *excluded)
+{
+    MMVfs *vfs = mm_vfs_create(NULL);
+    const char *mounted;
+    CHECK(vfs && mm_vfs_mount_retail_utf8(vfs, root, layout, NULL, NULL) == MM_VFS_OK);
+    if (name)
+    {
+        char *expected = mm_native_normalized_path_utf8(location);
+        mounted = mm_vfs_resolve(vfs, "3dmovie", name);
+        CHECK(expected && mounted && !strcmp(mounted, expected));
+        free(expected);
+    }
+    else
+        CHECK(!mm_vfs_mounted(vfs, "3dmovie"));
+    if (excluded)
+        CHECK(!mm_vfs_resolve(vfs, "3dmovie", excluded));
+    mm_vfs_destroy(vfs);
+}
+
+static int first_retail_fixture(void *context, const char *name)
+{
+    int *first = context;
+    if (!strcmp(name, "3D Movie Maker"))
+        *first = 1;
+    else if (!strcmp(name, "3DMovie"))
+        *first = 2;
+    return !*first;
+}
+
+#ifndef _WIN32
+static void retail_probe_failure(void *context, MMNativeScanOperation operation, const char *path, int error)
+{
+    int *reported = context;
+    CHECK(operation == MM_NATIVE_SCAN_ENTRY && path && error);
+    ++*reported;
+}
+#endif
+
+static void test_native_retail_directory(void)
+{
+    char root[1024], title[1024], alias[1024], unrelated[1024], root_file[1024], title_file[1024], alias_file[1024];
+    char sentinel[1024];
+    int status, first = 0;
+    MMNativeStage *workspace = mm_native_stage_open(".", "retail-content-", NULL, &status);
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK);
+    iso_fixture_path(root, sizeof(root), mm_native_stage_directory(workspace), "roots-\xc3\xa9");
+    expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, NULL, NULL, NULL);
+    iso_fixture_path(title, sizeof(title), root, "3D Movie Maker");
+    iso_fixture_path(alias, sizeof(alias), root, "3DMovie");
+    iso_fixture_path(unrelated, sizeof(unrelated), root, "Expansions");
+    CHECK(mm_native_directory_ensure_utf8(title, NULL) == 1);
+    CHECK(mm_native_directory_ensure_utf8(alias, NULL) == 1);
+    CHECK(mm_native_directory_ensure_utf8(unrelated, NULL) == 1);
+    iso_fixture_path(sentinel, sizeof(sentinel), unrelated, "ignored.3cn");
+    write_pack_fixture(sentinel, "ignored");
+    iso_fixture_path(root_file, sizeof(root_file), root, "root.3cn");
+    write_pack_fixture(root_file, "explicit root");
+    expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, NULL, NULL, NULL);
+    expect_retail_mount(root, MM_STOCK_RETAIL_DIRECT, "root.3cn", root_file, "ignored.3cn");
+
+    iso_fixture_path(title_file, sizeof(title_file), title, "title.3cn");
+    iso_fixture_path(alias_file, sizeof(alias_file), alias, "alias.3th");
+    write_pack_fixture(alias_file, "alias directory");
+    expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, "alias.3th", alias_file, "root.3cn");
+    write_pack_fixture(title_file, "title directory");
+    CHECK(mm_native_visit_entries_utf8(root, first_retail_fixture, NULL, &first) == 0 && first);
+    if (first == 1)
+        expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, "title.3cn", title_file, "alias.3th");
+    else
+        expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, "alias.3th", alias_file, "title.3cn");
+
+    iso_fixture_path(sentinel, sizeof(sentinel), root, "bkgds.3cn");
+    write_pack_fixture(sentinel, "base archive");
+    expect_retail_mount(root, MM_STOCK_RETAIL_DISCOVER, "bkgds.3cn", sentinel, "alias.3th");
+#ifndef _WIN32
+    {
+        int reported = 0;
+        MMVfs *vfs = mm_vfs_create(NULL);
+        iso_fixture_path(sentinel, sizeof(sentinel), unrelated, "loop");
+        CHECK(symlink("loop", sentinel) == 0);
+        CHECK(vfs && mm_vfs_mount_retail_utf8(vfs, unrelated, MM_STOCK_RETAIL_DISCOVER,
+                                              retail_probe_failure, &reported) == MM_VFS_IO);
+        CHECK(reported == 1 && !mm_vfs_mounted(vfs, "3dmovie"));
+        mm_vfs_destroy(vfs);
+    }
+#endif
+    CHECK(mm_native_stage_remove_tree(workspace));
+}
+
 typedef struct FolderFixture
 {
     const char *path;
@@ -1042,6 +1132,7 @@ int main(void)
     test_generation_paths();
     test_directory_publication();
     test_external_directory();
+    test_native_retail_directory();
     test_folder_admission();
     test_pack_inspection_and_retirement();
     test_iso_staging();

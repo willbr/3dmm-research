@@ -6575,8 +6575,13 @@ directory before the short name and displays unavailable candidates with an
 incomplete archive set. Studio and Marcus use the same native file reader to
 mount directory contents while retaining their respective mount precedence.
 
-Next, move Studio's retail root and child-directory discovery into the
-native C89 content adapter.
+Studio now discovers and mounts the retail directory through the native C89
+content adapter. The shared stock policy keeps explicit roots direct, checks
+for the base archive before searching child directories, and visits retail
+aliases in the filesystem's enumeration order.
+
+Next, move the directory VFS read-at provider from C++ streams to native C89
+input handles while preserving wide offsets and open file lifetimes.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

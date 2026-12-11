@@ -72,6 +72,128 @@ int mm_vfs_read_directory_utf8(const char *directory, MMVfsVisit *visit, void *v
     return scanned == 1 || reader.result != MM_VFS_OK ? reader.result : MM_VFS_IO;
 }
 
+typedef struct RetailDirectory
+{
+    MMVfs *vfs;
+    const char *root;
+    MMNativeContentError report;
+    void *diagnostics;
+    int result;
+} RetailDirectory;
+
+static void retail_error(RetailDirectory *retail, MMNativeScanOperation operation, const char *path, int error)
+{
+    retail->result = MM_VFS_IO;
+    if (retail->report)
+        retail->report(retail->diagnostics, operation, path, error);
+}
+
+static int retail_root(void *context)
+{
+    RetailDirectory *retail = context;
+    int error, found = mm_native_path_is_directory_utf8(retail->root, &error);
+    if (found < 0)
+        retail_error(retail, MM_NATIVE_SCAN_STATUS, retail->root, error);
+    return found;
+}
+
+static int retail_file(void *context, const char *name)
+{
+    RetailDirectory *retail = context;
+    char *path = mm_native_child_path_utf8(retail->root, name);
+    int found, error;
+    if (!path)
+    {
+        retail->result = MM_VFS_MEMORY;
+        return -1;
+    }
+    found = mm_native_path_exists_utf8(path, &error);
+    if (found < 0)
+        retail_error(retail, MM_NATIVE_SCAN_STATUS, path, error);
+    free(path);
+    return found;
+}
+
+typedef struct RetailScan
+{
+    RetailDirectory *retail;
+    MMStockRetailVisit *visit;
+    void *visitor;
+} RetailScan;
+
+static int visit_retail_directory(void *context, const char *name)
+{
+    RetailScan *scan = context;
+    RetailDirectory *retail = scan->retail;
+    char *path = mm_native_child_path_utf8(retail->root, name);
+    int found, error;
+    if (!path)
+    {
+        retail->result = MM_VFS_MEMORY;
+        return 0;
+    }
+    found = mm_native_path_is_directory_utf8(path, &error);
+    if (found < 0)
+        retail_error(retail, MM_NATIVE_SCAN_ENTRY, path, error);
+    free(path);
+    return found == 0 || (found > 0 && scan->visit(scan->visitor, name));
+}
+
+static void retail_scan_error(void *context, MMNativeScanOperation operation, const char *leaf, int error)
+{
+    RetailScan *scan = context;
+    (void)leaf;
+    retail_error(scan->retail, operation, scan->retail->root, error);
+}
+
+static int scan_retail_directories(void *context, MMStockRetailVisit *visit, void *visitor)
+{
+    RetailDirectory *retail = context;
+    RetailScan scan;
+    int scanned;
+    scan.retail = retail;
+    scan.visit = visit;
+    scan.visitor = visitor;
+    scanned = mm_native_visit_entries_utf8(retail->root, visit_retail_directory, retail_scan_error, &scan);
+    return retail->result == MM_VFS_OK ? scanned : -1;
+}
+
+static int read_retail(void *context, const char *path, MMVfsVisit *visit, void *visitor)
+{
+    const RetailDirectory *retail = context;
+    return mm_vfs_read_directory_utf8(path, visit, visitor, retail->report, retail->diagnostics);
+}
+
+static int mount_retail(void *context, const char *child, const char *source)
+{
+    RetailDirectory *retail = context;
+    char *path = child ? mm_native_child_path_utf8(retail->root, child) : NULL;
+    if (child && !path)
+    {
+        retail->result = MM_VFS_MEMORY;
+        return -1;
+    }
+    retail->result = mm_vfs_mount_directory(retail->vfs, source, child ? path : retail->root, read_retail, retail);
+    free(path);
+    return retail->result == MM_VFS_OK ? (!child || mm_vfs_mounted(retail->vfs, source)) : -1;
+}
+
+int mm_vfs_mount_retail_utf8(MMVfs *vfs, const char *root, MMStockRetailLayout layout,
+                             MMNativeContentError report, void *diagnostics)
+{
+    RetailDirectory retail;
+    MMStockRetailMount services = {NULL, retail_root, retail_file, scan_retail_directories, mount_retail};
+    int success;
+    retail.vfs = vfs;
+    retail.root = root;
+    retail.report = report;
+    retail.diagnostics = diagnostics;
+    retail.result = MM_VFS_OK;
+    services.context = &retail;
+    success = mm_stock_mount_retail(layout, &services);
+    return success || retail.result != MM_VFS_OK ? retail.result : MM_VFS_IO;
+}
+
 typedef struct ExternalDirectory
 {
     const char *root;

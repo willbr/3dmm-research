@@ -59,15 +59,17 @@ typedef enum MMStockRetailLayout
     MM_STOCK_RETAIL_DIRECT, MM_STOCK_RETAIL_DISCOVER
 } MMStockRetailLayout;
 
+typedef int MMStockRetailVisit(void *, const char *child);
+
 typedef struct MMStockRetailMount
 {
     void *context;
-    /* Probes and enumeration return positive for a match, zero for absence
-     * or end, and negative on error. Enumeration borrows the next directory
-     * name until the next advance. */
+    /* Probes return positive for a match, zero for absence, negative on error. */
     int (*root_exists)(void *);
     int (*file_exists)(void *, const char *name);
-    int (*next_directory)(void *, const char **name);
+    /* Visit immediate child directories in host order, lending each name.
+     * Return one on completion, zero when the visitor stops, minus one on error. */
+    int (*scan_directories)(void *, MMStockRetailVisit *, void *visitor);
     /* A NULL child selects the root. Return the same status as MMStockMount. */
     int (*mount)(void *, const char *child, const char *source);
 } MMStockRetailMount;

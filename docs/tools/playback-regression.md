@@ -50809,3 +50809,22 @@ All seven headless Studio Options checks passed using the local Nickelodeon
 reference directory, the retail Doraemon ISO and synthetic Frankie archives.
 Evidence is in `tmp/c89-external-directory`. Temporary retail, build, Options
 and playback working files were removed after verification.
+
+### Studio retail directory discovery in C89
+
+The native filesystem test checked a UTF-8 retail root, a direct mount, root
+archive precedence, and fallback through matching children in native directory
+order. The Linux run also checked that an entry whose status query fails leaves
+the VFS unmounted. The selected Windows test groups passed on x64 (51 tests)
+and x86 (22 tests). Strict C89 cross-checks passed for Windows x86, Linux x64,
+and macOS arm64, and the Studio adapter passed its macOS arm64 syntax check.
+
+The prior and rebuilt Studio pack tests produced identical results for all
+eight Doraemon archives and 11,082 reconstructed Nickelodeon chunks. All seven
+headless Studio Options checks passed with the local Nickelodeon reference
+directory, retail Doraemon ISO, and synthetic Frankie archives. SDL Studio and
+headless Marcus matched three seeks and all 240 authored playback positions
+on Text Acid using the retail base-game ISO.
+
+Evidence is in `tmp/c89-retail-directory`. The retail comparison, Options
+workflow, and playback smoke test removed their working directories.

@@ -17,6 +17,11 @@ typedef void (*MMNativeContentError)(void *, MMNativeScanOperation, const char *
 int mm_vfs_read_directory_utf8(const char *directory, MMVfsVisit *, void *visitor,
                                MMNativeContentError, void *diagnostics);
 
+/* Mount the retail source using the stock direct or discovery policy.
+ * Discover alias-matched children in native directory order. A missing root
+ * or a scan with no mountable retail content returns MM_VFS_OK. */
+int mm_vfs_mount_retail_utf8(MMVfs *, const char *root, MMStockRetailLayout, MMNativeContentError, void *diagnostics);
+
 /* Inspect the stock pack under root, preferring its title directory. On
  * success, return the chosen UTF-8 path (free with free()), or NULL if both
  * directories are missing. Leave both outputs unchanged on an MM_VFS error. */
