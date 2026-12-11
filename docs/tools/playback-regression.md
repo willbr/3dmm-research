@@ -49408,3 +49408,22 @@ storyboard VMM seek image and matched the 32 retained retail scene-cut
 frame positions. Studio matched all four retail sound requests. The new
 coordinator compiled in strict C89 mode for Windows x86 and Linux x64.
 Marcus was relaunched. Evidence is in `tmp/c89-managed-runtime`.
+
+### Move managed pack edit state into C89 (11 December 2026)
+
+The C edit session owns draft preferences, removal undo and stage state.
+The runtime test covered initial enable state, a rejected duplicate
+install, failed staging and discard, undo, and cancel after a failed
+settings save. A Windows Studio run locked the private settings file's
+write lock after staging. Cancel removed the generation that had already
+published. In a second attempt, unlocking settings and retrying saved the
+same generation.
+
+Seven selected x64 tests and five x86 tests passed. All seven Studio stock
+expansion workflow checks passed, including the new check for removing a
+staged pack before saving. The nine V3DMM workflow checks passed, and five
+exports retained dependency names, order and archive hashes. Both hosts
+matched the prior storyboard VMM seek image and all 32 retained retail
+scene-cut positions. Studio matched all four retail sound requests.
+The coordinator compiled in strict C89 mode for Windows x86 and Linux x64.
+Marcus was relaunched. Evidence is in `tmp/c89-managed-edits`.

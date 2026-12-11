@@ -19,7 +19,8 @@ typedef struct Fixture
     char calls[32];
     size_t steps;
     int pending[MM_STOCK_EXPANSION_COUNT], staged[MM_STOCK_EXPANSION_COUNT];
-    MMStockExpansion publish_fail, remove_pending, inspect_fail;
+    MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT];
+    MMStockExpansion stage_fail, discard_fail, publish_fail, remove_pending, inspect_fail;
     int save_fail;
 } Fixture;
 
@@ -37,6 +38,30 @@ static void expect(Fixture *fixture, const char *calls)
     CHECK(!strcmp(fixture->calls, calls));
     fixture->steps = 0;
     fixture->calls[0] = '\0';
+}
+
+static int stage(void *context, MMStockExpansion pack, char *generation)
+{
+    Fixture *fixture = (Fixture *)context;
+    static const char name[] = "g-0123456789abcdef0123456789abcdef";
+    record(fixture, (char)('0' + pack));
+    CHECK(!fixture->staged[pack]);
+    if (pack == fixture->stage_fail)
+        return 0;
+    memcpy(generation, name, sizeof(name));
+    fixture->pending[pack] = fixture->staged[pack] = 1;
+    return 1;
+}
+
+static int discard(void *context, MMStockExpansion pack)
+{
+    Fixture *fixture = (Fixture *)context;
+    record(fixture, (char)('a' + pack));
+    CHECK(fixture->staged[pack]);
+    if (pack == fixture->discard_fail)
+        return 0;
+    fixture->pending[pack] = fixture->staged[pack] = 0;
+    return 1;
 }
 
 static int publish(void *context, MMStockExpansion pack)
@@ -57,6 +82,15 @@ static int save(void *context)
     return !fixture->save_fail;
 }
 
+static int save_edits(void *context, const MMManagedPreference *rows)
+{
+    Fixture *fixture = (Fixture *)context;
+    if (!save(context))
+        return 0;
+    memcpy(fixture->saved, rows, sizeof(fixture->saved));
+    return 1;
+}
+
 static void retire(void *context, MMStockExpansion pack)
 {
     Fixture *fixture = (Fixture *)context;
@@ -67,23 +101,92 @@ static void retire(void *context, MMStockExpansion pack)
 
 static void test_commit(void)
 {
-    Fixture fixture = {
-        {0}, 0, {1, 1, 1}, {1, 1, 1}, MM_STOCK_DORAEMON, MM_STOCK_UNKNOWN_EXPANSION, MM_STOCK_UNKNOWN_EXPANSION, 1};
-    MMManagedCommitServices services = {NULL, publish, save, retire};
+    const MMManagedPreference settings[MM_STOCK_EXPANSION_COUNT] = {{"", 1, 0, 3}, {"", 1, 0, 4}, {"", 1, 0, 5}};
+    const int enabled[MM_STOCK_EXPANSION_COUNT] = {1, 1, 1};
+    Fixture fixture = {0};
+    MMManagedEdits edits;
+    MMManagedCommitServices services = {NULL, publish, save_edits, retire};
     services.context = &fixture;
+    fixture.stage_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    fixture.publish_fail = MM_STOCK_DORAEMON;
+    fixture.save_fail = 1;
+    mm_managed_edits_init(&edits, settings, enabled);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_NICK, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_FRANKIE, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    expect(&fixture, "012");
 
-    CHECK(!mm_managed_commit(fixture.pending, &services));
+    CHECK(!mm_managed_edits_commit(&edits, &services));
     expect(&fixture, "AB");
     CHECK(fixture.staged[0] && fixture.staged[1] && fixture.staged[2]);
+    CHECK(edits.stages[0] == MM_MANAGED_STAGE_PUBLISHED && edits.stages[1] == MM_MANAGED_STAGE_PENDING &&
+          edits.stages[2] == MM_MANAGED_STAGE_PENDING);
     fixture.publish_fail = MM_STOCK_UNKNOWN_EXPANSION;
-    CHECK(!mm_managed_commit(fixture.pending, &services));
+    CHECK(!mm_managed_edits_commit(&edits, &services));
     expect(&fixture, "BCS");
     CHECK(fixture.staged[0] && fixture.staged[1] && fixture.staged[2]);
 
     fixture.save_fail = 0;
-    CHECK(mm_managed_commit(fixture.pending, &services));
+    CHECK(mm_managed_edits_commit(&edits, &services));
     expect(&fixture, "Sabc");
     CHECK(!fixture.staged[0] && !fixture.staged[1] && !fixture.staged[2]);
+    CHECK(!mm_managed_edits_has_stage(&edits, MM_STOCK_NICK) && mm_managed_edits_is_managed(&edits, MM_STOCK_NICK));
+    CHECK(!strcmp(edits.original[0].generation, fixture.saved[0].generation) && edits.original[0].generation[0]);
+}
+
+static void test_edits(void)
+{
+    const MMManagedPreference settings[MM_STOCK_EXPANSION_COUNT] = {
+        {"g-00000000000000000000000000000000", 0, 1, 3}, {"", 0, 0, 23}, {"", 1, 0, 5}};
+    const int enabled[MM_STOCK_EXPANSION_COUNT] = {1, 0, 1};
+    Fixture fixture = {0};
+    MMManagedEdits edits;
+    MMManagedCommitServices services = {NULL, publish, save_edits, retire};
+    services.context = &fixture;
+    mm_managed_edits_init(&edits, settings, enabled);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(edits.values[0].enabled && !edits.values[0].remove);
+    mm_managed_edits_enable(&edits, MM_STOCK_NICK, 0);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(edits.values[0].remove && !edits.values[0].enabled);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_NICK, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(!edits.values[0].remove && !edits.values[0].enabled);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_NICK, stage, &fixture) == MM_MANAGED_EDIT_ALREADY_MANAGED);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, discard, &fixture) == MM_MANAGED_EDIT_READ_ONLY);
+    expect(&fixture, "");
+
+    fixture.stage_fail = MM_STOCK_DORAEMON;
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_FAILED);
+    CHECK(!mm_managed_edits_is_managed(&edits, MM_STOCK_DORAEMON) && !edits.values[1].enabled);
+    expect(&fixture, "1");
+    fixture.stage_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(edits.values[1].generation[0] && edits.values[1].enabled && edits.values[1].source_id == 23);
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, discard, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(!mm_managed_edits_is_managed(&edits, MM_STOCK_DORAEMON) && !edits.values[1].enabled);
+    expect(&fixture, "1b");
+
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_DORAEMON, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    CHECK(mm_managed_edits_install(&edits, MM_STOCK_FRANKIE, stage, &fixture) == MM_MANAGED_EDIT_OK);
+    expect(&fixture, "12");
+    fixture.publish_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    fixture.save_fail = 1;
+    CHECK(!mm_managed_edits_commit(&edits, &services));
+    CHECK(edits.stages[1] == MM_MANAGED_STAGE_PUBLISHED && edits.stages[2] == MM_MANAGED_STAGE_PUBLISHED);
+    expect(&fixture, "BCS");
+    fixture.discard_fail = MM_STOCK_DORAEMON;
+    CHECK(mm_managed_edits_toggle_remove(&edits, MM_STOCK_DORAEMON, discard, &fixture) == MM_MANAGED_EDIT_FAILED);
+    CHECK(edits.values[1].generation[0] && mm_managed_edits_has_stage(&edits, MM_STOCK_DORAEMON));
+    expect(&fixture, "b");
+    mm_managed_edits_cancel(&edits, discard, &fixture);
+    expect(&fixture, "bc");
+    CHECK(edits.values[0].remove && mm_managed_edits_has_stage(&edits, MM_STOCK_DORAEMON) &&
+          !mm_managed_edits_has_stage(&edits, MM_STOCK_FRANKIE));
+    fixture.discard_fail = MM_STOCK_UNKNOWN_EXPANSION;
+    mm_managed_edits_cancel(&edits, discard, &fixture);
+    expect(&fixture, "b");
+    CHECK(!mm_managed_edits_is_managed(&edits, MM_STOCK_DORAEMON) &&
+          !mm_managed_edits_is_managed(&edits, MM_STOCK_FRANKIE));
 }
 
 static int remove_generation(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row)
@@ -145,6 +248,7 @@ static void test_startup(void)
 int main(void)
 {
     test_commit();
+    test_edits();
     test_startup();
     return EXIT_SUCCESS;
 }

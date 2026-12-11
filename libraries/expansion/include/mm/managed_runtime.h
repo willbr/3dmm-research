@@ -8,18 +8,58 @@ extern "C"
 {
 #endif
 
+    typedef enum MMManagedStageState
+    {
+        MM_MANAGED_STAGE_NONE,
+        MM_MANAGED_STAGE_PENDING,
+        MM_MANAGED_STAGE_PUBLISHED
+    } MMManagedStageState;
+
+    typedef struct MMManagedEdits
+    {
+        MMManagedPreference original[MM_STOCK_EXPANSION_COUNT];
+        MMManagedPreference values[MM_STOCK_EXPANSION_COUNT];
+        MMManagedStageState stages[MM_STOCK_EXPANSION_COUNT];
+        int before_removal[MM_STOCK_EXPANSION_COUNT];
+    } MMManagedEdits;
+
+    typedef enum MMManagedEditResult
+    {
+        MM_MANAGED_EDIT_OK,
+        MM_MANAGED_EDIT_ALREADY_MANAGED,
+        MM_MANAGED_EDIT_READ_ONLY,
+        MM_MANAGED_EDIT_FAILED
+    } MMManagedEditResult;
+
+    /* Pack indices and arrays follow MMStockExpansion order. */
+    void mm_managed_edits_init(MMManagedEdits *, const MMManagedPreference saved[MM_STOCK_EXPANSION_COUNT],
+                               const int active_enabled[MM_STOCK_EXPANSION_COUNT]);
+    int mm_managed_edits_has_stage(const MMManagedEdits *, MMStockExpansion);
+    int mm_managed_edits_is_managed(const MMManagedEdits *, MMStockExpansion);
+    void mm_managed_edits_enable(MMManagedEdits *, MMStockExpansion, int enabled);
+
+    /* Successful staging writes the generated, NUL-terminated identifier.
+     * The host owns the staged files and their native paths. */
+    typedef int (*MMManagedEditStage)(void *, MMStockExpansion, char generation[MM_MANAGED_GENERATION_BYTES]);
+    typedef int (*MMManagedEditDiscard)(void *, MMStockExpansion);
+    MMManagedEditResult mm_managed_edits_install(MMManagedEdits *, MMStockExpansion, MMManagedEditStage, void *);
+    MMManagedEditResult mm_managed_edits_toggle_remove(MMManagedEdits *, MMStockExpansion, MMManagedEditDiscard,
+                                                       void *);
+    /* End the edit session by attempting all staged discards. The host reports
+     * failures. Any undiscarded stage is kept available for a cleanup retry. */
+    void mm_managed_edits_cancel(MMManagedEdits *, MMManagedEditDiscard, void *);
+
     typedef struct MMManagedCommitServices
     {
         void *context;
-        /* On success, the host records that the stage has been published. */
         int (*publish)(void *, MMStockExpansion);
-        int (*save)(void *);
+        int (*save)(void *, const MMManagedPreference[MM_STOCK_EXPANSION_COUNT]);
         void (*retire)(void *, MMStockExpansion);
     } MMManagedCommitServices;
 
-    /* The pending flags describe unpublished stages in stock order. Keep all
-     * stage records on failure so they remain available to retry or discard. */
-    int mm_managed_commit(const int pending[MM_STOCK_EXPANSION_COUNT], const MMManagedCommitServices *);
+    /* Keep all stage records on failure so they remain available to retry or
+     * discard. Resume publication after any stages that already succeeded. */
+    int mm_managed_edits_commit(MMManagedEdits *, const MMManagedCommitServices *);
 
     typedef struct MMManagedStartupServices
     {

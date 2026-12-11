@@ -576,6 +576,10 @@ token decoding through `mm-package-json`.
 save and stage retirement. It also drives startup removal and inspection
 in stock order. Studio retains the native paths and supplies `Store`,
 INI and inspection services.
+The managed edit session holds the draft and saved preference rows,
+removal undo flags, and pending or published stages in the same C89
+module. Studio's Options page updates the draft through the edit API and
+keeps each stage's native path in its file binding.
 
 Kauai's counted UTF-8 and movie source-name encoding share `text.c`.
 Conversions validate scalar ranges and surrogate pairs, preserve embedded

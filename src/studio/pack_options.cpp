@@ -300,7 +300,7 @@ struct Options::Impl
         for (std::size_t i = 0; i < 3; ++i)
         {
             auto info = edits.Inspect(i);
-            auto &preference = edits.values[i];
+            const auto preference = edits.Value(i);
             auto &active = ActivePreferences()[i];
             std::string status = !info.installed      ? "Not installed"
                                  : preference.remove  ? "Removal queued (undo)"
@@ -357,7 +357,7 @@ void Options::Initialize(PDialog dialog)
         dialog->FPutStn(dialog->IditFromSit(IDC_PACK_BASE), &base);
     for (std::size_t i = 0; i < 3; ++i)
         dialog->PutCheck(dialog->IditFromSit(IDC_PACK_NICK + LegacyLong(i)),
-                         impl->edits.values[i].enabled && impl->edits.Inspect(i).valid);
+                         impl->edits.Value(i).enabled && impl->edits.Inspect(i).valid);
 }
 bool Options::Handle(PDialog dialog, LegacyLong item, bool &handled)
 {
@@ -409,7 +409,7 @@ bool Options::Handle(PDialog dialog, LegacyLong item, bool &handled)
         {
             handled = true;
             if (dialog->FGetValues(item, item + 1))
-                impl->edits.values[control - IDC_PACK_NICK].enabled = dialog->FGetCheck(item);
+                impl->edits.SetEnabled(control - IDC_PACK_NICK, dialog->FGetCheck(item));
             impl->Refresh(dialog);
         }
         else if (control >= IDC_PACK_INSTALL_NICK && control <= IDC_PACK_INSTALL_FRANKIE)

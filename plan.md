@@ -6231,8 +6231,15 @@ generation before removal, retains incomplete removals, and saves
 completed removals after inspecting the packs. Studio supplies storage,
 inspection and diagnostics.
 
-Next, move managed pack edit state into C89. Preserve the existing
-install, enable and removal-toggle rules, including undo and cancel.
+The managed pack edit session now owns draft preferences, the saved
+snapshot and removal undo state in C89. It records pending and published
+stages, resumes a failed commit and discards staged generations on cancel.
+Studio supplies native paths and file operations and displays the draft
+preferences.
+
+Next, move stock expansion source access and external installation checks
+into C89. Preserve managed precedence, disabled sources and the expected
+archive set for external installations.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -91,6 +91,12 @@ def main():
             expect(studio, lambda items: not any(items[1072+i]['enabled'] for i in range(3)))
             install(studio, current, sources[0], 0)
             assert list((output / 'packs/.pending').glob('*/pack.json'))
+            click(studio, current, 1081)
+            expect(studio, lambda items: items[1078]['enabled'] and not items[1081]['enabled'])
+            assert not list((output / 'packs/.pending').iterdir())
+            assert not preferences(ini)['nickelodeon']['generation']
+            report['remove_discards_unpublished_stage'] = True
+            install(studio, current, sources[0], 0)
             close_options(studio, current, 2)
             assert not list((output / 'packs/.pending').iterdir())
             assert not preferences(ini)['nickelodeon']['generation']

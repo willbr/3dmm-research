@@ -27,14 +27,14 @@ MM::Content::Vfs &Filesystem();
 Access Resolve(const std::string &longName, const std::string &shortName, std::string &path);
 class Edits
 {
-    Preferences original;
-    std::array<Staged, 3> staged;
-    std::array<bool, 3> beforeRemoval{};
+    struct State;
+    std::unique_ptr<State> state;
 
   public:
-    Preferences values;
     Edits();
     ~Edits();
+    Preference Value(std::size_t index) const;
+    void SetEnabled(std::size_t index, bool enabled);
     Info Inspect(std::size_t index) const;
     bool Managed(std::size_t index) const;
     void Install(std::size_t index, const std::filesystem::path &source, const std::filesystem::path &baseISO,

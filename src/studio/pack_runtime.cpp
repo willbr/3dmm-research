@@ -344,99 +344,167 @@ Access Resolve(const std::string &longName, const std::string &shortName, std::s
     }
     return Access::Legacy;
 }
-Edits::Edits() : original(SavedPreferences()), values(original)
+struct Edits::State
 {
-    for (std::size_t i = 0; i < 3; ++i)
-        beforeRemoval[i] = values[i].remove ? active[i].enabled : values[i].enabled;
-}
-Edits::~Edits()
-{
-    for (auto &stage : staged)
+    MMManagedEdits edits;
+    std::array<Staged, MM_STOCK_EXPANSION_COUNT> stages;
+    std::exception_ptr error;
+
+    static MMStockExpansion Pack(std::size_t index)
+    {
+        if (index >= MM_STOCK_EXPANSION_COUNT)
+            throw std::out_of_range("Invalid expansion pack index");
+        return static_cast<MMStockExpansion>(index);
+    }
+
+    static Preference PreferenceFrom(const MMManagedPreference &row)
+    {
+        return {row.generation, row.enabled != 0, row.remove != 0, row.source_id};
+    }
+
+    static int Discard(void *context, MMStockExpansion pack)
+    {
+        return RunManaged<State>(context, [&](auto &binding) {
+            ManagedStore().Discard(binding.stages[pack]);
+            return 1;
+        });
+    }
+
+    static int CancelStage(void *context, MMStockExpansion pack)
+    {
+        if (Discard(context, pack))
+            return 1;
         try
         {
-            ManagedStore().Discard(stage);
+            std::rethrow_exception(static_cast<State *>(context)->error);
         }
         catch (const std::exception &error)
         {
             std::fprintf(stderr, "Pack staging preserved: %s\n", error.what());
         }
+        catch (...)
+        {
+            std::fputs("Pack staging preserved: unexpected error\n", stderr);
+        }
+        return 0;
+    }
+
+    void Check(MMManagedEditResult result) const
+    {
+        switch (result)
+        {
+        case MM_MANAGED_EDIT_OK:
+            return;
+        case MM_MANAGED_EDIT_ALREADY_MANAGED:
+            throw std::runtime_error("This pack already has a managed installation");
+        case MM_MANAGED_EDIT_READ_ONLY:
+            throw std::runtime_error("External installations are read-only; the port cannot uninstall them");
+        case MM_MANAGED_EDIT_FAILED:
+            std::rethrow_exception(error);
+        }
+    }
+};
+
+Edits::Edits() : state(std::make_unique<State>())
+{
+    const auto saved = SavedPreferences();
+    MMManagedPreference rows[MM_STOCK_EXPANSION_COUNT]{};
+    int enabled[MM_STOCK_EXPANSION_COUNT];
+    for (std::size_t i = 0; i < saved.size(); ++i)
+    {
+        const auto &row = saved[i];
+        std::copy_n(row.generation.c_str(), row.generation.size() + 1, rows[i].generation);
+        rows[i].enabled = row.enabled;
+        rows[i].remove = row.remove;
+        rows[i].source_id = row.sourceId;
+        enabled[i] = active[i].enabled;
+    }
+    mm_managed_edits_init(&state->edits, rows, enabled);
 }
+
+Edits::~Edits()
+{
+    mm_managed_edits_cancel(&state->edits, State::CancelStage, state.get());
+}
+
+Preference Edits::Value(std::size_t index) const
+{
+    return State::PreferenceFrom(state->edits.values[State::Pack(index)]);
+}
+
+void Edits::SetEnabled(std::size_t index, bool enabled)
+{
+    mm_managed_edits_enable(&state->edits, State::Pack(index), enabled);
+}
+
 Info Edits::Inspect(std::size_t index) const
 {
-    if (!staged.at(index).generation.empty())
-        return {true, true, staged[index].path.u8string(), {}};
-    auto info = ManagedStore().Inspect(Id(index), values.at(index));
-    return info.installed ? info : external.at(index);
+    const auto pack = State::Pack(index);
+    if (mm_managed_edits_has_stage(&state->edits, pack))
+        return {true, true, state->stages[pack].path.u8string(), {}};
+    auto info = ManagedStore().Inspect(Id(pack), State::PreferenceFrom(state->edits.values[pack]));
+    return info.installed ? info : external[pack];
 }
+
 bool Edits::Managed(std::size_t index) const
 {
-    return !values.at(index).generation.empty() || !staged.at(index).generation.empty();
+    return mm_managed_edits_is_managed(&state->edits, State::Pack(index)) != 0;
 }
+
 void Edits::Install(std::size_t index, const fs::path &source, const fs::path &baseISO, const fs::path &fixups)
 {
-    if (Managed(index))
-        throw std::runtime_error("This pack already has a managed installation");
-    staged.at(index) = fs::is_directory(source) ? ManagedStore().StageFolder(Id(index), source)
-                                                : ManagedStore().StageISO(Id(index), source, baseISO, fixups);
-    values[index].generation = staged[index].generation;
-    values[index].enabled = true;
-    values[index].remove = false;
+    struct InstallHost
+    {
+        State &state;
+        const fs::path &source, &baseISO, &fixups;
+    } host{*state, source, baseISO, fixups};
+    const auto result = mm_managed_edits_install(
+        &state->edits, State::Pack(index),
+        [](void *context, MMStockExpansion pack, char *generation) {
+            auto &host = *static_cast<InstallHost *>(context);
+            return RunManaged<State>(&host.state, [&](auto &owner) {
+                auto &stage = owner.stages[pack];
+                stage = fs::is_directory(host.source)
+                            ? ManagedStore().StageFolder(Id(pack), host.source)
+                            : ManagedStore().StageISO(Id(pack), host.source, host.baseISO, host.fixups);
+                std::copy_n(stage.generation.c_str(), stage.generation.size() + 1, generation);
+                return 1;
+            });
+        },
+        &host);
+    state->Check(result);
 }
+
 void Edits::ToggleRemove(std::size_t index)
 {
-    if (!staged.at(index).generation.empty())
-    {
-        ManagedStore().Discard(staged[index]);
-        values[index] = original[index];
-        return;
-    }
-    if (!Managed(index))
-        throw std::runtime_error("External installations are read-only; the port cannot uninstall them");
-    if (values[index].remove)
-    {
-        values[index].remove = false;
-        values[index].enabled = beforeRemoval[index];
-    }
-    else
-    {
-        beforeRemoval[index] = values[index].enabled;
-        values[index].remove = true;
-        values[index].enabled = false;
-    }
+    state->Check(mm_managed_edits_toggle_remove(&state->edits, State::Pack(index), State::Discard, state.get()));
 }
+
 void Edits::Commit()
 {
-    struct CommitHost
-    {
-        std::array<Staged, MM_STOCK_EXPANSION_COUNT> &stages;
-        const Preferences &values;
-        std::exception_ptr error;
-    } host{staged, values, {}};
-    Preferences committed = values;
-    int pending[MM_STOCK_EXPANSION_COUNT];
-    for (std::size_t i = 0; i < staged.size(); ++i)
-        pending[i] = !staged[i].generation.empty() && !staged[i].path.empty();
     const MMManagedCommitServices services{
-        &host,
+        state.get(),
         [](void *context, MMStockExpansion pack) {
-            return RunManaged<CommitHost>(context, [&](auto &binding) {
+            return RunManaged<State>(context, [&](auto &binding) {
                 ManagedStore().Publish(binding.stages[pack]);
                 return 1;
             });
         },
-        [](void *context) {
-            return RunManaged<CommitHost>(context, [](auto &binding) {
-                SavePreferences(binding.values);
+        [](void *context, const MMManagedPreference *rows) {
+            return RunManaged<State>(context, [&](auto &) {
+                Preferences preferences;
+                for (std::size_t i = 0; i < preferences.size(); ++i)
+                    preferences[i] = State::PreferenceFrom(rows[i]);
+                SavePreferences(preferences);
                 return 1;
             });
         },
         [](void *context, MMStockExpansion pack) {
-            auto &stage = static_cast<CommitHost *>(context)->stages[pack];
+            auto &stage = static_cast<State *>(context)->stages[pack];
             stage.path.clear();
             stage.generation.clear();
         }};
-    if (!mm_managed_commit(pending, &services))
-        std::rethrow_exception(host.error);
-    original = std::move(committed);
+    if (!mm_managed_edits_commit(&state->edits, &services))
+        std::rethrow_exception(state->error);
 }
 } // namespace StudioPacks
