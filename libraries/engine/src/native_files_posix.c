@@ -11,6 +11,7 @@
 #endif
 #include "mm/native_files.h"
 #include "mm/native_path.h"
+#include "mm/native_stdio.h"
 #include "native_input_platform.h"
 #include "native_stage_platform.h"
 #include <errno.h>
@@ -33,6 +34,11 @@
 #endif
 
 typedef struct NativeDirectory { DIR *stream; char *path; } NativeDirectory;
+FILE *mm_native_stdio_open_output_utf8(const char *path)
+{
+    return fopen(path, "wb");
+}
+
 static int descriptor(void *handle) { return (int)((ptrdiff_t)handle - 1); }
 static void *file_handle(int fd) { return (void *)((ptrdiff_t)fd + 1); }
 static int lock_for_mutation(const char *path)

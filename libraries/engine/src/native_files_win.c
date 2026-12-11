@@ -4,6 +4,8 @@
 #include "mm/native_path.h"
 #include "native_input_platform.h"
 #include "native_stage_platform.h"
+#include "mm/native_stdio.h"
+#include <share.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -91,6 +93,14 @@ static DWORD wide_path_error(int status)
     if (status == MM_NATIVE_FILE_OPEN_ENCODING)
         return ERROR_NO_UNICODE_TRANSLATION;
     return ERROR_INVALID_NAME;
+}
+
+FILE *mm_native_stdio_open_output_utf8(const char *path)
+{
+    WCHAR *wide = wide_path(path, NULL);
+    FILE *stream = wide ? _wfsopen(wide, L"wb", _SH_DENYNO) : NULL;
+    free(wide);
+    return stream;
 }
 
 void *mm_native_file_open_utf8_result(const char *path, const MMNativeOpenOptions *o, int *result)

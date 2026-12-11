@@ -1,7 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
 #include "mm/iso_cache_publish.h"
-#include "mm/native_iso.h"
+#include "mm/native_iso_cache.h"
 #if defined(_WINDOWS_) || defined(_INC_WINDOWS)
 #error ISO cache interfaces must not import Windows SDK headers
 #endif
@@ -481,9 +481,21 @@ int main(int argc, char **argv)
         unsigned char prefix[8];
         CHECK(mm_native_iso_read_extent(&openImage, 16, 0, prefix, sizeof(prefix)) == MM_ISO_OK);
         CHECK(!std::memcmp(prefix + 1, "CD001", 5));
+        MMIsoCacheFile asset{};
+        asset.sector = 16;
+        asset.bytes = sizeof(prefix);
+        const auto output = root / "asset.chk";
+        const auto outputPath = output.u8string();
+        const auto missingParent = (root / "missing/asset.chk").u8string();
+        CHECK(mm_native_iso_cache_write_asset(&openImage, missingParent.c_str(), &asset) ==
+              MM_NATIVE_ISO_CACHE_CREATE_ERROR);
+        CHECK(mm_native_iso_cache_write_asset(&openImage, outputPath.c_str(), &asset) == MM_NATIVE_ISO_CACHE_WRITTEN);
+        CHECK(Read(output) == std::string(reinterpret_cast<const char *>(prefix), sizeof(prefix)));
         CHECK(mm_native_iso_read_extent(&openImage, 0xffffffffUL, 0, prefix, sizeof(prefix)) == MM_ISO_EXTENT);
         fs::resize_file(mutableImage, 16 * MM_ISO_SECTOR_BYTES + 3);
         CHECK(mm_native_iso_read_extent(&openImage, 16, 0, prefix, sizeof(prefix)) == MM_ISO_READ_FAILED);
+        CHECK(mm_native_iso_cache_write_asset(&openImage, outputPath.c_str(), &asset) == MM_NATIVE_ISO_CACHE_READ_ERROR);
+        CHECK(Read(output).empty());
         mm_native_iso_close(&openImage);
         CHECK(mm_native_iso_open(&openImage, mutablePath.c_str(), &sizeError) == MM_ISO_SHORT_IMAGE && !sizeError);
         CHECK(!openImage.input.file);

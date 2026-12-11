@@ -4367,11 +4367,15 @@ and owns the ordered extraction list and v1 completion manifest for
 Studio and Marcus.
 `iso_cache_publish.c` validates existing generations and sequences
 reservation, extraction, marker writes, rename retries and cleanup.
+The native C89 ISO cache writer transfers disc and supplemental
+assets, then writes the completion manifest through a buffered binary
+stream. It closes every stream before publication and reports the
+first create, read, write or close failure. Studio supplies the
+staging paths, creates the directories and formats diagnostics.
 `mm-file-identity` resolves the ISO source path and encodes its size
 and modification time through the same native services as the Marcus
 expansion cache. The adapter specifies the historical file-clock
-representation and formats lookup errors. Studio performs the cache
-filesystem operations.
+representation and formats lookup errors.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

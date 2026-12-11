@@ -143,6 +143,10 @@ The shared native ISO input retains one measured handle through volume
 admission, member reads and cache extraction. It uses bounded positional
 reads for the descriptor and file extents. A failed open retains the
 path size diagnostic when that lookup also fails.
+The UTF-8 buffered output service creates or truncates staged assets
+with normal file permissions. On Windows it uses the wide CRT path
+and read/write sharing. On POSIX the umask applies to the created file.
+The ISO cache checks both writes and stream close before publication.
 
 ## POSIX backend
 

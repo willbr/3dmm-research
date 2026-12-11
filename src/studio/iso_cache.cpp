@@ -2,13 +2,12 @@
 #include "iso_cache.h"
 #include "mm/file_identity.hpp"
 #include "mm/iso_cache_publish.h"
-#include "mm/native_iso.h"
+#include "mm/native_iso_cache.h"
 #ifndef _WIN32
 #include "mm/native_files.h"
 #include <cerrno>
 #endif
 #include <algorithm>
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -106,13 +105,23 @@ class Disc
     Disc(const Disc &) = delete;
     Disc &operator=(const Disc &) = delete;
 
-    void Read(MMU32 sector, MMU32 offset, void *destination, MMU32 count)
+    void WriteAsset(const fs::path &path, const MMIsoCacheFile *file)
     {
-        const auto result = mm_native_iso_read_extent(&image, sector, offset, destination, count);
-        if (result == MM_ISO_EXTENT)
+        switch (mm_native_iso_cache_write_asset(&image, path.u8string().c_str(), file))
+        {
+        case MM_NATIVE_ISO_CACHE_WRITTEN:
+            return;
+        case MM_NATIVE_ISO_CACHE_CREATE_ERROR:
+            Fail("Cannot create ISO cache file");
+        case MM_NATIVE_ISO_CACHE_EXTENT_ERROR:
             Fail("ISO read extends beyond the image");
-        if (result != MM_ISO_OK)
-            FailDecode(result);
+        case MM_NATIVE_ISO_CACHE_READ_ERROR:
+            Fail("Cannot read ISO contents");
+        case MM_NATIVE_ISO_CACHE_WRITE_ERROR:
+            Fail("Cannot write ISO cache file");
+        case MM_NATIVE_ISO_CACHE_CLOSE_ERROR:
+            Fail("Cannot finish ISO cache file");
+        }
     }
     MMIsoResult ReadMembers(const MMIsoMemberRequests &requests, std::size_t &failed)
     {
@@ -215,27 +224,7 @@ class CacheFiles
         return Perform(context, 0, [&](CacheFiles &self) {
             auto path = self.parent / staging / fs::u8path(file->path);
             fs::create_directories(path.parent_path());
-            std::ofstream output(path, std::ios::binary | std::ios::trunc);
-            if (!output)
-                Fail("Cannot create ISO cache file");
-            std::array<char, 1024 * 128> buffer;
-            for (std::size_t offset = 0; offset < file->bytes;)
-            {
-                const auto count = (std::min)(file->bytes - offset, buffer.size());
-                if (file->data)
-                    output.write(reinterpret_cast<const char *>(file->data + offset), count);
-                else
-                {
-                    self.disc.Read(file->sector, static_cast<MMU32>(offset), buffer.data(), static_cast<MMU32>(count));
-                    output.write(buffer.data(), count);
-                }
-                if (!output)
-                    Fail("Cannot write ISO cache file");
-                offset += count;
-            }
-            output.close();
-            if (!output)
-                Fail("Cannot finish ISO cache file");
+            self.disc.WriteAsset(path, file);
             return true;
         });
     }
@@ -249,10 +238,8 @@ class CacheFiles
     static int WriteFile(void *context, const char *staging, const char *name, const void *buffer, std::size_t count)
     {
         return Perform(context, 0, [&](CacheFiles &self) {
-            std::ofstream output(self.parent / staging / fs::u8path(name), std::ios::binary);
-            output.write(static_cast<const char *>(buffer), static_cast<std::streamsize>(count));
-            output.close();
-            if (!output)
+            const auto path = self.parent / staging / fs::u8path(name);
+            if (!mm_native_iso_cache_write_manifest(path.u8string().c_str(), buffer, count))
                 Fail("Cannot finish ISO cache manifest");
             return true;
         });

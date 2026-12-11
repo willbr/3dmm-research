@@ -50076,3 +50076,27 @@ their storyboard VMM seek pixels. Studio matched four retail sound
 requests. Marcus was relaunched after rebuilding.
 
 Evidence is in `tmp/c89-studio-iso-stream`.
+
+### Write retail ISO cache files in C89 (11 December 2026)
+
+The Windows probe matched `6d4636ba` across six cache generations.
+For each generation it compared 27 files and directories, their
+reported mode bits, every file's bytes and the completion manifest.
+Each build reused the other's cache. A separate sparse ISO probe
+matched the published bytes for a 1,048,581-byte member above 4 GiB.
+
+The Linux x64 headless probe under QEMU verified that asset and
+manifest creation honors the umask and that reopening an asset
+truncates it. A controlled full-device sink distinguished a bulk
+write failure from a small buffered write that failed on close.
+The Windows ISO cache test also checked the output create failure
+and a source read failure after the output was opened. Strict C89
+compilation passed for Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed.
+The 22 Marcus startup cases matched the previous build. Studio and
+Marcus matched 32 retained retail frame positions and reproduced their
+storyboard VMM seek pixels. Studio matched all four retail sound requests.
+Marcus was relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-output`.

@@ -6405,9 +6405,15 @@ extractor use bounded positional reads through that handle, including
 member offsets above 4 GiB. A failed open still checks for the path
 size error before reporting that the image could not be read.
 
-Next, move ISO cache asset output onto the shared C89 file services.
-Preserve the extracted bytes, stage permissions, and create, write and
-close diagnostics.
+The shared C89 ISO cache writer now copies disc extents and supplemental
+files and finishes the completion manifest. It preserves the buffered
+binary stream, ordinary stage file permissions and the first reported
+create, read, write or close failure. The native adapter still supplies
+the destination paths and directory operations.
+
+Next, move cache reuse checks to the native C89 file services. Preserve
+link admission, the exact manifest and EOF check, and the recorded asset
+sizes before reusing a cache generation.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.
