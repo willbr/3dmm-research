@@ -29,9 +29,9 @@ namespace fs = std::filesystem;
 std::unique_ptr<Store> store;
 std::unique_ptr<MMMoviePackageState, decltype(&mm_movie_package_state_close)> packageState{
     nullptr, mm_movie_package_state_close};
-fs::path Path(const MMFilenameValue *filename)
+std::string FilenameUTF8(const MMFilenameValue *filename)
 {
-    return fs::u8path(StudioPacks::UTF8(mm_native_filename_path(filename), mm_string_value_count(&filename->path)));
+    return StudioPacks::UTF8(mm_native_filename_path(filename), mm_string_value_count(&filename->path));
 }
 void Report(const std::exception &error)
 {
@@ -77,7 +77,9 @@ int WithPackageSaveFiles(void *working, void *output, MMMoviePackageWrite *write
         const auto *destination = static_cast<const MMFilenameValue *>(output);
         if (!movie || !destination || destination->state->type != MM_SAVE_BUNDLE)
             throw std::runtime_error("This movie uses V3DMM content. Save it with a .vmm filename.");
-        WriteMoviePackage(Path(movie), Path(destination), write, context);
+        const auto source = FilenameUTF8(movie);
+        const auto target = FilenameUTF8(destination);
+        WriteMoviePackage(source.c_str(), target.c_str(), write, context);
         return 1;
     }
     catch (const std::exception &error)
@@ -102,8 +104,9 @@ int Prepare(void *, void *original, void *working, int *bundled, MMMovieContaine
 {
     try
     {
-        const auto source = original ? fs::absolute(Path(static_cast<const MMFilenameValue *>(original))).u8string()
-                                     : std::string{};
+        const auto source = original
+            ? fs::absolute(fs::u8path(FilenameUTF8(static_cast<const MMFilenameValue *>(original)))).u8string()
+            : std::string{};
         PackageFileAccess files{ValidatePackagePath, {}};
         *bundled = store->OpenMovie(source.c_str(), original && *bundled, packageState.get(), files, *result,
             AvailableStock, working, [](void *filename, const char *staged) {

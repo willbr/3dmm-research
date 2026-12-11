@@ -11,9 +11,7 @@
 
 namespace StudioV3dmm
 {
-// Bind native VMM file operations and translate the save diagnostics.
-void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
-                       MMMoviePackageWrite *, void *context);
+void WriteMoviePackage(const char *movie, const char *destination, MMMoviePackageWrite *, void *context);
 
 void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::size_t failed,
                        const MM::V3dmm::PublicationChecks &, MMVmmResult opened, bool privateContent);

@@ -360,8 +360,9 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
             auto &input = *static_cast<SaveFile *>(working);
             try
             {
-                StudioV3dmm::WriteMoviePackage(input.movie,
-                    *static_cast<fs::path *>(destination), write, context);
+                const auto source = input.movie.u8string();
+                const auto target = static_cast<fs::path *>(destination)->u8string();
+                StudioV3dmm::WriteMoviePackage(source.c_str(), target.c_str(), write, context);
                 return 1;
             }
             catch (...)
@@ -437,6 +438,19 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Write(published, "previous bundle");
     save(published);
     Check(Read(published) == Read(output));
+    const auto relativeSource = files.movie.lexically_relative(fs::current_path());
+    const auto relativeOutput = (root / fs::u8path(u8"studio-relative-\u03a9.vmm")).lexically_relative(fs::current_path());
+    if (!relativeSource.empty() && !relativeOutput.empty())
+    {
+        files.movie = relativeSource;
+        save(relativeOutput);
+        files.movie = movie.file;
+        Check(Read(relativeOutput) == Read(output));
+    }
+    bool invalidDestination = false;
+    try { save({}); }
+    catch (const fs::filesystem_error &error) { invalidDestination = error.path1().empty() && bool(error.code()); }
+    Check(invalidDestination && Read(published) == Read(output));
     Reject([&] { save(alias / ".." / movie.file.filename()); },
            "Cannot overwrite working movie");
     Reject([&] { save(alias / ".." / installedArchive.lexically_relative(root)); },

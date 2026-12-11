@@ -91,6 +91,18 @@ typedef struct MMVxpMovieOpenResult
 int mm_vxp_installed_open_movie(const char *source, int required, const MMVxpMovieOpenServices *,
     MMMoviePackageState *, int *bundled, MMMovieContainer *out, MMVxpMovieOpenResult *);
 
+typedef struct MMVxpMovieSaveResult
+{
+    MMMoviePackageSaveResult written;
+    const char *path; /* Borrow the input that failed absolute path resolution. */
+    int path_error;
+} MMVxpMovieSaveResult;
+
+/* Resolve the UTF-8 paths and run the document's synchronous writer with the
+ * installed VXP archive reader and native atomic VMM publisher. */
+int mm_vxp_write_movie_package(const char *movie, const char *destination, const MMVmmWriteHooks *,
+                               MMMoviePackageWrite *, void *writer, MMVxpMovieSaveResult *);
+
 /* Resolve requested IDs and publish their mounts for the current movie.
  * The mount context is borrowed separately from the catalogue services. */
 MMMoviePackageResult mm_vxp_installed_apply_packages(MMVxpInstalledCatalog *, const MMVxpSelectionServices *,

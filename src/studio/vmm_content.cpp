@@ -1,5 +1,6 @@
 // Licensed under the MIT License.
 #include "studio_vmm_content.h"
+#include "mm/file_identity.hpp"
 #include "mm/vxp_installed.h"
 #include "mm/vxp_mount.h"
 #include <exception>
@@ -74,22 +75,20 @@ void PackageFileAccess::CheckMount(int status) const
         throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
 }
 
-void WriteMoviePackage(const std::filesystem::path &movie, const std::filesystem::path &destination,
-                       MMMoviePackageWrite *write, void *writer)
+void WriteMoviePackage(const char *movie, const char *destination, MMMoviePackageWrite *write, void *writer)
 {
-    const auto source = std::filesystem::absolute(movie).u8string();
-    const auto output = std::filesystem::absolute(destination).u8string();
     V::PublicationChecks checks;
     const auto hooks = checks.Hooks();
-    const MMMoviePackageSaveFiles files{source.c_str(), output.c_str(), &hooks, nullptr, mm_vxp_installed_movie_archive,
-        mm_vmm_retain_archive_file, mm_vmm_source_close, mm_vmm_publish_movie};
-    MMMoviePackageSaveResult result{};
-    if (write(writer, &files, &result))
+    MMVxpMovieSaveResult result;
+    if (mm_vxp_write_movie_package(movie, destination, &hooks, write, writer, &result))
         return;
-    CheckArchive(result.archive);
-    if (result.plan != MM_VMM_DEPENDENCIES_OK)
+    if (result.path_error)
+        throw std::filesystem::filesystem_error("absolute", std::filesystem::u8path(result.path ? result.path : ""),
+                                                MM::NativeFileError(result.path_error));
+    CheckArchive(result.written.archive);
+    if (result.written.plan != MM_VMM_DEPENDENCIES_OK)
         throw std::runtime_error("Cannot plan active VMM dependencies");
-    checks.CheckPublished(result.publish, result.write);
+    checks.CheckPublished(result.written.publish, result.written.write);
 }
 
 void CheckActivation(MMMoviePackageResult status, const PackageFileAccess &files, int mountError)

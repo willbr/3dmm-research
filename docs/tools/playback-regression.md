@@ -51055,3 +51055,19 @@ Studio Options checks passed. Retail pack comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-vxp-open-routing`.
+
+### Native file setup for Studio VMM saves
+
+The V3DMM test compared a save using relative paths and a Unicode destination
+with the existing absolute-path output. It also checked invalid destinations,
+working and package archive aliases, hard links, and failed atomic replacement.
+The Linux fixture exercised native path resolution, alias rejection and
+publication. Headless Studio saved and reopened a VMM that retained the exact
+embedded expansion archive bytes.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89
+cross-checks passed for Windows x86, Linux x64, and macOS arm64. The seven
+Studio Options checks passed. Retail pack comparison matched eight Doraemon
+archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-vmm-save-files`.

@@ -6647,8 +6647,13 @@ in C89. A recognized bundle that fails validation or activation remains an
 open error. Studio supplies the legacy working filename binding, current
 stock availability and diagnostics at the host boundary.
 
-Next, move the VMM save-file setup into the shared native writer. Preserve
-Studio's filename and format checks, archive selection and atomic publication.
+Studio now passes UTF-8 save paths to the native VMM writer. C89 resolves
+the paths and supplies installed archive lookup, archive retention and
+atomic publication for the package document. Studio retains the legacy
+filename and extension checks and reports writer diagnostics.
+
+Next, move the remaining VMM save filename and format binding to the native
+movie save services so Studio can pass its filename values directly.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

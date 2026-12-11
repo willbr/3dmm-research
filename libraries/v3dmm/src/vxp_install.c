@@ -904,6 +904,35 @@ const char *mm_vxp_installed_movie_archive(void *context, const MMMoviePackageEn
     return members->archive;
 }
 
+int mm_vxp_write_movie_package(const char *movie, const char *destination, const MMVmmWriteHooks *hooks,
+                               MMMoviePackageWrite *write, void *writer, MMVxpMovieSaveResult *result)
+{
+    MMMoviePackageSaveFiles files = {NULL, NULL, NULL, NULL, mm_vxp_installed_movie_archive,
+        mm_vmm_retain_archive_file, mm_vmm_source_close, mm_vmm_publish_movie};
+    char *source, *output;
+    int saved = 0;
+    memset(result, 0, sizeof(*result));
+    source = mm_native_absolute_path_utf8_result(movie, &result->path_error);
+    if (!source)
+    {
+        result->path = movie;
+        return 0;
+    }
+    output = mm_native_absolute_path_utf8_result(destination, &result->path_error);
+    if (output)
+    {
+        files.movie = source;
+        files.destination = output;
+        files.hooks = hooks;
+        saved = write(writer, &files, &result->written);
+        free(output);
+    }
+    else
+        result->path = destination;
+    free(source);
+    return saved;
+}
+
 void mm_vxp_installed_catalog_install(MMVxpInstalledCatalog *catalog, const MMVmmRetainedDependency *input,
     const MMVxpInstallServices *services, const MMVxpCatalogView *view, MMVxpCatalogResult *result)
 {
