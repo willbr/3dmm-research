@@ -17,6 +17,11 @@ char *mm_native_absolute_path_utf8_result(const char *path, int *error);
 char *mm_native_legacy_path_utf8(const char *path, int *error);
 /* Lexically normalize an absolute UTF-8 path without opening it. Free with free(). */
 char *mm_native_normalized_path_utf8(const char *path);
+/* As above, with a native error code on failure and zero on success. */
+char *mm_native_normalized_path_utf8_result(const char *path, int *error);
+/* Append a flat UTF-8 leaf using the native separator. An empty directory
+ * copies the leaf. Free the returned path with free(). */
+char *mm_native_child_path_utf8(const char *directory, const char *leaf);
 /* Resolve an existing UTF-8 path to its absolute path, following links.
  * Free the returned path with free(). The optional error receives the
  * native code on failure and zero on success. */
@@ -32,6 +37,8 @@ int mm_native_path_exists_utf8(const char *path, int *error);
  * zero for a missing target or a different file type, and minus one on
  * lookup failure. Report the native error on failure and zero otherwise. */
 int mm_native_path_is_regular_utf8(const char *path, int *error);
+/* As above, for directories. Follow links to their targets. */
+int mm_native_path_is_directory_utf8(const char *path, int *error);
 /* Follow the path and check for an empty directory. Return one for an
  * empty directory, zero for a missing, non-directory or occupied path,
  * and minus one for a native error. On error, scanning distinguishes

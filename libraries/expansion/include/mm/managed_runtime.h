@@ -3,6 +3,7 @@
 #define MM_MANAGED_RUNTIME_H
 #include "mm/managed_pack.h"
 #include "mm/managed_preferences.h"
+#include "mm/native_content.h"
 
 #ifdef __cplusplus
 extern "C"
@@ -60,17 +61,26 @@ extern "C"
      * discard. Resume publication after any stages that already succeeded. */
     int mm_managed_edits_commit(MMManagedEdits *, const MMManagedEditFiles *, MMManagedEditSave, void *context);
 
+    typedef struct MMManagedStartupInspection
+    {
+        const char *managed_path, *managed_detail;
+        MMManagedResult managed_result;
+        const char *external_path;
+        MMStockStatus external_status;
+        int external_result;
+    } MMManagedStartupInspection;
+
     typedef struct MMManagedStartupServices
     {
         void *context;
         MMManagedDirectoryError directory_error;
+        MMNativeContentError external_error;
         /* Report each native removal attempt. A native failure leaves removal
          * queued. Return zero from a host callback to stop startup. */
         int (*removed)(void *, MMStockExpansion, MMManagedResult, size_t kept, const char *detail);
-        /* Borrow the updated row, its admitted path (if any) and the typed
-         * native inspection result. A row without a generation has no path. */
-        int (*project)(void *, MMStockExpansion, const MMManagedPreferenceView *, const char *path,
-                       MMManagedResult, const char *detail);
+        /* Borrow the updated row and both native inspection results. A row
+         * without a generation has no managed path. */
+        int (*project)(void *, MMStockExpansion, const MMManagedPreferenceView *, const MMManagedStartupInspection *);
         int (*save)(void *);
         size_t product_count;
         /* Borrow an available legacy product row by catalogue index. Use a
@@ -81,7 +91,8 @@ extern "C"
     /* For initial preferences, apply valid legacy IDs in catalogue order.
      * Process removal and inspection in stock order. Save initial preferences
      * or any completed removals after all inspections succeed. */
-    int mm_managed_startup(const char *root, MMManagedPreferenceView[MM_STOCK_EXPANSION_COUNT], int save_initial,
+    int mm_managed_startup(const char *root, const char *content_root,
+                           MMManagedPreferenceView[MM_STOCK_EXPANSION_COUNT], int save_initial,
                            const MMManagedStartupServices *);
 
 #ifdef __cplusplus

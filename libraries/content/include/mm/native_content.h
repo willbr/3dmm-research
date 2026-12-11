@@ -1,0 +1,29 @@
+/* Licensed under the MIT License. */
+#ifndef MM_NATIVE_CONTENT_H
+#define MM_NATIVE_CONTENT_H
+#include "mm/native_path.h"
+#include "mm/stock_content.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Borrow the failing UTF-8 path until the reporter returns. */
+typedef void (*MMNativeContentError)(void *, MMNativeScanOperation, const char *path, int native_error);
+
+/* Visit immediate regular files, including empty files and links to files.
+ * Paths are absolute and lexically normalized. Names and paths are borrowed
+ * for each visit. Return an MM_VFS status, reporting native I/O errors. */
+int mm_vfs_read_directory_utf8(const char *directory, MMVfsVisit *, void *visitor,
+                               MMNativeContentError, void *diagnostics);
+
+/* Inspect the stock pack under root, preferring its title directory. On
+ * success, return the chosen UTF-8 path (free with free()), or NULL if both
+ * directories are missing. Leave both outputs unchanged on an MM_VFS error. */
+int mm_stock_inspect_external_utf8(const char *root, const MMStockExpansionDefinition *, MMStockStatus *, char **path,
+                                   MMNativeContentError, void *diagnostics);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

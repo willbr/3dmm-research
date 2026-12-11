@@ -6569,8 +6569,14 @@ packs directly in stock order. Failed removals stay queued and disabled, and
 startup still inspects those packs. Studio formats diagnostics, projects the
 results and saves settings after startup finishes the inspections.
 
-Next, move external expansion directory probes onto shared native C89
-directory services and use those results in startup.
+C89 startup now probes external expansion directories and checks their
+archive lists through the shared UTF-8 reader. Studio prefers the title
+directory before the short name and displays unavailable candidates with an
+incomplete archive set. Studio and Marcus use the same native file reader to
+mount directory contents while retaining their respective mount precedence.
+
+Next, move Studio's retail root and child-directory discovery into the
+native C89 content adapter.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

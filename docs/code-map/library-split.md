@@ -580,9 +580,9 @@ and preferences share counted-string quoting, exact key lookup and numeric
 token decoding through `mm-package-json`.
 `managed_runtime.c` sequences Studio's staged publications, settings
 save and stage retirement. Startup calls the native pack store to retire
-and inspect managed generations in stock order. Studio projects the
-typed results into the content catalogue, checks external installations
-and supplies the INI writer.
+and inspect managed generations in stock order and checks external
+installations through `mm-native-content`. Studio projects the typed results
+into the content catalogue and supplies the INI writer.
 The C managed edit session holds draft and saved preference rows, removal
 undo flags, and the actual pending or published stage records. It calls
 native publication and discard and releases the owned stage records after
@@ -592,8 +592,9 @@ settings writer and reads pending paths from the session.
 states. It applies disabled and pending removal flags, gives the managed
 generation precedence, and leaves enabled external packs on the legacy
 source lookup. It also checks external installations against the expected
-archive set using immediate regular filenames. Studio supplies the directory
-probe and enumeration through the content VFS adapter.
+archive set using immediate regular filenames. `mm-native-content` supplies
+the UTF-8 probes and reader. Studio and Marcus share the reader for directory
+mounts, with the mount order set by their respective stock policies.
 `managed_runtime.c` imports stock source IDs before initial inspection
 and save. It borrows the existing product catalogue in enumeration order
 and retains the last valid ID per stock expansion. `stock_content.c`

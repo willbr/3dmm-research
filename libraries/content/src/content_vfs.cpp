@@ -1,4 +1,5 @@
 #include "mm/content_vfs.hpp"
+#include "mm/file_identity.hpp"
 #include <cstdint>
 #include <exception>
 #include <limits>
@@ -112,25 +113,31 @@ void Vfs::Replace(const std::string &source, const std::vector<File> &files)
 {
     Content::Mount(vfs, source, files, true);
 }
-int ReadDirectory(const std::filesystem::path &directory, MMVfsVisit *visit, void *context)
+void ThrowDirectoryError(MMNativeScanOperation operation, const char *path, int error)
 {
-    for (const auto &entry : std::filesystem::directory_iterator(directory))
-    {
-        if (!entry.is_regular_file())
-            continue;
-        const auto name = entry.path().filename().u8string();
-        const auto physical = std::filesystem::absolute(entry.path()).lexically_normal().u8string();
-        const MMVfsMount file{name.c_str(), physical.c_str()};
-        if (!visit(context, &file))
-            return MM_VFS_IO;
-    }
-    return MM_VFS_OK;
+    const auto nativePath = std::filesystem::u8path(path);
+    if (operation == MM_NATIVE_SCAN_STATUS || operation == MM_NATIVE_SCAN_ENTRY)
+        throw FileStatusError(nativePath, error);
+    throw std::filesystem::filesystem_error("directory_iterator", nativePath, NativeFileError(error));
+}
+
+int ReadDirectory(const char *directory, MMVfsVisit *visit, void *context)
+{
+    std::exception_ptr failure;
+    const auto result = mm_vfs_read_directory_utf8(directory, visit, context,
+        [](void *context, MMNativeScanOperation operation, const char *path, int error) {
+            try { ThrowDirectoryError(operation, path, error); }
+            catch (...) { *static_cast<std::exception_ptr *>(context) = std::current_exception(); }
+        }, &failure);
+    if (failure) std::rethrow_exception(failure);
+    if (result == MM_VFS_MEMORY) throw std::bad_alloc();
+    return result;
 }
 void Vfs::MountDirectory(const std::string &source, const std::filesystem::path &directory)
 {
     std::exception_ptr failure;
     const auto read = [](void *p, const char *path, MMVfsVisit *visit, void *context) noexcept -> int {
-        try { return ReadDirectory(std::filesystem::u8path(path), visit, context); }
+        try { return ReadDirectory(path, visit, context); }
         catch (...) { *static_cast<std::exception_ptr *>(p) = std::current_exception(); return MM_VFS_IO; }
     };
     const auto path = directory.u8string();

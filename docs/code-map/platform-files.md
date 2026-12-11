@@ -189,6 +189,12 @@ inventory the replacement input directory. The replacement operation
 tests each entry as a regular file and rejects symbolic links. The archive
 rename service preserves normal replacement behavior and reports the native
 error.
+The native content reader uses the all-entry visitor and follows each
+entry's target to find regular files, including empty files. It publishes
+borrowed names and absolute, lexically normalized paths to the VFS visitor.
+Studio uses a directory-target probe to prefer the external title directory
+before scanning for required archives. Marcus uses the same native probes
+and reader for stock mounts.
 Managed-folder staging uses the same visitor to match canonical archive
 names. The UTF-8 file copy leaves occupied destinations in place. Windows
 uses the native copy attributes, and POSIX preserves source permission bits.

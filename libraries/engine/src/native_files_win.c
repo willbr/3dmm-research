@@ -341,6 +341,11 @@ char *mm_native_normalized_path_utf8(const char *path)
     return mm_native_absolute_path_utf8(path);
 }
 
+char *mm_native_normalized_path_utf8_result(const char *path, int *error)
+{
+    return mm_native_absolute_path_utf8_result(path, error);
+}
+
 static WCHAR *final_path_wide(HANDLE file, DWORD flags, DWORD *error)
 {
     DWORD capacity = GetFinalPathNameByHandleW(file, NULL, 0, flags);
@@ -505,7 +510,9 @@ static int missing_path_error(DWORD error)
            error == ERROR_INVALID_NAME || error == ERROR_DIRECTORY || error == ERROR_NETNAME_DELETED;
 }
 
-static int path_status_utf8(const char *path, int regular, int *error)
+enum { PATH_EXISTS, PATH_REGULAR, PATH_DIRECTORY };
+
+static int path_status_utf8(const char *path, int kind, int *error)
 {
     int status, result = -1;
     WCHAR *wide = wide_path(path, &status);
@@ -513,7 +520,7 @@ static int path_status_utf8(const char *path, int regular, int *error)
     if (wide)
     {
         DWORD attributes = 0;
-        if (regular)
+        if (kind != PATH_EXISTS)
             code = target_attributes(wide, &attributes);
         else
         {
@@ -528,7 +535,7 @@ static int path_status_utf8(const char *path, int regular, int *error)
         }
         free(wide);
         if (code == ERROR_SUCCESS)
-            result = !regular || !(attributes & FILE_ATTRIBUTE_DIRECTORY);
+            result = kind == PATH_EXISTS || ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == (kind == PATH_DIRECTORY);
         else if (missing_path_error(code))
         {
             result = 0;
@@ -544,7 +551,7 @@ static int path_status_utf8(const char *path, int regular, int *error)
 
 int mm_native_path_exists_utf8(const char *path, int *error)
 {
-    return path_status_utf8(path, 0, error);
+    return path_status_utf8(path, PATH_EXISTS, error);
 }
 
 int mm_native_path_is_regular_utf8(const char *path, int *error)
@@ -555,7 +562,18 @@ int mm_native_path_is_regular_utf8(const char *path, int *error)
             *error = 0;
         return 0;
     }
-    return path_status_utf8(path, 1, error);
+    return path_status_utf8(path, PATH_REGULAR, error);
+}
+
+int mm_native_path_is_directory_utf8(const char *path, int *error)
+{
+    if (path && !*path)
+    {
+        if (error)
+            *error = 0;
+        return 0;
+    }
+    return path_status_utf8(path, PATH_DIRECTORY, error);
 }
 
 int mm_native_path_symlink_status_utf8(const char *path, int *error)

@@ -165,15 +165,21 @@ char *mm_native_temp_directory_utf8(void)
     return NULL;
 }
 
-char *mm_native_normalized_path_utf8(const char *path)
+char *mm_native_normalized_path_utf8_result(const char *path, int *error)
 {
-    char *input = mm_native_absolute_path_utf8(path);
+    char *input = mm_native_absolute_path_utf8_result(path, error);
     char *result;
     size_t length, start, end, used, count;
     if (!input) return NULL;
     length = strlen(input);
     result = (char *)malloc(length + 1);
-    if (!result) { free(input); return NULL; }
+    if (!result)
+    {
+        free(input);
+        if (error)
+            *error = ENOMEM;
+        return NULL;
+    }
     /* Lexical normalization: do not follow symlinks or require existence. */
     used = 1; result[0] = '/'; start = 1;
     while (start <= length)
@@ -199,6 +205,11 @@ char *mm_native_normalized_path_utf8(const char *path)
     return result;
 }
 
+char *mm_native_normalized_path_utf8(const char *path)
+{
+    return mm_native_normalized_path_utf8_result(path, NULL);
+}
+
 char *mm_native_canonical_path_utf8(const char *path, int *error)
 {
     char *resolved;
@@ -220,7 +231,9 @@ static int stat_path(const char *path, struct stat *info)
     return status == 0 ? 0 : errno;
 }
 
-static int path_status_utf8(const char *path, int regular, int *error)
+enum { PATH_EXISTS, PATH_REGULAR, PATH_DIRECTORY };
+
+static int path_status_utf8(const char *path, int kind, int *error)
 {
     struct stat info;
     const int code = stat_path(path, &info);
@@ -234,17 +247,22 @@ static int path_status_utf8(const char *path, int regular, int *error)
         *error = code;
     if (code)
         return -1;
-    return !regular || S_ISREG(info.st_mode);
+    return kind == PATH_EXISTS || (kind == PATH_DIRECTORY ? S_ISDIR(info.st_mode) : S_ISREG(info.st_mode));
 }
 
 int mm_native_path_exists_utf8(const char *path, int *error)
 {
-    return path_status_utf8(path, 0, error);
+    return path_status_utf8(path, PATH_EXISTS, error);
 }
 
 int mm_native_path_is_regular_utf8(const char *path, int *error)
 {
-    return path_status_utf8(path, 1, error);
+    return path_status_utf8(path, PATH_REGULAR, error);
+}
+
+int mm_native_path_is_directory_utf8(const char *path, int *error)
+{
+    return path_status_utf8(path, PATH_DIRECTORY, error);
 }
 
 int mm_native_path_symlink_status_utf8(const char *path, int *error)

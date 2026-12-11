@@ -50784,3 +50784,28 @@ startup removal after a restart. It used the local Nickelodeon reference
 folder, the retail Doraemon ISO and synthetic Frankie archives. Evidence is
 in `tmp/c89-managed-startup-io`. Temporary retail, build, Options and
 playback working files were removed after verification.
+
+### Read external expansion directories in C89 (11 December 2026)
+
+The C runtime tests checked UTF-8 paths, short-name fallback when the title
+path is a file, and priority for an incomplete title directory over a
+complete short-name directory. The scan accepted case-variant and empty
+regular files and rejected a directory named like a required archive.
+Linux also checked links to directories and files and skipped a dangling
+archive link. Startup reported the managed and external inspections together.
+
+All 51 selected x64 and 22 selected x86 Windows tests passed. Strict C89
+compilation passed for Windows x86, Linux x64 and arm64 macOS. The C++ content
+adapter compiled for arm64 macOS and the managed runtime passed under Linux
+x64 QEMU. Marcus was rebuilt and relaunched.
+
+The rebuilt Studio matched the prior executable on the pack lifecycle and
+retail imports. All eight Doraemon archives matched the disc bytes and all
+11,082 Nickelodeon reference chunks matched in decoded pixels and metadata.
+SDL Studio and headless Marcus matched three seeks and all 240 authored
+playback positions on Text Acid from the retail base-game ISO.
+
+All seven headless Studio Options checks passed using the local Nickelodeon
+reference directory, the retail Doraemon ISO and synthetic Frankie archives.
+Evidence is in `tmp/c89-external-directory`. Temporary retail, build, Options
+and playback working files were removed after verification.

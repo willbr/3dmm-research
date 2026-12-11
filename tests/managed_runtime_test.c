@@ -28,7 +28,7 @@ typedef struct Fixture
     char calls[32];
     size_t steps;
     int expected_source[MM_STOCK_EXPANSION_COUNT];
-    const char *expected_path[MM_STOCK_EXPANSION_COUNT];
+    const char *expected_path[MM_STOCK_EXPANSION_COUNT], *expected_external[MM_STOCK_EXPANSION_COUNT];
     MMManagedResult removal[MM_STOCK_EXPANSION_COUNT], inspection[MM_STOCK_EXPANSION_COUNT];
     size_t kept[MM_STOCK_EXPANSION_COUNT];
     MMStockExpansion inspect_fail;
@@ -154,6 +154,61 @@ static void write_pack_fixture(const char *path, const char *text)
 {
     FILE *file = mm_native_stdio_open_output_utf8(path);
     CHECK(file && fputs(text, file) >= 0 && fclose(file) == 0);
+}
+
+static void expect_external(const char *root, const MMStockExpansionDefinition *definition, MMStockStatus expected,
+                            const char *location)
+{
+    MMStockStatus status;
+    char *path;
+    CHECK(mm_stock_inspect_external_utf8(root, definition, &status, &path, NULL, NULL) == MM_VFS_OK);
+    CHECK(status == expected && (location ? path && !strcmp(path, location) : !path));
+    free(path);
+}
+
+static void test_external_directory(void)
+{
+    static const char *const files[] = {"FIRST.3CN", "SECOND.3TH"};
+    static const MMStockExpansionDefinition definition = {"fixture", NULL, "Long title", "Short", 0, files, 2};
+    char root[1024], title[1024], short_dir[1024], first[1024], second[1024];
+    int status, error;
+    MMNativeStage *workspace = mm_native_stage_open(".", "external-content-", NULL, &status);
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK);
+    iso_fixture_path(root, sizeof(root), mm_native_stage_directory(workspace), "content-\xc3\xa9");
+    iso_fixture_path(title, sizeof(title), root, definition.source_title);
+    iso_fixture_path(short_dir, sizeof(short_dir), root, definition.source_folder);
+    expect_external(root, &definition, MM_STOCK_MISSING, NULL);
+    CHECK(mm_native_directory_ensure_utf8(short_dir, NULL) == 1);
+    iso_fixture_path(first, sizeof(first), short_dir, "first.3cn");
+    iso_fixture_path(second, sizeof(second), short_dir, "Second.3Th");
+    write_pack_fixture(first, "");
+    write_pack_fixture(second, "archive name fixture");
+    write_pack_fixture(title, "not a directory");
+    expect_external(root, &definition, MM_STOCK_READY, short_dir);
+    CHECK(mm_native_remove_entry_utf8(title, &error) == 1);
+#ifndef _WIN32
+    CHECK(symlink(short_dir, title) == 0);
+    expect_external(root, &definition, MM_STOCK_READY, title);
+    CHECK(mm_native_remove_entry_utf8(title, &error) == 1);
+#endif
+    CHECK(mm_native_directory_ensure_utf8(title, NULL) == 1);
+    expect_external(root, &definition, MM_STOCK_INVALID, title);
+    iso_fixture_path(first, sizeof(first), title, files[0]);
+    iso_fixture_path(second, sizeof(second), title, files[1]);
+    CHECK(mm_native_directory_ensure_utf8(first, NULL) == 1);
+    write_pack_fixture(second, "");
+    expect_external(root, &definition, MM_STOCK_INVALID, title);
+    CHECK(mm_native_directory_remove_utf8(first));
+#ifndef _WIN32
+    CHECK(symlink("SECOND.3TH", first) == 0);
+    expect_external(root, &definition, MM_STOCK_READY, title);
+    CHECK(mm_native_remove_entry_utf8(second, &error) == 1);
+    expect_external(root, &definition, MM_STOCK_INVALID, title);
+#else
+    write_pack_fixture(first, "");
+    expect_external(root, &definition, MM_STOCK_READY, title);
+#endif
+    CHECK(mm_native_stage_remove_tree(workspace));
 }
 
 typedef struct FolderFixture
@@ -838,14 +893,19 @@ static int removed(void *context, MMStockExpansion pack, MMManagedResult result,
     return 1;
 }
 
-static int project(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row, const char *path,
-                   MMManagedResult result, const char *detail)
+static int project(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row,
+                   const MMManagedStartupInspection *inspection)
 {
     Fixture *fixture = context;
     const char *expected = fixture->expected_path[pack];
+    const char *external = fixture->expected_external[pack];
+    const char *path = inspection->managed_path;
     record(fixture, (char)('A' + pack));
-    CHECK(row->source_id == fixture->expected_source[pack] && result == fixture->inspection[pack] && !detail);
+    CHECK(row->source_id == fixture->expected_source[pack] && inspection->managed_result == fixture->inspection[pack] &&
+          !inspection->managed_detail && inspection->external_result == MM_VFS_OK);
     CHECK(expected ? path && !strcmp(path, expected) && row->generation_length : !path && !row->generation_length);
+    CHECK(inspection->external_status == (external ? MM_STOCK_INVALID : MM_STOCK_MISSING));
+    CHECK(external ? inspection->external_path && !strcmp(inspection->external_path, external) : !inspection->external_path);
     return pack != fixture->inspect_fail;
 }
 
@@ -881,7 +941,7 @@ static void test_startup(void)
     const MMStockExpansionDefinition *nick = mm_stock_expansion_definition(MM_STOCK_NICK);
     char nick_generation[MM_MANAGED_GENERATION_BYTES], dora_generation[MM_MANAGED_GENERATION_BYTES];
     char nick_path[1024], dora_path[1024], dora_manifest[1024], backup[1024], changed[1024], unknown[1024];
-    char retired[1024];
+    char retired[1024], content[1024], dora_external[1024];
     MMManagedPreferenceView saved[MM_STOCK_EXPANSION_COUNT] = {
         {NULL, 0, 1, 1, 3}, {NULL, 0, 1, 1, 4}, {"", 0, 1, 1, 5}};
     const MMManagedPreferenceView initial[MM_STOCK_EXPANSION_COUNT] = {
@@ -889,7 +949,7 @@ static void test_startup(void)
     MMManagedPreferenceView rows[MM_STOCK_EXPANSION_COUNT];
     Fixture fixture = {0};
     EditFixture setup = {0};
-    MMManagedStartupServices services = {NULL, pack_io_error, removed, project, save,
+    MMManagedStartupServices services = {NULL, pack_io_error, NULL, removed, project, save,
                                          sizeof(products) / sizeof(products[0]), read_product};
     int status;
     MMNativeStage *workspace = mm_native_stage_open(".", "pack-startup-", "store", &status);
@@ -899,6 +959,11 @@ static void test_startup(void)
     setup.stage_fail = MM_STOCK_UNKNOWN_EXPANSION;
     startup_install(&setup, MM_STOCK_NICK, nick_generation, nick_path, sizeof(nick_path));
     startup_install(&setup, MM_STOCK_DORAEMON, dora_generation, dora_path, sizeof(dora_path));
+    iso_fixture_path(content, sizeof(content), setup.workspace, "external");
+    iso_fixture_path(dora_external, sizeof(dora_external), content,
+                     mm_stock_expansion_definition(MM_STOCK_DORAEMON)->source_title);
+    CHECK(mm_native_directory_ensure_utf8(dora_external, NULL) == 1);
+    fixture.expected_external[1] = dora_external;
     saved[0].generation = nick_generation;
     saved[0].generation_length = strlen(nick_generation);
     saved[1].generation = dora_generation;
@@ -925,38 +990,38 @@ static void test_startup(void)
     fixture.inspect_fail = MM_STOCK_UNKNOWN_EXPANSION;
     memcpy(rows, saved, sizeof(rows));
 
-    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "aAbBCS");
     CHECK(!rows[0].enabled && !rows[0].remove && !rows[0].generation_length && !*rows[0].generation);
     CHECK(!rows[1].enabled && rows[1].remove && rows[1].generation == dora_generation);
     CHECK(rows[2].enabled && rows[2].remove && !rows[2].generation_length);
     CHECK(mm_native_path_exists_utf8(changed, NULL) == 1 && mm_native_path_exists_utf8(unknown, NULL) == 1);
     CHECK(mm_native_path_exists_utf8(retired, NULL) == 0);
-    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "AbBC");
 
     CHECK(!mm_native_file_rename_utf8(backup, dora_manifest));
     fixture.removal[1] = MM_MANAGED_OK;
     fixture.inspection[1] = MM_MANAGED_OK;
     rows[1].remove = 0;
-    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "ABC");
 
     rows[1].remove = 1;
     fixture.expected_path[1] = NULL;
     fixture.save_fail = 1;
-    CHECK(!mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(!mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "AbBCS");
     CHECK(!rows[1].remove && !rows[1].generation_length);
     CHECK(mm_native_path_exists_utf8(dora_path, NULL) == 0);
     fixture.save_fail = 0;
     rows[1] = saved[1];
-    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "AbBCS");
 
     fixture.inspect_fail = MM_STOCK_DORAEMON;
     memcpy(rows, saved, sizeof(rows));
-    CHECK(!mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(!mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "aAbB");
 
     fixture.inspect_fail = MM_STOCK_UNKNOWN_EXPANSION;
@@ -964,10 +1029,10 @@ static void test_startup(void)
     fixture.expected_source[0] = 31;
     fixture.expected_source[1] = 23;
     fixture.expected_source[2] = 5;
-    CHECK(mm_managed_startup(setup.root, rows, 1, &services));
+    CHECK(mm_managed_startup(setup.root, content, rows, 1, &services));
     expect(&fixture, "01234ABCS");
     CHECK(rows[0].source_id == 31 && rows[1].source_id == 23 && rows[2].source_id == 5);
-    CHECK(mm_managed_startup(setup.root, rows, 0, &services));
+    CHECK(mm_managed_startup(setup.root, content, rows, 0, &services));
     expect(&fixture, "ABC");
     CHECK(mm_native_stage_remove_tree(workspace));
 }
@@ -976,6 +1041,7 @@ int main(void)
 {
     test_generation_paths();
     test_directory_publication();
+    test_external_directory();
     test_folder_admission();
     test_pack_inspection_and_retirement();
     test_iso_staging();

@@ -74,39 +74,6 @@ StudioContent::Text ProductText(const void *data, std::size_t count, unsigned un
     const auto *ascii = static_cast<const char *>(data);
     return {ascii, ascii + count};
 }
-Info External(const fs::path &contentRoot, std::size_t index)
-{
-    const auto &def = *mm_stock_expansion_definition(static_cast<MMStockExpansion>(index));
-    struct DirectoryProbe
-    {
-        const fs::path &root;
-        std::exception_ptr error;
-    } lookup{contentRoot, {}};
-    const char *folder;
-    MMStockStatus status;
-    const auto result = mm_stock_inspect_external(
-        [](void *p, MMStockLocation, const char *child) {
-            auto &host = *static_cast<DirectoryProbe *>(p);
-            try { return fs::is_directory(host.root / child) ? MM_STOCK_READY : MM_STOCK_MISSING; }
-            catch (...) { host.error = std::current_exception(); return MM_STOCK_ERROR; }
-        },
-        [](void *p, const char *child, MMVfsVisit *visit, void *receiver) -> int {
-            auto &host = *static_cast<DirectoryProbe *>(p);
-            try { return MM::Content::ReadDirectory(host.root / child, visit, receiver); }
-            catch (...) { host.error = std::current_exception(); return MM_VFS_IO; }
-        },
-        &lookup, def.source_title, def.source_folder, def.archives, def.archive_count, &status, &folder);
-    if (lookup.error)
-        std::rethrow_exception(lookup.error);
-    if (result == MM_VFS_MEMORY)
-        throw std::bad_alloc();
-    if (result != MM_VFS_OK)
-        throw std::runtime_error(mm_vfs_error(result));
-    if (!folder)
-        return {};
-    return {true, status == MM_STOCK_READY, (contentRoot / folder).u8string(), {}};
-}
-
 MMStockStatus StockStatus(const Info &info)
 {
     if (info.valid)
@@ -130,14 +97,19 @@ template <class Host, class Operation> int RunManaged(void *context, Operation o
 
 struct StartupPacks
 {
-    const fs::path &content;
     ManagedPackErrors files;
-    std::exception_ptr error;
+    std::exception_ptr error, externalFailure;
 
     static void DirectoryError(void *context, MMManagedDirectoryOperation operation, const char *path,
                                const char *other, int error)
     {
         ManagedPackErrors::OperationError(&static_cast<StartupPacks *>(context)->files, operation, path, other, error);
+    }
+
+    static void ExternalError(void *context, MMNativeScanOperation operation, const char *path, int error)
+    {
+        try { MM::Content::ThrowDirectoryError(operation, path, error); }
+        catch (...) { static_cast<StartupPacks *>(context)->externalFailure = std::current_exception(); }
     }
 
     static int Removed(void *context, MMStockExpansion pack, MMManagedResult result, std::size_t kept,
@@ -161,8 +133,8 @@ struct StartupPacks
         });
     }
 
-    static int Project(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row, const char *path,
-                       MMManagedResult result, const char *detail)
+    static int Project(void *context, MMStockExpansion pack, const MMManagedPreferenceView *row,
+                       const MMManagedStartupInspection *inspection)
     {
         return RunManaged<StartupPacks>(context, [&](auto &host) {
             auto &preference = active[pack];
@@ -175,7 +147,8 @@ struct StartupPacks
             info.installed = row->generation_length != 0;
             try
             {
-                host.files.CheckInspection(info, path, result, detail);
+                host.files.CheckInspection(info, inspection->managed_path, inspection->managed_result,
+                                           inspection->managed_detail);
             }
             catch (const std::exception &failure)
             {
@@ -183,7 +156,14 @@ struct StartupPacks
             }
             host.files.failure = {};
             infos[pack] = std::move(info);
-            external[pack] = External(host.content, pack);
+            if (host.externalFailure)
+                std::rethrow_exception(host.externalFailure);
+            if (inspection->external_result == MM_VFS_MEMORY)
+                throw std::bad_alloc();
+            if (inspection->external_result != MM_VFS_OK)
+                throw std::runtime_error(mm_vfs_error(inspection->external_result));
+            const char *path = inspection->external_path;
+            external[pack] = path ? Info{true, inspection->external_status == MM_STOCK_READY, path, {}} : Info{};
             return 1;
         });
     }
@@ -243,11 +223,13 @@ void Initialize(const StudioContent::Text &contentRoot)
         const auto &row = active[i];
         packs[i] = {row.generation.data(), row.generation.size(), row.enabled, row.remove, row.sourceId};
     }
-    StartupPacks startup{contentPath, {}, {}};
-    const MMManagedStartupServices services{&startup, StartupPacks::DirectoryError, StartupPacks::Removed,
+    StartupPacks startup{};
+    const MMManagedStartupServices services{&startup, StartupPacks::DirectoryError, StartupPacks::ExternalError,
+        StartupPacks::Removed,
         StartupPacks::Project, StartupPacks::Save, legacy.status == StudioContent::Status::Ready ? legacy.entries.size() : 0,
         StartupPacks::ReadProduct};
-    if (!mm_managed_startup(store->Root().u8string().c_str(), packs, text.empty(), &services))
+    if (!mm_managed_startup(store->Root().u8string().c_str(), contentPath.u8string().c_str(), packs, text.empty(),
+                            &services))
         std::rethrow_exception(startup.error);
     filesystem = MM::Content::Vfs{};
     filesystem.MountRetail(contentPath, MM_STOCK_RETAIL_DISCOVER);

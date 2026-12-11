@@ -1,6 +1,7 @@
 #ifndef MM_CONTENT_VFS_HPP
 #define MM_CONTENT_VFS_HPP
 #include "content_vfs.h"
+#include "native_content.h"
 #include "stock_content.h"
 #include <filesystem>
 #include <fstream>
@@ -12,8 +13,9 @@ namespace MM::Content
 // Logical product identity, independent of an installation's numeric source ID.
 // Accepts both a long/short pair and the movie table's "long/short" spelling.
 std::string SourceKey(const std::string &title, const std::string &folder = {});
-// Host filesystem enumeration for the shared C directory mount transaction.
-int ReadDirectory(const std::filesystem::path &, MMVfsVisit *, void *);
+// Convert native directory errors to the host exception format.
+[[noreturn]] void ThrowDirectoryError(MMNativeScanOperation, const char *path, int error);
+int ReadDirectory(const char *directory, MMVfsVisit *, void *);
 struct File
 {
     std::string name;

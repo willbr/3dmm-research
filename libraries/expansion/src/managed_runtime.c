@@ -138,7 +138,8 @@ int mm_managed_edits_commit(MMManagedEdits *edits, const MMManagedEditFiles *fil
     return 1;
 }
 
-int mm_managed_startup(const char *root, MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], int save_initial,
+int mm_managed_startup(const char *root, const char *content_root,
+                       MMManagedPreferenceView packs[MM_STOCK_EXPANSION_COUNT], int save_initial,
                        const MMManagedStartupServices *services)
 {
     int index, save = save_initial;
@@ -162,13 +163,14 @@ int mm_managed_startup(const char *root, MMManagedPreferenceView packs[MM_STOCK_
         const MMStockExpansion pack = (MMStockExpansion)index;
         const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(pack);
         MMManagedPreferenceView *row = packs + index;
-        char *path = NULL;
-        const char *detail = NULL;
-        MMManagedResult result = MM_MANAGED_OK;
+        char *managed = NULL, *external = NULL;
+        MMManagedStartupInspection inspection = {NULL, NULL, MM_MANAGED_OK, NULL, MM_STOCK_MISSING, MM_VFS_OK};
         int projected;
         if (row->remove && row->generation_length)
         {
+            const char *detail;
             size_t kept;
+            MMManagedResult result;
             row->enabled = 0;
             result = mm_managed_remove(root, definition, row->generation, row->generation_length, &kept, &detail,
                                        services->directory_error, context);
@@ -182,14 +184,17 @@ int mm_managed_startup(const char *root, MMManagedPreferenceView packs[MM_STOCK_
                 save = 1;
             }
         }
-        result = MM_MANAGED_OK;
-        detail = NULL;
         if (row->generation_length)
-            result = mm_managed_inspect(root, definition, row->generation, row->generation_length, 0, &path, &detail,
-                                        services->directory_error, context);
-        projected = services->project(context, pack, row, path, result, detail);
-        free(path);
-        if (!projected)
+            inspection.managed_result = mm_managed_inspect(root, definition, row->generation, row->generation_length,
+                0, &managed, &inspection.managed_detail, services->directory_error, context);
+        inspection.managed_path = managed;
+        inspection.external_result = mm_stock_inspect_external_utf8(content_root, definition, &inspection.external_status,
+                                                                     &external, services->external_error, context);
+        inspection.external_path = external;
+        projected = services->project(context, pack, row, &inspection);
+        free(managed);
+        free(external);
+        if (!projected || inspection.external_result != MM_VFS_OK)
             return 0;
     }
     return !save || services->save(context);

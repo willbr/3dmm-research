@@ -552,7 +552,7 @@ add_library(mm-managed-pack STATIC libraries/expansion/src/managed_pack.c librar
   libraries/expansion/src/managed_path.c)
 set_target_properties(mm-managed-pack PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(mm-managed-pack PUBLIC "${PROJECT_SOURCE_DIR}/libraries/expansion/include")
-target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json mm-expansion-native mm-native-files)
+target_link_libraries(mm-managed-pack PUBLIC mm-engine-c89 mm-vfs PRIVATE mm-package-json mm-expansion-native mm-native-content)
 
 add_library(mm-expansion-native STATIC EXCLUDE_FROM_ALL
   libraries/expansion/src/nick_images.c libraries/expansion/src/nick_metadata.c
@@ -577,6 +577,7 @@ if(BUILD_TESTING AND ENGINE_C89_COMPILER)
       -I "${PROJECT_SOURCE_DIR}/libraries/expansion/include"
       -I "${PROJECT_SOURCE_DIR}/libraries/v3dmm/src" -isystem "${package_sqlite_SOURCE_DIR}"
       -fsyntax-only "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_pack.c"
+        "${PROJECT_SOURCE_DIR}/libraries/content/src/native_content.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_stage.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_preferences.c"
         "${PROJECT_SOURCE_DIR}/libraries/expansion/src/managed_runtime.c"
@@ -613,7 +614,7 @@ add_executable(content-vfs-test EXCLUDE_FROM_ALL tests/content_vfs_test.c)
 set_target_properties(content-vfs-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_link_libraries(content-vfs-test PRIVATE mm-vfs)
 add_library(mm-content STATIC libraries/content/src/content_vfs.cpp)
-target_link_libraries(mm-content PUBLIC mm-vfs)
+target_link_libraries(mm-content PUBLIC mm-native-content)
 target_compile_features(mm-content PUBLIC cxx_std_17)
 target_include_directories(mm-content PUBLIC "${PROJECT_SOURCE_DIR}/libraries/content/include")
 add_library(mm-zip STATIC libraries/v3dmm/src/zip.c)

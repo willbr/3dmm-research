@@ -1,0 +1,133 @@
+/* Licensed under the MIT License. */
+#include "mm/native_content.h"
+#include <stdlib.h>
+
+typedef struct NativeDirectory
+{
+    const char *directory;
+    MMVfsVisit *visit;
+    void *visitor;
+    MMNativeContentError report;
+    void *diagnostics;
+    int result;
+} NativeDirectory;
+
+static void directory_error(void *context, MMNativeScanOperation operation, const char *leaf, int error)
+{
+    NativeDirectory *directory = context;
+    (void)leaf;
+    directory->result = MM_VFS_IO;
+    if (directory->report)
+        directory->report(directory->diagnostics, operation, directory->directory, error);
+}
+
+static int visit_file(void *context, const char *name)
+{
+    NativeDirectory *directory = context;
+    char *path = mm_native_child_path_utf8(directory->directory, name), *absolute;
+    int regular, error;
+    if (!path)
+    {
+        directory->result = MM_VFS_MEMORY;
+        return 0;
+    }
+    regular = mm_native_path_is_regular_utf8(path, &error);
+    if (regular > 0)
+    {
+        absolute = mm_native_normalized_path_utf8_result(path, &error);
+        if (absolute)
+        {
+            MMVfsMount entry;
+            entry.name = name;
+            entry.location = absolute;
+            if (!directory->visit(directory->visitor, &entry))
+                directory->result = MM_VFS_IO;
+            free(absolute);
+        }
+        else
+            regular = -1;
+    }
+    if (regular < 0)
+    {
+        directory->result = MM_VFS_IO;
+        if (directory->report)
+            directory->report(directory->diagnostics, MM_NATIVE_SCAN_ENTRY, path, error);
+    }
+    free(path);
+    return directory->result == MM_VFS_OK;
+}
+
+int mm_vfs_read_directory_utf8(const char *directory, MMVfsVisit *visit, void *visitor,
+                               MMNativeContentError report, void *diagnostics)
+{
+    NativeDirectory reader;
+    int scanned;
+    reader.directory = directory;
+    reader.visit = visit;
+    reader.visitor = visitor;
+    reader.report = report;
+    reader.diagnostics = diagnostics;
+    reader.result = MM_VFS_OK;
+    scanned = mm_native_visit_entries_utf8(directory, visit_file, directory_error, &reader);
+    return scanned == 1 || reader.result != MM_VFS_OK ? reader.result : MM_VFS_IO;
+}
+
+typedef struct ExternalDirectory
+{
+    const char *root;
+    char *path;
+    MMNativeContentError report;
+    void *diagnostics;
+    int result;
+} ExternalDirectory;
+
+static MMStockStatus probe_external(void *context, MMStockLocation location, const char *child)
+{
+    ExternalDirectory *directory = context;
+    char *path = mm_native_child_path_utf8(directory->root, child);
+    int found, error;
+    (void)location;
+    if (!path)
+    {
+        directory->result = MM_VFS_MEMORY;
+        return MM_STOCK_ERROR;
+    }
+    found = mm_native_path_is_directory_utf8(path, &error);
+    if (found > 0)
+    {
+        directory->path = path;
+        return MM_STOCK_READY;
+    }
+    if (found < 0 && directory->report)
+        directory->report(directory->diagnostics, MM_NATIVE_SCAN_STATUS, path, error);
+    free(path);
+    return found < 0 ? MM_STOCK_ERROR : MM_STOCK_MISSING;
+}
+
+static int read_external(void *context, const char *child, MMVfsVisit *visit, void *visitor)
+{
+    const ExternalDirectory *directory = context;
+    (void)child;
+    return mm_vfs_read_directory_utf8(directory->path, visit, visitor, directory->report, directory->diagnostics);
+}
+
+int mm_stock_inspect_external_utf8(const char *root, const MMStockExpansionDefinition *definition,
+                                   MMStockStatus *status, char **path, MMNativeContentError report, void *diagnostics)
+{
+    ExternalDirectory directory;
+    const char *child;
+    int result;
+    directory.root = root;
+    directory.path = NULL;
+    directory.report = report;
+    directory.diagnostics = diagnostics;
+    directory.result = MM_VFS_OK;
+    result = mm_stock_inspect_external(probe_external, read_external, &directory, definition->source_title,
+                                       definition->source_folder, definition->archives, definition->archive_count,
+                                       status, &child);
+    if (result == MM_VFS_OK)
+        *path = directory.path;
+    else
+        free(directory.path);
+    return directory.result == MM_VFS_OK ? result : directory.result;
+}

@@ -35,13 +35,17 @@ struct StockStoreHost
     static int Probe(void *context, const char *path, int regularFile)
     {
         return Run(context, -1, [&](auto &) {
-            const auto status = fs::status(fs::u8path(path));
-            return regularFile ? fs::is_regular_file(status) : fs::is_directory(status);
+            int error;
+            const auto found = regularFile ? mm_native_path_is_regular_utf8(path, &error)
+                                           : mm_native_path_is_directory_utf8(path, &error);
+            if (found < 0)
+                C::ThrowDirectoryError(MM_NATIVE_SCAN_STATUS, path, error);
+            return found;
         });
     }
     static int ReadDirectory(void *context, const char *path, MMVfsVisit *visit, void *data)
     {
-        return Run(context, int(MM_VFS_IO), [&](auto &) { return C::ReadDirectory(fs::u8path(path), visit, data); });
+        return Run(context, int(MM_VFS_IO), [&](auto &) { return C::ReadDirectory(path, visit, data); });
     }
     static int OpenStore(void *context)
     {
