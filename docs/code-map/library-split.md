@@ -4365,7 +4365,11 @@ and owns the ordered extraction list and v1 completion manifest for
 Studio and Marcus.
 `iso_cache_publish.c` validates existing generations and sequences
 reservation, extraction, marker writes, rename retries and cleanup.
-The host supplies source metadata and performs the filesystem operations.
+`mm-file-identity` resolves the ISO source path and encodes its size
+and modification time through the same native services as the Marcus
+expansion cache. The adapter specifies the historical file-clock
+representation and formats lookup errors. Studio supplies the image
+stream and performs the cache filesystem operations.
 Studio and Marcus use the same C89 selector for enabled defaults. Studio
 uses that catalogue provider for explicit package changes as well. The
 engine handles resolution and mount publication with separate catalogue

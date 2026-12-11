@@ -4,10 +4,9 @@
 #include "iso_cache.h"
 #include "studio_packs.h"
 #include "mm/native_files.h"
-#include "mm/native_path.h"
+#include "mm/file_identity.hpp"
 #include <SDL3/SDL.h>
 #include <array>
-#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <stdexcept>
@@ -21,33 +20,6 @@ void Require(bool ok, const char *message)
 {
     if (!ok)
         throw std::runtime_error(message);
-}
-
-std::error_code NativeError(int code)
-{
-#ifdef _WIN32
-    return {code, std::system_category()};
-#else
-    return {code, std::generic_category()};
-#endif
-}
-
-#ifdef _WIN32
-constexpr auto fileClock = MARCUS_MEDIA_WINDOWS_FILETIME;
-#elif defined(__GLIBCXX__)
-constexpr auto fileClock = MARCUS_MEDIA_GNU_NANOSECONDS;
-#else
-constexpr auto fileClock = MARCUS_MEDIA_UNIX_NANOSECONDS;
-#endif
-
-fs::filesystem_error MetadataError(const fs::path &path, bool size, int error)
-{
-#if defined(__GLIBCXX__) && !defined(_WIN32)
-    const auto operation = size ? "cannot get file size" : "cannot get file time";
-#else
-    const auto operation = size ? "file_size" : "last_write_time";
-#endif
-    return fs::filesystem_error(operation, path, NativeError(error));
 }
 
 template<class Host, class Operation> int Attempt(void *context, int error, Operation operation)
@@ -64,10 +36,7 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
 
 void ExtractInstaller(const fs::path &archive, const char *memberName, const fs::path &installer)
 {
-    MMWide bytes;
-    const auto error = mm_native_path_file_size_utf8(archive.u8string().c_str(), &bytes);
-    if (error)
-        throw MetadataError(archive, true, error);
+    const auto bytes = MM::ReadFileSize(archive);
     const MMZipSize size{bytes.low, static_cast<MMU32>(bytes.high)};
     switch (marcus_extract_installer_file(archive.c_str(), size, memberName, installer.c_str()))
     {
@@ -125,7 +94,7 @@ template<class Prepare> struct PackHost
             auto path = fs::u8path(directory);
             if (leaf)
                 path /= fs::u8path(leaf);
-            throw fs::filesystem_error(operations[operation], path, NativeError(code));
+            throw fs::filesystem_error(operations[operation], path, MM::NativeFileError(code));
         });
     }
 
@@ -145,7 +114,7 @@ template<class Prepare> struct PackHost
         static const char *const operations[] = {"canonical", "create_directory", "status"};
 #endif
         Attempt<PackHost>(context, 0, [&](PackHost &) -> int {
-            throw fs::filesystem_error(operations[operation], fs::u8path(path), NativeError(code));
+            throw fs::filesystem_error(operations[operation], fs::u8path(path), MM::NativeFileError(code));
         });
     }
 
@@ -174,7 +143,7 @@ template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack,
     case MARCUS_MEDIA_PACK_INCOMPLETE:
         throw std::runtime_error("The selected " + std::string(pack.label) + " media is missing expansion archives");
     case MARCUS_MEDIA_PACK_PUBLISH_ERROR:
-        throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + NativeError(publishError).message());
+        throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + MM::NativeFileError(publishError).message());
     }
 }
 
@@ -185,7 +154,7 @@ struct MediaHost
     std::array<std::string, MARCUS_MEDIA_SOURCE_COUNT> encodedPaths{};
     fs::path root{}, product{};
     std::unique_ptr<void, decltype(&mm_native_file_close)> marker{nullptr, mm_native_file_close};
-    MarcusMediaMetadata metadata{};
+    MMFileMetadata metadata{};
     std::string productPath{};
     std::exception_ptr failure{};
 
@@ -200,36 +169,11 @@ struct MediaHost
         return Attempt<MediaHost>(context, -1, [&](MediaHost &host) {
             const auto &base = location == MARCUS_MEDIA_BESIDE_EXECUTABLE ? host.beside : host.workspace;
             const auto candidate = location == MARCUS_MEDIA_EXPLICIT ? fs::u8path(name) : base / name;
-            const auto input = candidate.u8string();
-            char *path = nullptr;
-            int error = 0;
-            const auto result = marcus_resolve_media_candidate(input.c_str(), location, &path, &error);
-            switch (result)
-            {
-            case MARCUS_MEDIA_PATH_MISSING:
+            const auto path = MM::ResolveFilePath(candidate, location != MARCUS_MEDIA_EXPLICIT);
+            if (!path)
                 return 0;
-            case MARCUS_MEDIA_PATH_STATUS_ERROR:
-#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
-                throw fs::filesystem_error("posix_stat: failed to determine attributes for the specified path",
-                                           candidate, NativeError(error));
-#else
-                throw fs::filesystem_error("status", candidate, NativeError(error));
-#endif
-            case MARCUS_MEDIA_PATH_CANONICAL_ERROR:
-#if defined(_LIBCPP_VERSION) && !defined(_WIN32)
-                throw fs::filesystem_error("canonical", candidate,
-                                           candidate.is_absolute() ? fs::path{} : fs::current_path(), NativeError(error));
-#else
-                throw fs::filesystem_error("canonical", candidate, NativeError(error));
-#endif
-            case MARCUS_MEDIA_PATH_MEMORY:
-                throw std::bad_alloc();
-            case MARCUS_MEDIA_PATH_FOUND:
-                break;
-            }
-            const std::unique_ptr<char, decltype(&std::free)> canonical(path, std::free);
-            host.paths[source] = fs::u8path(path);
-            host.encodedPaths[source] = path;
+            host.paths[source] = fs::u8path(path.get());
+            host.encodedPaths[source] = path.get();
             return 1;
         });
     }
@@ -238,10 +182,7 @@ struct MediaHost
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &host) {
             const char *path = host.encodedPaths[source].c_str();
-            int error;
-            const auto result = marcus_read_media_metadata(path, fileClock, &host.metadata, &error);
-            if (result != MARCUS_MEDIA_METADATA_READY)
-                throw MetadataError(host.Path(source), result == MARCUS_MEDIA_METADATA_SIZE_ERROR, error);
+            host.metadata = MM::ReadFileMetadata(host.Path(source), path, MM::CacheFileClock);
             *identity = {path, host.metadata.size, host.metadata.modified};
             return 1;
         });

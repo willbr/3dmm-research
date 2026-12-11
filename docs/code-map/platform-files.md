@@ -137,8 +137,8 @@ checks inferred media sources with this query before canonicalizing them.
 The path metadata services follow links and return native errors for
 size and modification-time queries. Windows returns two-word sizes
 and FILETIME ticks. POSIX returns two-word sizes and Unix seconds with
-fractional nanoseconds. Marcus uses the native values to retain its
-existing media-cache keys.
+fractional nanoseconds. The shared `mm-file-identity` library formats
+the values for existing Marcus expansion and retail ISO cache keys.
 
 ## POSIX backend
 

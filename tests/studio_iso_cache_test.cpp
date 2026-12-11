@@ -497,6 +497,21 @@ int main(int argc, char **argv)
         CHECK(!fs::exists(first.root / "3D Movie Maker/3DMOVIE.EXE"));
         const auto lowercase = StudioISO::Prepare(image, cache, supplements, StudioISO::ProductNames::Lowercase);
         CHECK(!lowercase.reused && lowercase.root != first.root);
+        const auto canonical = fs::canonical(image);
+        const auto path = canonical.u8string();
+        const auto size = std::to_string(fs::file_size(canonical));
+        const auto modified = std::to_string(static_cast<long long>(fs::last_write_time(canonical).time_since_epoch().count()));
+        const MMIsoCacheSupplement legacyInputs[] = {{"assets/empty.chk", 16, nullptr, 0},
+                                                       {"assets/bank.sf2", 15, bank, sizeof(bank)}};
+        for (const bool lower : {false, true})
+        {
+            const std::unique_ptr<MMIsoCachePlan, decltype(&mm_iso_cache_plan_destroy)> legacy(
+                mm_iso_cache_plan_create(lower), mm_iso_cache_plan_destroy);
+            CHECK(legacy && mm_iso_cache_finish(legacy.get(), path.c_str(), size.c_str(), modified.c_str(),
+                                               legacyInputs, 2) == MM_ISO_CACHE_OK);
+            const auto expected = std::string("retail-v1-") + mm_iso_cache_key(legacy.get());
+            CHECK((lower ? lowercase : first).root.parent_path().filename() == expected);
+        }
         CHECK(Read(lowercase.root / "3D Movie Maker/bldgdata.chk") == "ISO BLDGDATA.CHK");
         const auto manifest = Read(lowercase.root.parent_path() / ".complete-v1");
         CHECK(manifest.find("assets/bank.sf2\t4\nassets/empty.chk\t0\n") != std::string::npos);

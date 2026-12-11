@@ -6393,10 +6393,16 @@ C89 file services. C89 formats the cache key fields using the original
 file-clock representations. The installer ZIP length also comes from the
 native file services, and the host retains the lookup diagnostics.
 
-Next, use those services for the nested retail ISO cache identity in
-`StudioISO::Prepare`, which both applications call. Preserve its
-source path, size and timestamp fields and the existing cache directory
-and manifest bytes.
+Both applications now use the shared C89 file identity library for
+the retail ISO source path, size and timestamp. Marcus expansion
+preparation shares the lookup and formatting code. The retail ISO
+cache retains its directory keys and manifest bytes, including the
+original signed 64-bit timestamp encoding for libc++ builds.
+
+Next, move the positional ISO image stream used by `StudioISO::Prepare`
+and `StudioISO::ReadFiles` onto the shared C89 native file services.
+Preserve the input size and offset limits and the ordering of open,
+read and ISO decode diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

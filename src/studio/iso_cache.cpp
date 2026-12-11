@@ -1,5 +1,6 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "iso_cache.h"
+#include "mm/file_identity.hpp"
 #include "mm/iso_cache_publish.h"
 #ifndef _WIN32
 #include "mm/native_files.h"
@@ -114,8 +115,10 @@ class Disc
     }
 
   public:
-    explicit Disc(const fs::path &path) : file(path, std::ios::binary), bytes(fs::file_size(path))
+    explicit Disc(const fs::path &path) : file(path, std::ios::binary)
     {
+        const auto length = MM::ReadFileSize(path);
+        bytes = (std::uint64_t(MMU32(length.high)) << 32) | length.low;
         if (!file)
             Fail("Cannot read ISO image");
         // A 32-bit ISO sector plus a 32-bit byte count always fits below INT64_MAX.
@@ -377,19 +380,18 @@ std::map<std::string, std::vector<unsigned char>> ReadFiles(const fs::path &imag
 Cache Prepare(const fs::path &image, const fs::path &cacheDirectory, const std::vector<Supplement> &supplements,
               ProductNames names)
 {
-    const auto source = fs::canonical(image);
+    const auto sourcePath = MM::ResolveFilePath(image, false);
+    const auto source = fs::u8path(sourcePath.get());
     const auto cache = fs::absolute(cacheDirectory).lexically_normal();
     Disc disc(source);
     auto plan = disc.ScanCache(names);
 
-    const auto sourcePath = source.u8string();
-    const auto sourceSize = std::to_string(fs::file_size(source));
-    const auto sourceStamp = std::to_string(static_cast<long long>(fs::last_write_time(source).time_since_epoch().count()));
+    const auto identity = MM::ReadFileMetadata(source, sourcePath.get(), MM::ISOFileClock);
     std::vector<MMIsoCacheSupplement> inputs;
     inputs.reserve(supplements.size());
     for (const auto &supplement : supplements)
         inputs.push_back({supplement.name.data(), supplement.name.size(), supplement.data, supplement.bytes});
-    CheckPlan(mm_iso_cache_finish(plan.get(), sourcePath.c_str(), sourceSize.c_str(), sourceStamp.c_str(), inputs.data(),
+    CheckPlan(mm_iso_cache_finish(plan.get(), sourcePath.get(), identity.size, identity.modified, inputs.data(),
                                  inputs.size()));
     fs::create_directories(cache);
     return CacheFiles(cache, disc).Publish(plan.get());

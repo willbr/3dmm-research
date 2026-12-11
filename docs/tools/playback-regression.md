@@ -50029,3 +50029,26 @@ reproduced their storyboard VMM seek pixels. Studio matched all
 four retail sound requests.
 
 Evidence is in `tmp/c89-marcus-media-metadata`.
+
+### Share retail ISO cache identity in C89 (11 December 2026)
+
+The Windows `StudioISO::Prepare` probe matched `78636497` for both
+product naming modes at three source timestamps. The six cache
+directory names and completion manifests matched byte for byte.
+Each build reused the other build's entries through Unicode,
+relative link and extended paths. The probes also matched all six
+diagnostics for missing, empty, directory, short and broken-link
+sources. The Marcus startup probe matched all 22 previously recorded
+selection, expansion-cache and installer diagnostic cases.
+
+The Linux x64 headless test passed under QEMU. A clock-format probe
+verified the ISO cache's signed 64-bit encoding for a nanosecond
+timestamp outside that signed range. Strict C89 compilation covered
+Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. Studio
+and Marcus matched 32 retained retail frame positions and reproduced
+their storyboard VMM seek pixels. Studio matched all four retail sound
+requests. Marcus was relaunched after rebuilding.
+
+Evidence is in `tmp/c89-studio-iso-identity`.

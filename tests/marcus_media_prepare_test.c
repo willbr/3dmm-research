@@ -6,6 +6,7 @@
 #endif
 
 #include "media_installer.h"
+#include "mm/file_identity.h"
 #include "mm/native_files.h"
 #include "mm/native_input.h"
 #include "mm/native_path.h"
@@ -680,32 +681,32 @@ static void test_native_pack_paths(void)
     CHECK(!mm_native_canonical_path_utf8(missing, &error) && error > 0);
     canonical_file = mm_native_canonical_path_utf8(file, &error);
     CHECK(canonical_file && !error);
-    CHECK(marcus_resolve_media_candidate(file, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_FOUND && !error && !strcmp(candidate, canonical_file));
+    CHECK(mm_file_resolve_utf8(file, 1, &candidate, &error) ==
+          MM_FILE_PATH_FOUND && !error && !strcmp(candidate, canonical_file));
     free(candidate);
     candidate = NULL;
-    CHECK(marcus_resolve_media_candidate(missing, MARCUS_MEDIA_BESIDE_EXECUTABLE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
-    CHECK(marcus_resolve_media_candidate(beneath, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
-    CHECK(marcus_resolve_media_candidate(directory, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
-    CHECK(marcus_resolve_media_candidate(missing, MARCUS_MEDIA_EXPLICIT, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_CANONICAL_ERROR && error > 0 && !candidate);
-    CHECK(marcus_resolve_media_candidate(directory, MARCUS_MEDIA_EXPLICIT, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_FOUND && !error && !strcmp(candidate, canonical));
+    CHECK(mm_file_resolve_utf8(missing, 1, &candidate, &error) ==
+          MM_FILE_PATH_MISSING && !error && !candidate);
+    CHECK(mm_file_resolve_utf8(beneath, 1, &candidate, &error) ==
+          MM_FILE_PATH_MISSING && !error && !candidate);
+    CHECK(mm_file_resolve_utf8(directory, 1, &candidate, &error) ==
+          MM_FILE_PATH_MISSING && !error && !candidate);
+    CHECK(mm_file_resolve_utf8(missing, 0, &candidate, &error) ==
+          MM_FILE_PATH_CANONICAL_ERROR && error > 0 && !candidate);
+    CHECK(mm_file_resolve_utf8(directory, 0, &candidate, &error) ==
+          MM_FILE_PATH_FOUND && !error && !strcmp(candidate, canonical));
     free(candidate);
     candidate = NULL;
-    CHECK(marcus_resolve_media_candidate("", MARCUS_MEDIA_EXPLICIT, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_FOUND && !error && candidate);
+    CHECK(mm_file_resolve_utf8("", 0, &candidate, &error) ==
+          MM_FILE_PATH_FOUND && !error && candidate);
 #ifdef _WIN32
     CHECK(!*candidate);
     free(candidate);
     candidate = NULL;
     CHECK(mm_native_path_exists_utf8("\xff", &error) == -1 && error > 0);
     CHECK(!mm_native_canonical_path_utf8("\xff", &error) && error > 0);
-    CHECK(marcus_resolve_media_candidate("\xff", MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_STATUS_ERROR && error > 0 && !candidate);
+    CHECK(mm_file_resolve_utf8("\xff", 1, &candidate, &error) ==
+          MM_FILE_PATH_STATUS_ERROR && error > 0 && !candidate);
 #else
     resolved = mm_native_canonical_path_utf8(".", &error);
     CHECK(resolved && !error && !strcmp(candidate, resolved));
@@ -718,25 +719,25 @@ static void test_native_pack_paths(void)
     CHECK(resolved && !error && !strcmp(canonical, resolved));
     free(resolved);
     CHECK(mm_native_path_exists_utf8(link, &error) == 1 && !error);
-    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(mm_file_resolve_utf8(link, 1, &candidate, &error) ==
+          MM_FILE_PATH_MISSING && !error && !candidate);
     CHECK(unlink(link) == 0 && symlink(file, link) == 0);
-    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_FOUND && !error && !strcmp(candidate, canonical_file));
+    CHECK(mm_file_resolve_utf8(link, 1, &candidate, &error) ==
+          MM_FILE_PATH_FOUND && !error && !strcmp(candidate, canonical_file));
     free(candidate);
     candidate = NULL;
     CHECK(unlink(link) == 0 && symlink(missing, link) == 0);
     CHECK(mm_native_path_exists_utf8(link, &error) == 0 && !error);
-    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(mm_file_resolve_utf8(link, 1, &candidate, &error) ==
+          MM_FILE_PATH_MISSING && !error && !candidate);
     CHECK(unlink(link) == 0 && symlink("alias", link) == 0);
     CHECK(mm_native_path_exists_utf8(link, &error) == -1 && error > 0);
     CHECK(!mm_native_canonical_path_utf8(link, &error) && error > 0);
-    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_STATUS_ERROR && error > 0 && !candidate);
+    CHECK(mm_file_resolve_utf8(link, 1, &candidate, &error) ==
+          MM_FILE_PATH_STATUS_ERROR && error > 0 && !candidate);
     CHECK(unlink(link) == 0 && mkfifo(link, 0600) == 0);
-    CHECK(marcus_resolve_media_candidate(link, MARCUS_MEDIA_WORKSPACE, &candidate, &error) ==
-          MARCUS_MEDIA_PATH_MISSING && !error && !candidate);
+    CHECK(mm_file_resolve_utf8(link, 1, &candidate, &error) ==
+          MM_FILE_PATH_MISSING && !error && !candidate);
 #endif
     free(canonical_file);
     free(canonical);
@@ -747,20 +748,20 @@ static void test_native_media_metadata(void)
 {
     char path[2048];
     MMWide bytes = {17U, 3};
-    MarcusMediaMetadata metadata = {"old size", "old time"};
+    MMFileMetadata metadata = {"old size", "old time"};
     int status, error;
     MMNativeStage *stage = mm_native_stage_open(".", "media-metadata-test-", NULL, &status);
 #ifdef _WIN32
-    const MarcusMediaFileClock clock = MARCUS_MEDIA_WINDOWS_FILETIME;
+    const MMFileClock clock = MM_FILE_CLOCK_WINDOWS_FILETIME;
 #else
-    const MarcusMediaFileClock clock = MARCUS_MEDIA_UNIX_NANOSECONDS;
+    const MMFileClock clock = MM_FILE_CLOCK_UNIX_NANOSECONDS;
     const struct timespec times[2] = {{0, 0}, {-1, 999999999L}};
 #endif
     CHECK(stage && status == MM_NATIVE_STAGE_OK);
     pack_path(path, sizeof(path), mm_native_stage_directory(stage), "source-\xe6\xbc\xa2.zip");
     CHECK(mm_native_path_file_size_utf8(path, &bytes) && bytes.low == 17U && bytes.high == 3);
-    CHECK(marcus_read_media_metadata(path, clock, &metadata, &error) ==
-          MARCUS_MEDIA_METADATA_SIZE_ERROR && error > 0);
+    CHECK(mm_file_read_metadata_utf8(path, clock, &metadata, &error) ==
+          MM_FILE_METADATA_SIZE_ERROR && error > 0);
     CHECK(!strcmp(metadata.size, "old size") && !strcmp(metadata.modified, "old time"));
 
     write_installer_fixture(path, "payload", 7);
@@ -768,14 +769,16 @@ static void test_native_media_metadata(void)
     CHECK(utimensat(AT_FDCWD, path, times, 0) == 0);
 #endif
     CHECK(mm_native_path_file_size_utf8(path, &bytes) == 0 && bytes.low == 7U && !bytes.high);
-    CHECK(marcus_read_media_metadata(path, clock, &metadata, &error) ==
-          MARCUS_MEDIA_METADATA_READY && !error && !strcmp(metadata.size, "7"));
+    CHECK(mm_file_read_metadata_utf8(path, clock, &metadata, &error) ==
+          MM_FILE_METADATA_READY && !error && !strcmp(metadata.size, "7"));
 #ifdef _WIN32
     CHECK(metadata.modified[0] >= '0' && metadata.modified[0] <= '9');
 #else
     CHECK(!strcmp(metadata.modified, "-1"));
-    CHECK(marcus_read_media_metadata(path, MARCUS_MEDIA_GNU_NANOSECONDS, &metadata, &error) ==
-          MARCUS_MEDIA_METADATA_READY && !error && !strcmp(metadata.size, "7") &&
+    CHECK(mm_file_read_metadata_utf8(path, MM_FILE_CLOCK_UNIX_NANOSECONDS_64, &metadata, &error) ==
+          MM_FILE_METADATA_READY && !error && !strcmp(metadata.modified, "-1"));
+    CHECK(mm_file_read_metadata_utf8(path, MM_FILE_CLOCK_GNU_NANOSECONDS, &metadata, &error) ==
+          MM_FILE_METADATA_READY && !error && !strcmp(metadata.size, "7") &&
           !strcmp(metadata.modified, "-6437664000000000001"));
 #endif
     CHECK(mm_native_stage_remove_tree(stage));
