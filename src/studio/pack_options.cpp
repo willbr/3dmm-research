@@ -2,7 +2,6 @@
 #include "studio_pack_runtime.h"
 #include "studio_vxp_store.h"
 #include "studio_iso.h"
-#include "mm/native_movie_save.h"
 #include "utestres.h"
 #include "handle_services.h"
 #include "platform_text.h"
@@ -84,29 +83,6 @@ bool SetText(PString text, const std::string &utf8)
         return false;
     text->SetSz(native);
     return UTF8(text) == utf8;
-}
-TagSourceAccess ResolveSource(const void *longText, MMU32 longCount, const void *shortText, MMU32 shortCount,
-                              const MMFilenameValue *path)
-{
-    const auto longName = UTF8(longText, longCount);
-    const auto shortName = UTF8(shortText, shortCount);
-    if (shortName == "v3dmm" || longName == "Virtual3dmm")
-        return StudioV3dmm::SourceRoot(path) ? TagSourceAccess::Available : TagSourceAccess::Missing;
-    std::string directory;
-    auto access = Resolve(longName, shortName, directory);
-    switch (access)
-    {
-    case Access::Available:
-        return directory.find('\0') == std::string::npos &&
-                       mm_native_filename_build_utf8(path, directory.c_str(), MM_FILENAME_DIRECTORY)
-                   ? TagSourceAccess::Available : TagSourceAccess::Missing;
-    case Access::Disabled:
-        return TagSourceAccess::Disabled;
-    case Access::Missing:
-        return TagSourceAccess::Missing;
-    default:
-        return TagSourceAccess::Legacy;
-    }
 }
 namespace
 {

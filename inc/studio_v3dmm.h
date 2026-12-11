@@ -13,7 +13,8 @@ void Initialize();
 Store &Packages();
 std::vector<std::string> AppliedPackages(PMovie movie);
 void SetAppliedPackages(PMovie movie, const std::vector<std::string> &hashes);
-bool SourceRoot(const MMFilenameValue *path);
+TagSourceAccess SourceDirectory(const void *title, MMU32 titleCount, const void *shortName, MMU32 shortCount,
+                                const MMFilenameValue *path);
 bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path);
 std::string Display(const std::string &legacyBytes);
 } // namespace StudioV3dmm

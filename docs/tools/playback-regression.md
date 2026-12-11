@@ -51159,3 +51159,23 @@ Options checks passed. Retail pack comparison matched eight Doraemon
 archives and 11,082 Nickelodeon chunks. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-studio-stock-scan`.
+
+### Native tag source directory dispatch
+
+The V3DMM test checked portable alias precedence, including an exact wide
+title and an inactive portable selection. It also checked managed stock
+directory binding, short-name precedence, disabled and invalid packs,
+legacy external fallback, and an overlong path. Failed bindings kept the
+previous filename. The Linux fixture bound a managed path from a wide stock
+alias and confirmed that disabled and missing results left it intact.
+
+The Windows groups passed 53 tests on x64 and 26 on x86. Strict C89 checks
+passed for Windows x86, Linux x64, and macOS arm64. Headless Studio reopened
+a VMM with its embedded expansion bytes intact and found its portable
+thumbnails. It also saved and reopened a VMM declaring Doraemon and rejected
+it after the managed pack was disabled.
+
+All seven Studio Options workflows passed. Retail pack comparison matched
+eight Doraemon archives and 11,082 Nickelodeon chunks. Studio and Marcus
+matched three seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-studio-tag-directories`.

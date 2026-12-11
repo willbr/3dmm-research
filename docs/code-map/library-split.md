@@ -4431,7 +4431,11 @@ installed defaults and private VMM mounts use the UTF-8 path directly. The
 native callback distinguishes an unrepresentable path from an unreadable
 file, while the VFS keeps the prior mounts if measurement fails.
 `mm_vxp_installed_source_filename` binds the catalogue directory while a
-portable package selection is active. `mm_vxp_movie_archive_filename` pairs
+portable package selection is active. `mm_vxp_movie_source_directory` takes
+counted native tag names, checks the portable aliases before stock aliases,
+and binds a ready managed directory through the same filename adapter.
+Legacy, disabled, and missing outcomes leave the filename intact.
+`mm_vxp_movie_archive_filename` pairs
 the shared archive resolver with the native filename adapter used by Studio
 tag lookups. A mount probe or unresolved archive keeps the previous filename.
 `movie_content_resolver.c` reads Studio's published products through one

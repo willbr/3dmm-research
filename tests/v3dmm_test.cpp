@@ -573,7 +573,12 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     Check(!saveState.autosaveDirty);
     applyStore.ApplyMoviePackages(&saveState, nullptr, 0, access);
     Check(saveState.autosaveDirty && !mm_vfs_mounted(vfs.get(), "v3dmm"));
-    Check(!applyStore.BindPortableSource(state.get(), &destinationName) && destinationName.state->type == MM_SAVE_BUNDLE);
+    const MMVxpTagSourceNames portable{"Doraemon", "v3dmm", 8, 5, 1};
+    MMStockAccessState packs[MM_STOCK_EXPANSION_COUNT]{};
+    const auto doraPath = root.u8string();
+    packs[MM_STOCK_DORAEMON] = {1, 0, MM_STOCK_READY, MM_STOCK_MISSING, doraPath.c_str()};
+    Check(applyStore.SourceDirectory(portable, packs, state.get(), &destinationName) == MM_STOCK_ACCESS_MISSING &&
+          destinationName.state->type == MM_SAVE_BUNDLE);
 
     static int stockReads;
     stockReads = 0;
@@ -592,7 +597,10 @@ void StudioBundleTest(const fs::path &root, const std::string &name, const V::Ra
     applyStore.ActivateDefaultPackages(state.get(), access, nullptr, readStock);
     Check(stockReads == 1 && mm_movie_package_active_count(state.get()) == 1 && mm_vfs_mounted(vfs.get(), "v3dmm"));
     char rootPath[MM_STRING_UTF8_MAX + 1];
-    Check(applyStore.BindPortableSource(state.get(), &destinationName) && destinationName.state->type == MM_FILENAME_DIRECTORY &&
+    const unsigned short portableTitle[] = {'V', 'i', 'r', 't', 'u', 'a', 'l', '3', 'd', 'm', 'm'};
+    const MMVxpTagSourceNames portableWide{portableTitle, nullptr, std::size(portableTitle), 0, 2};
+    Check(applyStore.SourceDirectory(portableWide, packs, state.get(), &destinationName) == MM_STOCK_ACCESS_AVAILABLE &&
+          destinationName.state->type == MM_FILENAME_DIRECTORY &&
           mm_native_filename_utf8(&destinationName, rootPath, sizeof(rootPath)) &&
           fs::equivalent(fs::u8path(rootPath), applyStore.Root()));
     Reject([&] { applyStore.OpenMovie(&workingName, false, nullptr, state.get(), access, loose.container,
@@ -748,6 +756,34 @@ void NativeMountTest(const fs::path &root, const fs::path &wide)
     Check(mm_vfs_mount(archives.Handle(), "newfixture", stock, std::size(stock), 1) == MM_VFS_OK);
     Check(mm_vxp_movie_archive_filename(archives.Handle(), 11, ".3cn", 0, productAt, nullptr, &output) == 1 &&
           leafIs("stock.3cn"));
+
+    const auto managedDirectory = root.u8string();
+    MMStockAccessState packs[MM_STOCK_EXPANSION_COUNT]{};
+    auto &doraemon = packs[MM_STOCK_DORAEMON];
+    doraemon = {1, 0, MM_STOCK_READY, MM_STOCK_MISSING, managedDirectory.c_str()};
+    packs[MM_STOCK_NICK] = {1, 0, MM_STOCK_INVALID, MM_STOCK_MISSING, nullptr};
+    const MMVxpTagSourceNames managed{"N3DMM EXPANSION", "dOrAeMoN", 15, 8, 1};
+    const auto sourceDirectory = [&](const MMVxpTagSourceNames &names) {
+        return mm_vxp_movie_source_directory(&names, packs, nullptr, nullptr, &output);
+    };
+    Check(sourceDirectory(managed) == MM_STOCK_ACCESS_AVAILABLE && output.state->type == MM_FILENAME_DIRECTORY);
+    char path[MM_STRING_UTF8_MAX + 1];
+    Check(mm_native_filename_utf8(&output, path, sizeof(path)) && fs::equivalent(fs::u8path(path), root));
+    Check(mm_vxp_movie_archive_filename(archives.Handle(), 6, ".3th", 0, nullptr, nullptr, &output) == 1);
+    doraemon.enabled = 0;
+    Check(sourceDirectory(managed) == MM_STOCK_ACCESS_DISABLED && leafIs("thumb.3th"));
+    doraemon.enabled = 1;
+    doraemon.managed_path = tooLong.c_str();
+    Check(sourceDirectory(managed) == MM_STOCK_ACCESS_MISSING && leafIs("thumb.3th"));
+    doraemon.managed = MM_STOCK_INVALID;
+    Check(sourceDirectory(managed) == MM_STOCK_ACCESS_MISSING && leafIs("thumb.3th"));
+    doraemon.managed = MM_STOCK_MISSING;
+    doraemon.external = MM_STOCK_READY;
+    Check(sourceDirectory(managed) == MM_STOCK_ACCESS_LEGACY && leafIs("thumb.3th"));
+    const unsigned short unrelated[] = {0x0144, 'O', 'R', 'A', 'E', 'M', 'O', 'N'};
+    const MMVxpTagSourceNames wideName{nullptr, unrelated, 0, std::size(unrelated), 2};
+    doraemon.enabled = 0;
+    Check(sourceDirectory(wideName) == MM_STOCK_ACCESS_LEGACY && leafIs("thumb.3th"));
 }
 
 void WideBundleTest(const fs::path &root, const std::string &vxp, const std::string &movie, const std::string &name)

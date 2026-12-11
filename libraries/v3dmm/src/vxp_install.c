@@ -1333,6 +1333,42 @@ int mm_vxp_installed_source_filename(const MMVxpInstalledCatalog *catalog, const
            mm_native_filename_build_utf8(filename, mm_vxp_installed_catalog_root(catalog), MM_FILENAME_DIRECTORY);
 }
 
+static size_t source_ascii(const void *name, size_t length, unsigned unit, char *ascii)
+{
+    size_t i;
+    if (!name || length > MM_STRING_MAX || (unit != 1 && unit != 2))
+        return 0;
+    /* The recognized names are ASCII. Preserve the full value of wide units
+     * so a non-ASCII name cannot become an alias through truncation. */
+    for (i = 0; i < length; ++i)
+    {
+        unsigned short ch = unit == 1 ? ((const unsigned char *)name)[i] : ((const unsigned short *)name)[i];
+        if (ch > 127)
+            return 0;
+        ascii[i] = (char)ch;
+    }
+    return length;
+}
+
+MMStockAccess mm_vxp_movie_source_directory(const MMVxpTagSourceNames *names, const MMStockAccessState *packs,
+    const MMVxpInstalledCatalog *catalog, const MMMoviePackageState *state, const MMFilenameValue *filename)
+{
+    static const char portable_short[] = "v3dmm", portable_title[] = "Virtual3dmm";
+    char title[MM_STRING_MAX], short_name[MM_STRING_MAX];
+    size_t title_length = source_ascii(names->title, names->title_length, names->unit, title);
+    size_t short_length = source_ascii(names->short_name, names->short_length, names->unit, short_name);
+    const char *path = NULL;
+    MMStockAccess access;
+    if ((short_length == sizeof(portable_short) - 1 && !memcmp(short_name, portable_short, short_length)) ||
+        (title_length == sizeof(portable_title) - 1 && !memcmp(title, portable_title, title_length)))
+        return mm_vxp_installed_source_filename(catalog, state, filename)
+            ? MM_STOCK_ACCESS_AVAILABLE : MM_STOCK_ACCESS_MISSING;
+    access = mm_stock_resolve_access(short_name, short_length, title, title_length, packs, &path);
+    if (access == MM_STOCK_ACCESS_AVAILABLE && !mm_native_filename_build_utf8(filename, path, MM_FILENAME_DIRECTORY))
+        return MM_STOCK_ACCESS_MISSING;
+    return access;
+}
+
 int mm_vxp_movie_archive_filename(const MMVfs *vfs, MMI32 source, const char *extension, MMI32 index,
     MMMovieContentProductAt *product_at, void *context, const MMFilenameValue *filename)
 {

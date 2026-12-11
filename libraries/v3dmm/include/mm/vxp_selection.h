@@ -3,6 +3,7 @@
 #define MM_VXP_SELECTION_H
 #include "mm/movie_content_resolver.h"
 #include "mm/movie_package.h"
+#include "mm/stock_content.h"
 #include "mm/vmm_work.h"
 #include "mm/vxp_installed.h"
 
@@ -100,6 +101,18 @@ int mm_vxp_installed_open_movie(const struct MMFilenameValue *original, int requ
 /* Bind the catalogue directory only while a portable selection is active. */
 int mm_vxp_installed_source_filename(const MMVxpInstalledCatalog *, const MMMoviePackageState *,
                                      const struct MMFilenameValue *);
+
+typedef struct MMVxpTagSourceNames
+{
+    const void *title, *short_name;
+    size_t title_length, short_length;
+    unsigned unit; /* One byte or one unsigned short per native character. */
+} MMVxpTagSourceNames;
+
+/* Portable names take precedence over stock aliases. Stock rows are in
+ * expansion order. Legacy, disabled, and missing results preserve filename. */
+MMStockAccess mm_vxp_movie_source_directory(const MMVxpTagSourceNames *, const MMStockAccessState *,
+    const MMVxpInstalledCatalog *, const MMMoviePackageState *, const struct MMFilenameValue *filename);
 
 /* Bind an indexed archive with the native filename adapter. Preserve the
  * resolver's probe, miss and provider error behavior and leave the filename

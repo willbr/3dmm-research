@@ -1409,17 +1409,20 @@ static JVal Tool_GetState(const JVal &args)
     o.Set("iso_cache_root", JVal::MkStr(iso.root));
     JVal packs = JVal::MkArr();
     const auto &activePacks = StudioPacks::ActivePreferences();
+    const auto accessStates = StudioPacks::AccessStates();
     for (std::size_t i = 0; i < activePacks.size(); ++i)
     {
         const auto &definition = *mm_stock_expansion_definition(static_cast<MMStockExpansion>(i));
-        std::string directory;
-        auto access = StudioPacks::Resolve(definition.source_title, definition.source_folder, directory);
+        const char *directory = nullptr;
+        const auto access = mm_stock_resolve_access(definition.source_folder, std::strlen(definition.source_folder),
+                                                     definition.source_title, std::strlen(definition.source_title),
+                                                     accessStates.data(), &directory);
         JVal pack = JVal::MkObj();
         pack.Set("key", JVal::MkStr(definition.key));
         pack.Set("enabled", JVal::MkBool(activePacks[i].enabled));
         pack.Set("managed", JVal::MkBool(!activePacks[i].generation.empty()));
-        pack.Set("available", JVal::MkBool(access == StudioPacks::Access::Available));
-        pack.Set("path", JVal::MkStr(directory));
+        pack.Set("available", JVal::MkBool(access == MM_STOCK_ACCESS_AVAILABLE));
+        pack.Set("path", JVal::MkStr(directory ? directory : ""));
         packs.a->push_back(std::move(pack));
     }
     o.Set("expansions", std::move(packs));

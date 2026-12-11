@@ -6677,9 +6677,13 @@ lookup and stock-library scan. Bundle admission and loose-movie defaults use
 the availability mask from that scan. A failed product read leaves the mask
 intact.
 
-Next, move the managed and portable tag source directory dispatch into C89,
-using the shared filename adapter for managed paths and preserving the legacy
-fallback.
+Studio now passes counted native tag names to the C89 directory resolver.
+It checks the portable aliases first, applies stock-pack access policy,
+and binds the directory through the shared filename adapter. Legacy name
+probing remains available for unrecognized sources and external stock packs.
+
+Next, let archive lookup and stock-library availability consume the native
+product rows directly, removing Studio's per-row string conversions.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

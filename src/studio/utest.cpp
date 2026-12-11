@@ -1876,7 +1876,7 @@ bool Application::_FInitProductNames(void)
         return fFalse;
     }
 #ifdef KAUAI_SDL3
-    vptagm->SetSourceResolver(StudioPacks::ResolveSource);
+    vptagm->SetSourceResolver(StudioV3dmm::SourceDirectory);
     vptagm->SetArchiveResolver(StudioV3dmm::Archive);
 #endif
 

@@ -2,12 +2,14 @@
 #ifndef STUDIO_VXP_STORE_H
 #define STUDIO_VXP_STORE_H
 #include "mm/v3dmm.h"
+#include "mm/stock_content.h"
 #include "mm/vxp_database.h"
 #include <memory>
 
 struct MMVxpInstalledCatalog;
 struct MMVxpInstalledMembers;
 struct MMVxpLazyCatalog;
+struct MMVxpTagSourceNames;
 struct MMVxpWritableMovie;
 struct MMFilenameValue;
 struct MMMovieContainer;
@@ -68,7 +70,8 @@ class Store
                     MMVxpWritableMovie &);
     bool OpenMovie(const MMFilenameValue *original, bool required, const MMFilenameValue *working,
                    MMMoviePackageState *, PackageFileAccess &, MMMovieContainer &, MMVmmStockLibraries (*readStock)());
-    bool BindPortableSource(const MMMoviePackageState *, const MMFilenameValue *) const;
+    MMStockAccess SourceDirectory(const MMVxpTagSourceNames &, const MMStockAccessState *,
+                                  const MMMoviePackageState *, const MMFilenameValue *) const;
     void ActivateDefaultPackages(MMMoviePackageState *, PackageFileAccess &, MMMovieContainer *,
                                  MMVmmStockLibraries (*readStock)());
     void ApplyMoviePackages(MMMovieSaveState *, const char *const *ids, std::size_t count, PackageFileAccess &);

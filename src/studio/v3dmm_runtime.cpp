@@ -187,9 +187,18 @@ std::string Display(const std::string &bytes)
         KauaiText::EncodeUtf8(units, text);
     return text;
 }
-bool SourceRoot(const MMFilenameValue *path)
+TagSourceAccess SourceDirectory(const void *title, MMU32 titleCount, const void *shortName, MMU32 shortCount,
+                                const MMFilenameValue *path)
 {
-    return store && store->BindPortableSource(packageState.get(), path);
+    static_assert(static_cast<int>(TagSourceAccess::Legacy) == MM_STOCK_ACCESS_LEGACY &&
+                  static_cast<int>(TagSourceAccess::Available) == MM_STOCK_ACCESS_AVAILABLE &&
+                  static_cast<int>(TagSourceAccess::Disabled) == MM_STOCK_ACCESS_DISABLED &&
+                  static_cast<int>(TagSourceAccess::Missing) == MM_STOCK_ACCESS_MISSING);
+    const MMVxpTagSourceNames names{title, shortName, titleCount, shortCount, sizeof(achar)};
+    const auto packs = StudioPacks::AccessStates();
+    const auto access = store ? store->SourceDirectory(names, packs.data(), packageState.get(), path)
+                              : mm_vxp_movie_source_directory(&names, packs.data(), nullptr, nullptr, path);
+    return static_cast<TagSourceAccess>(access);
 }
 bool Archive(LegacyLong sid, FileType type, LegacyLong index, const MMFilenameValue *path)
 {

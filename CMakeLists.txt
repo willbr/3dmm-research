@@ -628,7 +628,7 @@ add_library(mm-v3dmm-native STATIC
 set_target_properties(mm-v3dmm-native PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 target_include_directories(mm-v3dmm-native PUBLIC "${PROJECT_SOURCE_DIR}/libraries/v3dmm/include")
 target_link_libraries(mm-v3dmm-native PUBLIC mm-engine-c89 mm-zip
-  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-movie-content mm-package-json)
+  PRIVATE miniz mm-native-movie-publish mm-native-input mm-native-runtime mm-movie-content mm-package-json mm-vfs)
 add_library(mm-v3dmm STATIC libraries/v3dmm/src/v3dmm.cpp libraries/v3dmm/src/publish.cpp)
 target_compile_features(mm-v3dmm PUBLIC cxx_std_17)
 target_link_libraries(mm-v3dmm PUBLIC mm-v3dmm-native PRIVATE mm-native-movie-publish)

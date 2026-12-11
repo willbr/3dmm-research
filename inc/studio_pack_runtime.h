@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #ifndef STUDIO_PACK_RUNTIME_H
 #define STUDIO_PACK_RUNTIME_H
+#include "mm/stock_content.h"
 #include "studio_packs.h"
 #include "studio_content.h"
 #include <memory>
@@ -10,13 +11,6 @@ class Vfs;
 }
 namespace StudioPacks
 {
-enum class Access
-{
-    Legacy,
-    Available,
-    Disabled,
-    Missing
-};
 void Initialize(const StudioContent::Text &contentRoot);
 Store &ManagedStore();
 const Preferences &ActivePreferences();
@@ -24,7 +18,7 @@ Preferences SavedPreferences();
 void SavePreferences(const Preferences &preferences);
 StudioContent::Products Products();
 MM::Content::Vfs &Filesystem();
-Access Resolve(const std::string &longName, const std::string &shortName, std::string &path);
+std::array<MMStockAccessState, MM_STOCK_EXPANSION_COUNT> AccessStates();
 class Edits
 {
     struct State;

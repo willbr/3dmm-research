@@ -4,7 +4,6 @@
 #include "studio_settings.h"
 #include "mm/content_vfs.hpp"
 #include "mm/managed_runtime.h"
-#include "mm/stock_content.h"
 #include <algorithm>
 #include <cstdio>
 #include <exception>
@@ -302,20 +301,14 @@ StudioContent::Products Products()
     default: throw std::runtime_error("Cannot publish the product list");
     }
 }
-Access Resolve(const std::string &longName, const std::string &shortName, std::string &path)
+std::array<MMStockAccessState, MM_STOCK_EXPANSION_COUNT> AccessStates()
 {
-    static_assert(int(Access::Legacy) == MM_STOCK_ACCESS_LEGACY && int(Access::Available) == MM_STOCK_ACCESS_AVAILABLE &&
-                  int(Access::Disabled) == MM_STOCK_ACCESS_DISABLED && int(Access::Missing) == MM_STOCK_ACCESS_MISSING);
-    MMStockAccessState packs[MM_STOCK_EXPANSION_COUNT];
+    std::array<MMStockAccessState, MM_STOCK_EXPANSION_COUNT> packs;
+    static_assert(std::tuple_size<decltype(packs)>::value == std::tuple_size<Preferences>::value);
     for (std::size_t i = 0; i < active.size(); ++i)
         packs[i] = {active[i].enabled, active[i].remove, StockStatus(infos[i]), StockStatus(external[i]),
                     infos[i].path.c_str()};
-    const char *managedPath = nullptr;
-    const auto result = mm_stock_resolve_access(shortName.data(), shortName.size(), longName.data(), longName.size(),
-                                                packs, &managedPath);
-    if (managedPath)
-        path = managedPath;
-    return static_cast<Access>(result);
+    return packs;
 }
 struct Edits::State
 {
