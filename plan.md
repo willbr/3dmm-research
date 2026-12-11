@@ -6457,8 +6457,15 @@ creates the private payload path. It launches through SDL after extraction
 and returns distinct results for metadata, size, open, extraction, output,
 and launch errors. The C++ host formats these results.
 
-Next, move Marcus pack target path construction and population dispatch
-into the C89 staging code. Keep ISO and community pack diagnostics intact.
+The C89 media coordinator now builds pack destinations and supplies
+typed import requests to the native stage. The stage dispatches ISO
+imports through the shared Studio importer and community ZIPs through
+the C89 installer after reserving a private directory. Both paths share
+cache admission, publication and cleanup.
+
+Next, move stock ISO output-directory admission and archive output into
+the C89 importer shared by Studio and Marcus. Preserve empty-stage
+validation and native file diagnostics.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

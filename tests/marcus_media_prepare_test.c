@@ -146,32 +146,41 @@ static void base_error(void *context, const char *image, MMNativeIsoCachePrepare
     record(test, "scan", "base");
 }
 
-static int iso_pack(void *context, const char *root, MMStockExpansion pack, const char *image,
-                    const char *base, const char *fixups)
+static MarcusMediaPackResult prepare_pack(const MMStockExpansionDefinition *pack, const char *root,
+                                          const char *target, const MarcusMediaPackInput *input,
+                                          const MarcusMediaPackFiles *files, int *publish_error)
 {
-    Fixture *test = context;
-    CHECK(!strcmp(root, media_root));
-    if (pack == MM_STOCK_NICK)
+    Fixture *test = files->context;
+    const char *prefix = MEDIA_ROOT MEDIA_SEPARATOR;
+    const size_t length = strlen(prefix);
+    (void)publish_error;
+    CHECK(!strcmp(root, media_root) && pack == mm_stock_expansion_definition(input->id));
+    CHECK(!strncmp(target, prefix, length) && !strcmp(target + length, pack->source_title));
+    if (input->member)
     {
-        CHECK(!strcmp(image, names[MARCUS_MEDIA_NICK_ISO]) &&
-              !strcmp(base, test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE]) &&
-              !strcmp(fixups, names[MARCUS_MEDIA_NICK_FIXUPS]));
+        CHECK(!input->base && !input->fixups);
+        if (input->id == MM_STOCK_NICK)
+            CHECK(!strcmp(input->source, names[MARCUS_MEDIA_COMMUNITY]) && !strcmp(input->member, "N3DMMEXPb1a.exe"));
+        else
+            CHECK(input->id == MM_STOCK_FRANKIE && !strcmp(input->source, names[MARCUS_MEDIA_FRANKIE]) &&
+                  !strcmp(input->member, "3DMMEXP1v18.exe"));
+    }
+    else if (input->id == MM_STOCK_NICK)
+    {
+        CHECK(!strcmp(input->source, names[MARCUS_MEDIA_NICK_ISO]) &&
+              !strcmp(input->base, test->encoded_base ? test->encoded_base : names[MARCUS_MEDIA_BASE]) &&
+              !strcmp(input->fixups, names[MARCUS_MEDIA_NICK_FIXUPS]));
     }
     else
-        CHECK(pack == MM_STOCK_DORAEMON && !strcmp(image, names[MARCUS_MEDIA_DORAEMON]) && !base && !fixups);
-    return record(test, "install", image);
+        CHECK(input->id == MM_STOCK_DORAEMON && !strcmp(input->source, names[MARCUS_MEDIA_DORAEMON]) &&
+              !input->base && !input->fixups);
+    return record(test, "install", input->source) ? MARCUS_MEDIA_PACK_OK : MARCUS_MEDIA_PACK_HOST_ERROR;
 }
 
-static int community_pack(void *context, const char *root, MMStockExpansion pack, const char *archive,
-                          const char *member)
+static void pack_error(void *context, const MMStockExpansionDefinition *pack, MarcusMediaPackResult result, int error)
 {
-    CHECK(!strcmp(root, media_root));
-    if (pack == MM_STOCK_NICK)
-        CHECK(!strcmp(archive, names[MARCUS_MEDIA_COMMUNITY]) && !strcmp(member, "N3DMMEXPb1a.exe"));
-    else
-        CHECK(pack == MM_STOCK_FRANKIE && !strcmp(archive, names[MARCUS_MEDIA_FRANKIE]) &&
-              !strcmp(member, "3DMMEXP1v18.exe"));
-    return record((Fixture *)context, "install", archive);
+    (void)context;
+    CHECK(pack == mm_stock_expansion_definition(MM_STOCK_NICK) && result == MARCUS_MEDIA_PACK_HOST_ERROR && !error);
 }
 
 static int mark_media(void *context, const char *marker)
@@ -183,10 +192,13 @@ static int mark_media(void *context, const char *marker)
 static void expect_output(Fixture *test, const MarcusMediaOptions *options, const MarcusMediaOutput *output,
                           MarcusMediaResult result, const char *trace)
 {
+    MarcusMediaPackFiles packs = {0};
     MarcusMediaServices host = {NULL, "beside" MEDIA_SEPARATOR, "workspace", MM_FILE_CLOCK_UNIX_NANOSECONDS,
                                 MM_FILE_CLOCK_UNIX_NANOSECONDS_64, resolve, metadata, file_error, base_request,
-                                prepare_base, base_error, iso_pack, community_pack, mark_media};
+                                prepare_base, base_error, NULL, prepare_pack, pack_error, mark_media};
     host.context = test;
+    host.pack_files = &packs;
+    packs.context = test;
     test->native_error = 0;
     CHECK(marcus_prepare_media_inputs(options, output, &host) == result);
     if (strcmp(test->trace, trace))
@@ -600,12 +612,23 @@ static void remove_native_pack(const char *directory)
     mm_native_directory_remove_utf8(directory);
 }
 
-static int populate_native_pack(void *context, const char *stage, const char *output)
+static int import_native_pack(void *context, MMStockExpansion id, const char *source, const char *base,
+                              const char *fixups, const char *output)
 {
     NativePackFixture *test = context;
-    char extra[2048], junk[2048];
+    char extra[2048], junk[2048], stage[2048];
+    const char *separator = strrchr(output, (char)mm_native_separator());
+    size_t length;
 #ifndef _WIN32
     struct stat info;
+#endif
+    CHECK(id == MM_STOCK_DORAEMON && !strcmp(source, "source.iso") && !base && !fixups);
+    CHECK(separator && !strcmp(separator + 1, native_pack_leaf));
+    length = (size_t)(separator - output);
+    CHECK(length < sizeof(stage));
+    memcpy(stage, output, length);
+    stage[length] = '\0';
+#ifndef _WIN32
     CHECK(stat(stage, &info) == 0 && (info.st_mode & 0777) == 0700);
     CHECK(stat(output, &info) == 0 && (info.st_mode & 0777) == 0750);
 #endif
@@ -657,7 +680,8 @@ static void test_native_pack(void)
     const MMStockExpansionDefinition pack = {"fixture", "Fixture", native_pack_leaf, "fixture", 0, native_pack_names, 2};
     char target[2048], archive[2048], missing[2048];
     NativePackFixture fixture = {0};
-    MarcusMediaPackFiles files = {NULL, native_pack_scan_error, equal_archive, populate_native_pack,
+    const MarcusMediaPackInput source = {MM_STOCK_DORAEMON, "source.iso", NULL, NULL, NULL};
+    MarcusMediaPackFiles files = {NULL, native_pack_scan_error, equal_archive, import_native_pack, NULL, NULL,
                                   native_pack_wait, native_pack_error};
     int error = -1, status;
 #ifndef _WIN32
@@ -673,16 +697,16 @@ static void test_native_pack(void)
     pack_path(target, sizeof(target), parent, native_pack_leaf);
     pack_path(archive, sizeof(archive), target, native_pack_names[0]);
     pack_path(missing, sizeof(missing), parent, "absent");
-    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
+    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &source, &files, &error) == MARCUS_MEDIA_PACK_OK);
     CHECK(error == -1 && fixture.populated == 1);
     CHECK(mm_native_directory_status_utf8(fixture.stage) == MM_NATIVE_INPUT_MISSING);
     expect_installer_bytes(archive, "candidate");
-    CHECK(marcus_prepare_media_pack_files(&pack, missing, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
+    CHECK(marcus_prepare_media_pack_files(&pack, missing, target, &source, &files, &error) == MARCUS_MEDIA_PACK_OK);
     CHECK(fixture.populated == 1);
     remove_native_pack(target);
 
     fixture.concurrent = 1;
-    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
+    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &source, &files, &error) == MARCUS_MEDIA_PACK_OK);
     CHECK(error == -1 && fixture.populated == 2);
     CHECK(mm_native_directory_status_utf8(fixture.stage) == MM_NATIVE_INPUT_MISSING);
     expect_installer_bytes(archive, "winner");
@@ -691,12 +715,12 @@ static void test_native_pack(void)
 
     write_installer_fixture(target, "blocked", 7);
 #ifdef _WIN32
-    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
+    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &source, &files, &error) == MARCUS_MEDIA_PACK_OK);
     CHECK(error == -1);
     expect_installer_bytes(archive, "candidate");
     remove_native_pack(target);
 #else
-    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &files, &error) == MARCUS_MEDIA_PACK_PUBLISH_ERROR);
+    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &source, &files, &error) == MARCUS_MEDIA_PACK_PUBLISH_ERROR);
     CHECK(error > 0);
     expect_installer_bytes(target, "blocked");
     CHECK(mm_native_path_delete_utf8(target));
@@ -705,15 +729,15 @@ static void test_native_pack(void)
 
     CHECK(mm_native_directory_create_exclusive_utf8(target) == MM_NATIVE_DIRECTORY_CREATED);
 #ifdef _WIN32
-    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &files, &error) == MARCUS_MEDIA_PACK_PUBLISH_ERROR);
+    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &source, &files, &error) == MARCUS_MEDIA_PACK_PUBLISH_ERROR);
     CHECK(error > 0 && mm_native_directory_remove_utf8(target));
 #else
-    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &files, &error) == MARCUS_MEDIA_PACK_OK);
+    CHECK(marcus_prepare_media_pack_files(&pack, parent, target, &source, &files, &error) == MARCUS_MEDIA_PACK_OK);
     expect_installer_bytes(archive, "candidate");
     remove_native_pack(target);
 #endif
     fixture.parent = missing;
-    CHECK(marcus_prepare_media_pack_files(&pack, missing, target, &files, &error) == MARCUS_MEDIA_PACK_HOST_ERROR);
+    CHECK(marcus_prepare_media_pack_files(&pack, missing, target, &source, &files, &error) == MARCUS_MEDIA_PACK_HOST_ERROR);
     CHECK(fixture.error > 0 && fixture.populated == 4);
     CHECK(mm_native_directory_remove_utf8(parent));
     CHECK(mm_native_stage_remove_tree(root));

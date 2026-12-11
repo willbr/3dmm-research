@@ -7,8 +7,10 @@ enum { STAGE_ATTEMPTS = 32 };
 
 typedef struct PackStage
 {
+    const MMStockExpansionDefinition *pack;
+    const MarcusMediaPackInput *input;
     const MarcusMediaPackFiles *host;
-    const char *cache_parent, *target, *source_title;
+    const char *cache_parent, *target;
     MMNativeStage *stage;
     int publish_error;
 } PackStage;
@@ -55,7 +57,8 @@ static MarcusMediaPackResult reserve(void *context)
         stage->host->path_error(stage->host->context, MARCUS_MEDIA_PACK_CANONICAL, stage->cache_parent, error);
         return MARCUS_MEDIA_PACK_HOST_ERROR;
     }
-    stage->stage = mm_native_stage_open_limited(parent, ".media-", stage->source_title, STAGE_ATTEMPTS, &status, &error);
+    stage->stage = mm_native_stage_open_limited(parent, ".media-", stage->pack->source_title, STAGE_ATTEMPTS,
+                                                &status, &error);
     if (error)
         stage->host->path_error(stage->host->context, MARCUS_MEDIA_PACK_CREATE_DIRECTORY, parent, error);
     free(parent);
@@ -71,14 +74,23 @@ static MarcusMediaPackResult reserve(void *context)
 static int populate(void *context)
 {
     const PackStage *stage = context;
+    const MarcusMediaPackInput *input = stage->input;
+    const MarcusMediaPackFiles *host = stage->host;
     const char *output = mm_native_stage_path(stage->stage);
+    MarcusInstallerResult result;
     int error;
     if (mm_native_directory_create_utf8(output, 0, &error) != MM_NATIVE_DIRECTORY_CREATED)
     {
-        stage->host->path_error(stage->host->context, MARCUS_MEDIA_PACK_CREATE_DIRECTORY, output, error);
+        host->path_error(host->context, MARCUS_MEDIA_PACK_CREATE_DIRECTORY, output, error);
         return 0;
     }
-    return stage->host->populate(stage->host->context, mm_native_stage_directory(stage->stage), output);
+    if (!input->member)
+        return host->import_iso(host->context, input->id, input->source, input->base, input->fixups, output);
+    result = host->install_community(stage->pack, input->source, input->member,
+                                     mm_native_stage_directory(stage->stage), output, &error);
+    if (result != MARCUS_INSTALLER_OK)
+        host->installer_error(host->context, stage->pack, input->source, result, error);
+    return result == MARCUS_INSTALLER_OK;
 }
 
 static int publish(void *context)
@@ -110,17 +122,18 @@ static void cleanup(void *context)
 }
 
 MarcusMediaPackResult marcus_prepare_media_pack_files(const MMStockExpansionDefinition *pack, const char *cache_parent,
-                                                     const char *target,
+                                                     const char *target, const MarcusMediaPackInput *input,
                                                      const MarcusMediaPackFiles *host, int *publish_error)
 {
-    PackStage stage = {NULL, NULL, NULL, NULL, NULL, 0};
+    PackStage stage = {0};
     MarcusMediaPackServices services = {NULL, scan, NULL, reserve, populate, publish, target_exists,
                                         wait_for_retry, cleanup};
     MarcusMediaPackResult result;
+    stage.pack = pack;
+    stage.input = input;
     stage.host = host;
     stage.cache_parent = cache_parent;
     stage.target = target;
-    stage.source_title = pack->source_title;
     services.context = &stage;
     services.names_equal = host->names_equal;
     result = marcus_prepare_media_pack(pack, &services);

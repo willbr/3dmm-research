@@ -50297,3 +50297,27 @@ requests. Marcus was rebuilt and relaunched. The temporary Studio
 validation link omitted the optional linker map.
 
 Evidence is in `tmp/c89-marcus-installer-native`.
+
+### Build pack destinations and dispatch imports in C89 (11 December 2026)
+
+The 26 Windows startup comparisons and seven community installer cases
+matched `5de455de`. Cold imports from a Doraemon ISO produced eight
+byte-identical archives. A short ISO produced the same diagnostic and
+left no private stage behind. Both builds published the 16 synthetic
+community archives. A repeat startup reused them with their original
+timestamps and made no further installer launches.
+
+The C-only Linux x64 probe under QEMU exercised native staging from the
+media coordinator. It dispatched a linked ISO source to a fixture
+importer and verified publication and reuse. The community route
+reported a missing member, then published successfully with a fixture
+process callback. An existing complete pack skipped the import.
+Strict C89 compilation covered Windows x86, Linux x64 and arm64 macOS.
+
+All 20 selected Windows x64 CTests and 15 x86 CTests passed. Both hosts
+matched 32 retained retail frame positions and reproduced their
+storyboard VMM seek pixels. Studio matched all four retail sound
+requests. Playback used the existing Studio build for this Marcus-only
+change. Marcus was rebuilt and relaunched.
+
+Evidence is in `tmp/c89-marcus-pack-dispatch`.

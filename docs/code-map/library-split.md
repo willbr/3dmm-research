@@ -3623,7 +3623,10 @@ reader skips links and treats an absent or non-directory pack path as a
 cache miss. C resolves the cache parent when it needs to reserve a
 stage and checks whether the target still exists after a failed
 publication. The C89 stage owner verifies the parent before cleaning
-up the private tree. The host supplies the import and diagnostic text.
+up the private tree. The C coordinator builds the final path from the
+prepared root and the stock pack title. The stage dispatches either to
+the shared ISO importer or to the C89 community installer. The host
+binds the Studio ISO interface and formats diagnostics.
 `media_installer.c` checks the size of the community ZIP, reads an immutable
 snapshot and selects the installer through the shared ZIP reader. Its member
 admission keeps the original name comparison, encryption checks and size

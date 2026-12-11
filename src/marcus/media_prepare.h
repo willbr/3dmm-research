@@ -2,8 +2,8 @@
 #define MARCUS_MEDIA_PREPARE_H
 
 #include "media.h"
+#include "media_pack.h"
 #include "mm/native_iso_cache.h"
-#include "mm/stock_content.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,12 +49,10 @@ typedef struct MarcusMediaServices
     MMNativeIsoCachePrepareResult (*prepare_base)(const MMNativeIsoCacheRequest *, char **root, int *reused,
                                                   MMNativeIsoCachePrepareFailure *);
     void (*base_error)(void *, const char *image, MMNativeIsoCachePrepareResult, const MMNativeIsoCachePrepareFailure *);
-    /* Pack callbacks borrow the prepared root and canonical input paths.
-     * A pack without a base or fixups receives NULL for those paths. */
-    int (*prepare_iso_pack)(void *, const char *root, MMStockExpansion, const char *image,
-                            const char *base, const char *fixups);
-    int (*prepare_community_pack)(void *, const char *root, MMStockExpansion, const char *archive,
-                                  const char *installer);
+    const MarcusMediaPackFiles *pack_files;
+    MarcusMediaPackResult (*prepare_pack)(const MMStockExpansionDefinition *, const char *root, const char *target,
+                                          const MarcusMediaPackInput *, const MarcusMediaPackFiles *, int *publish_error);
+    void (*pack_error)(void *, const MMStockExpansionDefinition *, MarcusMediaPackResult, int publish_error);
     /* Optional marker service. The default opens and holds the native file
      * until the media paths have been published. */
     int (*mark_media)(void *, const char *path);

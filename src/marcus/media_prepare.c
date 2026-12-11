@@ -150,23 +150,59 @@ static int prepare_base(const MarcusMediaServices *host, char *const paths[MARCU
     return result == MM_NATIVE_ISO_CACHE_PREPARED;
 }
 
-static int prepare_packs(const MarcusMediaServices *host, const char *root, char *const paths[MARCUS_MEDIA_SOURCE_COUNT])
+static MarcusMediaResult prepare_pack(const MarcusMediaServices *host, const char *root,
+                                      const MarcusMediaPackInput *input)
 {
-    void *context = host->context;
-    if (paths[MARCUS_MEDIA_NICK_ISO] &&
-        !host->prepare_iso_pack(context, root, MM_STOCK_NICK, paths[MARCUS_MEDIA_NICK_ISO], paths[MARCUS_MEDIA_BASE],
-                                paths[MARCUS_MEDIA_NICK_FIXUPS]))
-        return 0;
-    if (paths[MARCUS_MEDIA_COMMUNITY] &&
-        !host->prepare_community_pack(context, root, MM_STOCK_NICK, paths[MARCUS_MEDIA_COMMUNITY], "N3DMMEXPb1a.exe"))
-        return 0;
-    if (paths[MARCUS_MEDIA_DORAEMON] &&
-        !host->prepare_iso_pack(context, root, MM_STOCK_DORAEMON, paths[MARCUS_MEDIA_DORAEMON], NULL, NULL))
-        return 0;
-    if (paths[MARCUS_MEDIA_FRANKIE] &&
-        !host->prepare_community_pack(context, root, MM_STOCK_FRANKIE, paths[MARCUS_MEDIA_FRANKIE], "3DMMEXP1v18.exe"))
-        return 0;
-    return 1;
+    const MMStockExpansionDefinition *definition = mm_stock_expansion_definition(input->id);
+    char *target = media_child(root, definition->source_title);
+    MarcusMediaPackResult result;
+    int error = 0;
+    if (!target)
+        return MARCUS_MEDIA_MEMORY;
+    result = host->prepare_pack(definition, root, target, input, host->pack_files, &error);
+    free(target);
+    if (result == MARCUS_MEDIA_PACK_OK)
+        return MARCUS_MEDIA_READY;
+    if (result == MARCUS_MEDIA_PACK_MEMORY)
+        return MARCUS_MEDIA_MEMORY;
+    host->pack_error(host->context, definition, result, error);
+    return MARCUS_MEDIA_HOST_ERROR;
+}
+
+static MarcusMediaResult prepare_packs(const MarcusMediaServices *host, const char *root,
+                                       char *const paths[MARCUS_MEDIA_SOURCE_COUNT])
+{
+    static const struct PackChoice
+    {
+        MMStockExpansion id;
+        MarcusMediaSource source;
+        const char *member;
+    } choices[] = {
+        {MM_STOCK_NICK, MARCUS_MEDIA_NICK_ISO, NULL},
+        {MM_STOCK_NICK, MARCUS_MEDIA_COMMUNITY, "N3DMMEXPb1a.exe"},
+        {MM_STOCK_DORAEMON, MARCUS_MEDIA_DORAEMON, NULL},
+        {MM_STOCK_FRANKIE, MARCUS_MEDIA_FRANKIE, "3DMMEXP1v18.exe"}};
+    size_t i;
+    for (i = 0; i < sizeof(choices) / sizeof(*choices); ++i)
+    {
+        const struct PackChoice *choice = &choices[i];
+        MarcusMediaPackInput input = {0};
+        MarcusMediaResult result;
+        if (!paths[choice->source])
+            continue;
+        input.id = choice->id;
+        input.source = paths[choice->source];
+        input.member = choice->member;
+        if (choice->source == MARCUS_MEDIA_NICK_ISO)
+        {
+            input.base = paths[MARCUS_MEDIA_BASE];
+            input.fixups = paths[MARCUS_MEDIA_NICK_FIXUPS];
+        }
+        result = prepare_pack(host, root, &input);
+        if (result != MARCUS_MEDIA_READY)
+            return result;
+    }
+    return MARCUS_MEDIA_READY;
 }
 
 static int copy_path(char *output, size_t capacity, const char *path)
@@ -301,10 +337,14 @@ MarcusMediaResult marcus_prepare_media_inputs(const MarcusMediaOptions *options,
     result = resolve_media(host, MARCUS_MEDIA_FRANKIE, options->frankie_zip, &paths[MARCUS_MEDIA_FRANKIE]);
     if (result != MARCUS_MEDIA_READY)
         goto done;
-    if (prepare_base(host, paths, &root) && prepare_packs(host, root, paths))
-        result = publish_media(output, host, root, paths);
-    else
+    if (!prepare_base(host, paths, &root))
+    {
         result = MARCUS_MEDIA_HOST_ERROR;
+        goto done;
+    }
+    result = prepare_packs(host, root, paths);
+    if (result == MARCUS_MEDIA_READY)
+        result = publish_media(output, host, root, paths);
 
 done:
     for (i = MARCUS_MEDIA_BASE; i < MARCUS_MEDIA_SOURCE_COUNT; ++i)

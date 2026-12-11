@@ -33,107 +33,6 @@ template<class Host, class Operation> int Attempt(void *context, int error, Oper
     }
 }
 
-void ExtractCommunity(const MMStockExpansionDefinition &pack, const char *archive, const char *memberName,
-                      const fs::path &staging, const fs::path &output)
-{
-    const auto stage = staging.u8string(), destination = output.u8string();
-    int sizeError;
-    switch (marcus_install_community_pack_sdl(&pack, archive, memberName, stage.c_str(), destination.c_str(), &sizeError))
-    {
-    case MARCUS_INSTALLER_OK:
-        return;
-    case MARCUS_INSTALLER_FILE_SIZE:
-        throw MM::FileMetadataError(fs::u8path(archive), true, sizeError);
-    case MARCUS_INSTALLER_SIZE:
-        throw std::runtime_error("The expansion ZIP is too large or empty");
-    case MARCUS_INSTALLER_MEMORY:
-        throw std::bad_alloc();
-    case MARCUS_INSTALLER_READ:
-        throw std::runtime_error("Cannot read the expansion ZIP");
-    case MARCUS_INSTALLER_ZIP:
-        throw std::runtime_error("Cannot open the expansion ZIP");
-    case MARCUS_INSTALLER_MEMBER:
-        throw std::runtime_error("The expansion ZIP is missing a valid installer payload");
-    case MARCUS_INSTALLER_EXTRACT:
-        throw std::runtime_error("Cannot read the installer payload from the expansion ZIP");
-    case MARCUS_INSTALLER_FINISH:
-        throw std::runtime_error("Cannot write the private installer payload");
-    case MARCUS_INSTALLER_PROCESS_UNAVAILABLE:
-        throw std::runtime_error("Install 7-Zip to read the " + std::string(pack.label) + " ZIP");
-    case MARCUS_INSTALLER_PROCESS_FAILED:
-        throw std::runtime_error("7-Zip could not read the " + std::string(pack.label) + " installer");
-    }
-}
-
-template<class Prepare> struct PackHost
-{
-    const Prepare &prepare;
-    std::exception_ptr failure{};
-
-    static void ScanError(void *context, const char *directory, MMNativeScanOperation operation, const char *leaf,
-                          int code)
-    {
-        static const char *const operations[] = {
-            "symlink_status", "directory_iterator::directory_iterator", "directory_iterator::operator++",
-            "symlink_status", "encode filename"
-        };
-        Attempt<PackHost>(context, 0, [&](PackHost &) -> int {
-            auto path = fs::u8path(directory);
-            if (leaf)
-                path /= fs::u8path(leaf);
-            throw fs::filesystem_error(operations[operation], path, MM::NativeFileError(code));
-        });
-    }
-
-    static int Populate(void *context, const char *stage, const char *output)
-    {
-        return Attempt<PackHost>(context, 0, [&](PackHost &host) {
-            host.prepare(fs::u8path(stage), fs::u8path(output));
-            return 1;
-        });
-    }
-
-    static void PathError(void *context, MarcusMediaPackPathOperation operation, const char *path, int code)
-    {
-#ifdef _WIN32
-        static const char *const operations[] = {"canonical", "create_directory", "exists"};
-#else
-        static const char *const operations[] = {"canonical", "create_directory", "status"};
-#endif
-        Attempt<PackHost>(context, 0, [&](PackHost &) -> int {
-            throw fs::filesystem_error(operations[operation], fs::u8path(path), MM::NativeFileError(code));
-        });
-    }
-
-};
-
-template<class Prepare> void PreparePack(const MMStockExpansionDefinition &pack, const fs::path &root, const Prepare &prepare)
-{
-    using Native = PackHost<Prepare>;
-    Native host{prepare};
-    const auto cacheParent = root.u8string();
-    const auto target = (root / pack.source_title).u8string();
-    const MarcusMediaPackFiles services{&host, Native::ScanError, [](const char *a, const char *b) {
-                                           return int(SDL_strcasecmp(a, b) == 0);
-                                       }, Native::Populate, SDL_Delay, Native::PathError};
-    int publishError = 0;
-    switch (marcus_prepare_media_pack_files(&pack, cacheParent.c_str(), target.c_str(), &services, &publishError))
-    {
-    case MARCUS_MEDIA_PACK_OK:
-        return;
-    case MARCUS_MEDIA_PACK_MEMORY:
-        throw std::bad_alloc();
-    case MARCUS_MEDIA_PACK_HOST_ERROR:
-        std::rethrow_exception(host.failure);
-    case MARCUS_MEDIA_PACK_NO_STAGE:
-        throw std::runtime_error("Cannot create a private expansion staging directory");
-    case MARCUS_MEDIA_PACK_INCOMPLETE:
-        throw std::runtime_error("The selected " + std::string(pack.label) + " media is missing expansion archives");
-    case MARCUS_MEDIA_PACK_PUBLISH_ERROR:
-        throw std::runtime_error("Cannot publish " + std::string(pack.label) + " media: " + MM::NativeFileError(publishError).message());
-    }
-}
-
 struct MediaHost
 {
     StudioISO::CacheParent cacheParent{};
@@ -177,28 +76,94 @@ struct MediaHost
         });
     }
 
-    static int PrepareIsoPack(void *context, const char *root, MMStockExpansion pack, const char *image,
-                              const char *base, const char *fixups)
+    static void ScanError(void *context, const char *directory, MMNativeScanOperation operation, const char *leaf,
+                          int code)
+    {
+        static const char *const operations[] = {
+            "symlink_status", "directory_iterator::directory_iterator", "directory_iterator::operator++",
+            "symlink_status", "encode filename"
+        };
+        Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
+            auto path = fs::u8path(directory);
+            if (leaf)
+                path /= fs::u8path(leaf);
+            throw fs::filesystem_error(operations[operation], path, MM::NativeFileError(code));
+        });
+    }
+
+    static void PathError(void *context, MarcusMediaPackPathOperation operation, const char *path, int code)
+    {
+#ifdef _WIN32
+        static const char *const operations[] = {"canonical", "create_directory", "exists"};
+#else
+        static const char *const operations[] = {"canonical", "create_directory", "status"};
+#endif
+        Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
+            throw fs::filesystem_error(operations[operation], fs::u8path(path), MM::NativeFileError(code));
+        });
+    }
+
+    static int ImportIso(void *context, MMStockExpansion pack, const char *image, const char *base, const char *fixups,
+                         const char *output)
     {
         return Attempt<MediaHost>(context, 0, [&](MediaHost &) {
-            const auto &definition = *mm_stock_expansion_definition(pack);
-            PreparePack(definition, fs::u8path(root), [&](const fs::path &, const fs::path &destination) {
-                StudioPacks::ImportISO(static_cast<StudioPacks::Id>(pack), fs::u8path(image),
-                                       fs::u8path(base ? base : ""), fs::u8path(fixups ? fixups : ""), destination);
-            });
+            StudioPacks::ImportISO(static_cast<StudioPacks::Id>(pack), fs::u8path(image),
+                                   fs::u8path(base ? base : ""), fs::u8path(fixups ? fixups : ""), fs::u8path(output));
             return 1;
         });
     }
 
-    static int PrepareCommunityPack(void *context, const char *root, MMStockExpansion pack,
-                                    const char *archive, const char *member)
+    static void InstallerError(void *context, const MMStockExpansionDefinition *pack, const char *archive,
+                               MarcusInstallerResult result, int sizeError)
     {
-        return Attempt<MediaHost>(context, 0, [&](MediaHost &) {
-            const auto &definition = *mm_stock_expansion_definition(pack);
-            PreparePack(definition, fs::u8path(root), [&](const fs::path &staging, const fs::path &destination) {
-                ExtractCommunity(definition, archive, member, staging, destination);
-            });
-            return 1;
+        Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
+            switch (result)
+            {
+            case MARCUS_INSTALLER_OK:
+                return 1;
+            case MARCUS_INSTALLER_FILE_SIZE:
+                throw MM::FileMetadataError(fs::u8path(archive), true, sizeError);
+            case MARCUS_INSTALLER_SIZE:
+                throw std::runtime_error("The expansion ZIP is too large or empty");
+            case MARCUS_INSTALLER_MEMORY:
+                throw std::bad_alloc();
+            case MARCUS_INSTALLER_READ:
+                throw std::runtime_error("Cannot read the expansion ZIP");
+            case MARCUS_INSTALLER_ZIP:
+                throw std::runtime_error("Cannot open the expansion ZIP");
+            case MARCUS_INSTALLER_MEMBER:
+                throw std::runtime_error("The expansion ZIP is missing a valid installer payload");
+            case MARCUS_INSTALLER_EXTRACT:
+                throw std::runtime_error("Cannot read the installer payload from the expansion ZIP");
+            case MARCUS_INSTALLER_FINISH:
+                throw std::runtime_error("Cannot write the private installer payload");
+            case MARCUS_INSTALLER_PROCESS_UNAVAILABLE:
+                throw std::runtime_error("Install 7-Zip to read the " + std::string(pack->label) + " ZIP");
+            case MARCUS_INSTALLER_PROCESS_FAILED:
+                throw std::runtime_error("7-Zip could not read the " + std::string(pack->label) + " installer");
+            }
+            return 0;
+        });
+    }
+
+    static void PackError(void *context, const MMStockExpansionDefinition *pack, MarcusMediaPackResult result, int error)
+    {
+        Attempt<MediaHost>(context, 0, [&](MediaHost &) -> int {
+            switch (result)
+            {
+            case MARCUS_MEDIA_PACK_OK:
+            case MARCUS_MEDIA_PACK_MEMORY:
+            case MARCUS_MEDIA_PACK_HOST_ERROR:
+                return 0;
+            case MARCUS_MEDIA_PACK_NO_STAGE:
+                throw std::runtime_error("Cannot create a private expansion staging directory");
+            case MARCUS_MEDIA_PACK_INCOMPLETE:
+                throw std::runtime_error("The selected " + std::string(pack->label) + " media is missing expansion archives");
+            case MARCUS_MEDIA_PACK_PUBLISH_ERROR:
+                throw std::runtime_error("Cannot publish " + std::string(pack->label) + " media: " +
+                                         MM::NativeFileError(error).message());
+            }
+            return 0;
         });
     }
 };
@@ -212,10 +177,14 @@ try
     const auto executable = SDL_GetBasePath();
     MediaHost host;
     const MarcusMediaOutput output{resources, content, description, resourcesSize, contentSize, descriptionSize};
+    const MarcusMediaPackFiles packs{&host, MediaHost::ScanError, [](const char *a, const char *b) {
+                                         return int(SDL_strcasecmp(a, b) == 0);
+                                     }, MediaHost::ImportIso, marcus_install_community_pack_sdl,
+                                     MediaHost::InstallerError, SDL_Delay, MediaHost::PathError};
     const MarcusMediaServices services{&host, executable ? executable : "", workspace, MM::CacheFileClock,
                                         MM::ISOFileClock, nullptr, nullptr, MediaHost::FileError, MediaHost::BaseRequest,
-                                        mm_native_iso_cache_prepare, MediaHost::BaseError, MediaHost::PrepareIsoPack,
-                                        MediaHost::PrepareCommunityPack, nullptr};
+                                        mm_native_iso_cache_prepare, MediaHost::BaseError, &packs, marcus_prepare_media_pack_files,
+                                        MediaHost::PackError, nullptr};
     switch (marcus_prepare_media_inputs(options, &output, &services))
     {
     case MARCUS_MEDIA_READY:
