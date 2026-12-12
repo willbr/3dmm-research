@@ -1772,8 +1772,11 @@ MarcusSceneRenderRef CaptureSceneSnapshot(const MarcusPlayer &player, bool geome
 MarcusFramePreviews *CreateFramePreviews(const MarcusPlayer &player, bool cameras)
 {
     const auto snapshot = CaptureSceneSnapshot(player, false);
-    return MarcusStartFramePreviews(nullptr, player.timingResources, player.timingContent, player.Selected(),
-                                   cameras, false, {}, snapshot.get());
+    const MarcusFramePreviewSource source{player.timingResources.c_str(), player.timingContent.c_str(),
+        player.Selected(), cameras, false, nullptr, snapshot.get()};
+    auto *worker = marcus_frame_preview_worker_start(&source, nullptr);
+    if (!worker) throw std::bad_alloc();
+    return worker;
 }
 bool ApplySceneEdit(MarcusPlayer &movie, MarcusStoryboardOwner *boards, MMI32 scene, MMI32 frame,
                     bool keepFraming, bool seekFrame, MarcusSceneJournalOwner *scenes, MarcusCameraJournalOwner *cameras,

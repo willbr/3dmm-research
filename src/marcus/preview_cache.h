@@ -1,30 +1,28 @@
 #ifndef MARCUS_PREVIEW_CACHE_H
 #define MARCUS_PREVIEW_CACHE_H
-#include "browser_preview.h"
-#include <filesystem>
+#include "preview_process.h"
 
-struct MarcusPreviewPacket;
-struct MarcusPreviewReply;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-// Successful previews only. Source identity includes paths, sizes and
-// modification times; include the decoder executable to invalidate after builds.
-class MarcusPreviewCache
-{
-public:
-    MarcusPreviewCache() = default;
-    MarcusPreviewCache(const std::filesystem::path &directory, const std::vector<std::filesystem::path> &sources,
-                       std::size_t fileLimit = 0);
-    const std::string &Key() const { return key; }
-    bool Load(unsigned long chunk, BrowserPreview &preview) const;
-    bool Load(unsigned long chunk, MarcusPreviewReply &reply) const;
-    void Store(unsigned long chunk, const BrowserPreview &preview) const;
-    void Store(unsigned long chunk, const MarcusPreviewPacket &packet) const;
-private:
-    std::filesystem::path File(unsigned long chunk) const;
-    void Trim(const std::filesystem::path &newest) const;
-    std::filesystem::path directory;
-    std::string key;
-    std::size_t fileLimit = 0;
-    bool available = false;
-};
+typedef struct MarcusPreviewCache MarcusPreviewCache;
+
+/* Snapshot the ordered UTF-8 source identities, including the preview helper.
+ * Missing sources or an empty directory disable disk caching. A limit of zero
+ * leaves the directory unbounded. Inputs are borrowed for the call. */
+MarcusPreviewCache *marcus_preview_cache_create(const char *directory, const char *const *sources,
+                                               size_t count, size_t file_limit);
+MarcusPreviewCache *marcus_preview_cache_for_content(const char *folder, const char *resources,
+                                                    const char *archive, size_t file_limit);
+void marcus_preview_cache_destroy(MarcusPreviewCache *);
+const char *marcus_preview_cache_key(const MarcusPreviewCache *);
+
+/* A cache miss leaves the reply unchanged. Cache publication is best effort. */
+int marcus_preview_cache_load(const MarcusPreviewCache *, unsigned long chunk, MarcusPreviewReply *);
+void marcus_preview_cache_store(const MarcusPreviewCache *, unsigned long chunk, const MarcusPreviewPacket *);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

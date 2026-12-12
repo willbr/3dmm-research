@@ -2,6 +2,7 @@
 #include "frame_previews.h"
 #include "live_edits.h"
 #include "background_preview.h"
+#include "movie_input.h"
 #include "movie_browser_worker.h"
 #include "preview_worker.h"
 #include "archive_file.h"
@@ -425,9 +426,24 @@ int main(int argc, char **argv)
         check(marcus_actor(player.get(), 0, &actor) && marcus_prop(player.get(), 0, &prop), "Model identities");
         const auto library = std::filesystem::u8path(argv[3]) / "tmpls.3cn";
         const auto cacheDirectory = std::filesystem::u8path(argv[1]).parent_path() / "model-previews";
-        const MarcusPreviewCache cache(cacheDirectory, {library, std::filesystem::u8path(argv[2])});
+        const auto libraryPath = library.u8string();
+        const char *cacheSources[] = {libraryPath.c_str(), argv[2]};
+        const auto makeCache = [&] {
+            return std::unique_ptr<MarcusPreviewCache, decltype(&marcus_preview_cache_destroy)>(
+                marcus_preview_cache_create(cacheDirectory.u8string().c_str(), cacheSources, 2, 0),
+                marcus_preview_cache_destroy);
+        };
+        const auto startModels = [&](const MarcusFileLease *file) {
+            auto cache = makeCache();
+            check(bool(cache), "Prepare the model preview cache");
+            const MarcusFramePreviewSource source{argv[2], argv[3], 0, 0, 1, file, nullptr};
+            auto worker = marcus_model_preview_worker_start(&source, cache.get());
+            check(worker != nullptr, "Start the model preview worker");
+            cache.release();
+            return worker;
+        };
         auto libraryFile = MarcusFileFromPath(library);
-        previews.reset(MarcusStartFramePreviews(libraryFile.get(), argv[2], argv[3], 0, false, true, cache));
+        previews.reset(startModels(libraryFile.get()));
         libraryFile.reset();
         const MarcusFramePosition modelRequests[] = {{0, long(actor.chunk)}, {1, -1}, {2, long(prop.chunk)}};
         marcus_frame_previews_request_positions(previews.get(), modelRequests, 3);
@@ -454,13 +470,17 @@ int main(int argc, char **argv)
             modelReceived[image.scene] = true; ++modelCount;
         }
         check(modelCount == 3, "Gallery helper continues after an unavailable model");
-        BrowserPreview cached;
-        check(cache.Load(actor.chunk, cached) && cache.Load(prop.chunk, cached), "Successful model renders are saved");
+        const auto cache = makeCache();
+        MarcusPreviewReply reply{};
+        const std::unique_ptr<MarcusPreviewReply, decltype(&marcus_preview_reply_dispose)> cachedReply(&reply,
+            marcus_preview_reply_dispose);
+        check(cache && marcus_preview_cache_load(cache.get(), actor.chunk, &reply) &&
+            marcus_preview_cache_load(cache.get(), prop.chunk, &reply), "Successful model renders are saved");
+        const auto cached = PreviewFromPacket(reply.packet);
         previews.reset();
-        const MarcusPreviewCache reopened(cacheDirectory, {library, std::filesystem::u8path(argv[2])});
         // A bad archive path forces a render to fail. The cache lookup still uses the verified source identity.
         auto missingFile = MarcusFileFromPath(cacheDirectory / "missing.3cn");
-        previews.reset(MarcusStartFramePreviews(missingFile.get(), argv[2], argv[3], 0, false, true, reopened));
+        previews.reset(startModels(missingFile.get()));
         missingFile.reset();
         const MarcusFramePosition warmRequest = {13, long(prop.chunk)};
         marcus_frame_previews_request_positions(previews.get(), &warmRequest, 1);

@@ -51776,3 +51776,19 @@ The targeted Windows groups passed 63 tests on x64 and 36 on x86. Strict
 C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
 passed its retail ISO workflow and matched Marcus on three seeks and 240
 playback positions on Text Acid. Evidence is in `tmp/c89-marcus-audition`.
+
+### Marcus C89 persistent preview cache
+
+The cache fixture passed on Windows x64 and x86. It reopened an MPR1 file
+under the old Windows v1 key, invalidated old pixels after source or helper
+changes, rejected corrupt and oversized files, and checked that failed
+publication cleaned up its staging directory. It also checked oldest-file
+eviction. The Linux runtime fixture reopened pixels and evicted an older
+entry with the native POSIX key.
+
+The targeted Windows groups passed 64 tests on x64 and 37 on x86. The
+retail-asset fixtures exercised background reconfiguration and warm model
+previews. Strict C89 compilation passed for Windows x86, Linux x64, and
+macOS arm64. Studio passed its retail ISO workflow and matched Marcus on
+three seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-marcus-preview-cache`.

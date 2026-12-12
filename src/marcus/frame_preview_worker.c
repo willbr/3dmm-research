@@ -1,4 +1,6 @@
 #include "frame_previews.h"
+#include "background_preview.h"
+#include "mm/native_path.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,7 +15,7 @@ struct MarcusFramePreviews
     MarcusFramePreviewSource source;
     MarcusFileLease *movie_file;
     MarcusFramePreviewHost host;
-    char *executable;
+    char *resources, *content, *executable;
     SDL_Mutex *mutex;
     SDL_Condition *wake;
     SDL_Thread *thread;
@@ -98,10 +100,10 @@ static int SDLCALL frame_thread(void *p)
     SDL_snprintf(scene, sizeof(scene), "%d", source->scene);
     args[0] = worker->executable;
     args[1] = snapshot ? marcus_scene_render_base(snapshot) : paths->path;
-    args[2] = source->resources;
+    args[2] = worker->resources;
     args[3] = source->snapshot ? (source->cameras ? "--scene-cameras" : "--scene-frames") :
         (source->models ? "--models" : source->cameras ? "--cameras" : "--frames");
-    args[4] = source->content;
+    args[4] = worker->content;
     args[5] = scene;
     args[6] = snapshot ? marcus_scene_render_fonts(snapshot) : paths->font_directory;
     args[7] = snapshot ? marcus_scene_render_request(snapshot) : paths->content_origin;
@@ -139,21 +141,81 @@ MarcusFramePreviews *marcus_frame_preview_worker_start(const MarcusFramePreviewS
     if (!worker)
         return NULL;
     worker->source = *source;
+    worker->resources = SDL_strdup(source->resources);
+    worker->content = SDL_strdup(source->content);
     if (source->snapshot)
         marcus_scene_render_snapshot_pin(source->snapshot);
     else
         worker->movie_file = marcus_file_lease_pin(source->movie_file);
-    worker->host = *host;
+    if (host)
+        worker->host = *host;
     worker->executable = marcus_preview_executable();
     worker->mutex = SDL_CreateMutex();
     worker->wake = SDL_CreateCondition();
-    if (worker->mutex && worker->wake)
+    if (worker->resources && worker->content && worker->mutex && worker->wake)
         worker->thread = SDL_CreateThread(frame_thread, "marcus-frame-previews", worker);
     if (worker->thread)
         return worker;
     worker->host.release = NULL;
     marcus_frame_previews_destroy(worker);
     return NULL;
+}
+
+static int load_model(void *cache, MMU32 chunk, MarcusPreviewReply *reply)
+{
+    return marcus_preview_cache_load(cache, chunk, reply);
+}
+
+static void store_model(void *cache, MMU32 chunk, const MarcusPreviewPacket *packet)
+{
+    marcus_preview_cache_store(cache, chunk, packet);
+}
+
+static void release_model_cache(void *cache)
+{
+    marcus_preview_cache_destroy(cache);
+}
+
+MarcusFramePreviews *marcus_model_preview_worker_start(const MarcusFramePreviewSource *source, MarcusPreviewCache *cache)
+{
+    MarcusFramePreviewHost host;
+    host.context = cache;
+    host.load = load_model;
+    host.store = store_model;
+    host.release = release_model_cache;
+    return marcus_frame_preview_worker_start(source, &host);
+}
+
+MarcusFramePreviews *marcus_model_previews_create(const char *resources, const char *content,
+                                                  char *error, size_t capacity)
+{
+    MarcusFramePreviewSource source = {0};
+    char *archive = mm_native_child_path_utf8(content, "tmpls.3cn");
+    MarcusPreviewCache *cache = NULL;
+    MarcusFileLease *file = NULL;
+    MarcusFramePreviews *worker = NULL;
+    if (archive)
+    {
+        cache = marcus_preview_cache_for_content("model-previews", resources, archive, 256);
+        file = marcus_file_lease_create_path(NULL, NULL, archive);
+        free(archive);
+    }
+    if (cache && file)
+    {
+        source.resources = resources;
+        source.content = content;
+        source.models = 1;
+        source.movie_file = file;
+        worker = marcus_model_preview_worker_start(&source, cache);
+    }
+    marcus_file_lease_release(file);
+    if (!worker)
+    {
+        marcus_preview_cache_destroy(cache);
+        if (error && capacity)
+            SDL_strlcpy(error, "Cannot prepare model previews.", capacity);
+    }
+    return worker;
 }
 
 void marcus_frame_previews_destroy(MarcusFramePreviews *worker)
@@ -176,6 +238,8 @@ void marcus_frame_previews_destroy(MarcusFramePreviews *worker)
     if (worker->wake) SDL_DestroyCondition(worker->wake);
     if (worker->mutex) SDL_DestroyMutex(worker->mutex);
     SDL_free(worker->executable);
+    SDL_free(worker->resources);
+    SDL_free(worker->content);
     if (worker->host.release) worker->host.release(worker->host.context);
     marcus_scene_render_snapshot_release(worker->source.snapshot);
     marcus_file_lease_release(worker->movie_file);

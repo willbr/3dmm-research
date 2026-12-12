@@ -1,11 +1,12 @@
 #include "background_preview.h"
-#include "background_preview_host.h"
+#include "preview_cache.h"
+#include "mm/native_path.h"
 #include <stdlib.h>
 #include <string.h>
 
 struct MarcusBackgroundPreviews
 {
-    MarcusBackgroundPreviewCache cache;
+    MarcusPreviewCache *cache;
     char *resources, *content, *executable;
     SDL_Thread *pending;
     SDL_AtomicInt cancelled, done;
@@ -48,18 +49,12 @@ static int capture(MarcusBackgroundPreviews *previews)
 static int SDLCALL preview_thread(void *p)
 {
     MarcusBackgroundPreviews *previews = p;
-    const MarcusBackgroundPreviewCache *cache = &previews->cache;
-    const int cached = cache->load(cache->context, previews->chunk, &previews->ready,
-                                   previews->failure, sizeof(previews->failure));
-    if (cached < 0)
-        previews->failed = 1;
-    else if (!cached && !cancelled(previews))
+    if (!marcus_preview_cache_load(previews->cache, previews->chunk, &previews->ready) && !cancelled(previews))
     {
         if (!capture(previews))
             previews->failed = 1;
         else if (!cancelled(previews))
-            previews->failed = !cache->store(cache->context, previews->chunk, &previews->ready.packet,
-                                              previews->failure, sizeof(previews->failure));
+            marcus_preview_cache_store(previews->cache, previews->chunk, &previews->ready.packet);
     }
     SDL_SetAtomicInt(&previews->done, 1);
     return 0;
@@ -80,8 +75,7 @@ static void clear_configuration(MarcusBackgroundPreviews *previews)
 {
     SDL_SetAtomicInt(&previews->cancelled, 1);
     join_pending(previews);
-    if (previews->cache.release)
-        previews->cache.release(previews->cache.context);
+    marcus_preview_cache_destroy(previews->cache);
     SDL_free(previews->resources);
     SDL_free(previews->content);
     marcus_preview_reply_dispose(&previews->ready);
@@ -104,13 +98,20 @@ void marcus_background_previews_destroy(MarcusBackgroundPreviews *previews)
 
 int marcus_background_previews_configure(MarcusBackgroundPreviews *previews, const char *resources, const char *content)
 {
-    MarcusBackgroundPreviewCache cache = {0};
-    char *next_resources, *next_content;
-    if (!previews || !resources || !content || !marcus_background_preview_cache_prepare(resources, content, &cache))
+    MarcusPreviewCache *cache;
+    char *archive, *next_resources, *next_content;
+    if (!previews || !resources || !content)
         return MARCUS_BACKGROUND_PREVIEWS_FAILED;
-    if (previews->cache.key && !strcmp(previews->cache.key, cache.key))
+    archive = mm_native_child_path_utf8(content, "bkgds.3cn");
+    if (!archive)
+        return MARCUS_BACKGROUND_PREVIEWS_FAILED;
+    cache = marcus_preview_cache_for_content("background-previews", resources, archive, 0);
+    free(archive);
+    if (!cache)
+        return MARCUS_BACKGROUND_PREVIEWS_FAILED;
+    if (previews->cache && !strcmp(marcus_preview_cache_key(previews->cache), marcus_preview_cache_key(cache)))
     {
-        cache.release(cache.context);
+        marcus_preview_cache_destroy(cache);
         return MARCUS_BACKGROUND_PREVIEWS_UNCHANGED;
     }
     next_resources = SDL_strdup(resources);
@@ -119,7 +120,7 @@ int marcus_background_previews_configure(MarcusBackgroundPreviews *previews, con
     {
         SDL_free(next_resources);
         SDL_free(next_content);
-        cache.release(cache.context);
+        marcus_preview_cache_destroy(cache);
         return MARCUS_BACKGROUND_PREVIEWS_FAILED;
     }
     clear_configuration(previews);

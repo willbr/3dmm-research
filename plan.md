@@ -6836,8 +6836,13 @@ The document source registry retains installed archives. Microphone recording,
 its private WAV file, and waveform reads also run in C89 over the shared SDL
 recorder and decoder. Both paths use the native working-file lease API.
 
-Next, move the persistent background and model preview cache into C89,
-including cache keys, packet reads and writes, and eviction.
+The Marcus background and model preview workers use a C89 disk cache. C89
+derives source keys, validates packets, publishes files atomically, and evicts
+the oldest model entries above the limit. Windows retains its v1 key and
+packet compatibility. POSIX uses a versioned key with native timestamps.
+
+Next, move Marcus movie browser path handling, folder enumeration, and file
+metadata into the native C89 browser code.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -2866,6 +2866,15 @@ limits are recorded in `docs/tools/playback-regression.md`.
 
 ### Background images, Preview geometry and mesh lifetime
 
+Marcus's `preview_cache.c` owns the persistent background and model preview
+cache. It keys packets by the canonical resource, library and helper paths,
+file sizes and modification times. Cache reads validate the shared MPR1
+packet. Writers stage privately beside the destination and atomically
+replace it, and the model cache removes the oldest regular entries above
+its limit. Windows reads v1 entries for matching inputs. POSIX uses a new
+key version based on native timestamps and regenerates existing thumbnails.
+The C workers own their paths and cache through thread join.
+
 `background_image.c` draws native MBMP indices and ZBMP depth spans into
 bounded viewports for Studio and Preview. Both paths use the same clip rules.
 The caller supplies the starting pixels. Studio preserves transparent pixels
