@@ -2685,7 +2685,12 @@ as read-only streams. C89 reads the first movie's title and scene/frame totals,
 then uses the shared thumbnail decoder for the first available saved THUM
 child. The browser tries palette GLCR 0x20001 before GLCR 0 and keeps the movie
 details available without pixels when neither supplies a usable palette.
-The helper retains its existing subprocess protocol and host code-page binding.
+The C89 helper dispatches poster, timing, and asset modes, and parses streamed
+frame, camera, model, and live text requests. It writes MPR1 replies through
+the shared codec while the C renderer or poster owner holds the pixels.
+Live text accepts quoted UTF-8 archive paths and reports invalid camera
+requests without closing the stream. The C++ packet and process wrappers
+are built with the headless fixtures.
 
 `scene_thumbnail.c` owns thumbnail update and cache access. It reads both
 movie dirty flags through the attached C89 scene owner.

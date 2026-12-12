@@ -51806,3 +51806,18 @@ The targeted Windows groups passed 64 tests on x64 and 37 on x86. Strict
 C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
 passed its retail ISO workflow and matched Marcus on three seeks and 240
 playback positions on Text Acid. Evidence is in `tmp/c89-marcus-browser-fs`.
+
+### Marcus C89 preview helper
+
+The before-and-after helper comparison matched 21 cases and 23 response
+packets on each Windows architecture. It checked exit statuses, metadata,
+pixel hashes, and timing-file bytes. The elapsed analysis display was
+normalized for the comparison. The headless retail fixtures also exercised
+live UTF-8 text reloads, warm views, model previews, and edited scene
+snapshots. The Linux runtime check covered quoted paths, decimal camera
+fields, and signed and unsigned numeric limits.
+
+The targeted Windows groups passed 65 tests on x64 and 38 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
+passed its retail ISO workflow and matched Marcus on three seeks and 240
+playback positions on Text Acid. Evidence is in `tmp/c89-marcus-preview-helper`.

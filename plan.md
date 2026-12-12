@@ -6846,8 +6846,13 @@ services. Windows copies ordinary entry metadata from the native scan. POSIX
 reads it relative to the open directory and retains nanosecond ordering.
 The browser owns path strings and ZIP member rows in C89.
 
-Next, move Marcus preview helper mode dispatch and response preparation into
-C89 using the shared packet codec.
+The Marcus preview helper dispatches its command modes, reads streamed
+requests, and writes poster, duration, frame, camera, model, and text replies
+in C89. Live text loads retain the quoted UTF-8 path until handling finishes.
+The existing MPR1 codec serves both one-shot replies and framed streams.
+
+Next, move the Marcus x86 ASM renderer's subprocess ownership and packet
+exchange into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -72,6 +72,8 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/preview_wire.c"
   "${SOURCE}/src/marcus/timing_request.c"
   "${SOURCE}/src/marcus/preview_commands.c"
+  "${SOURCE}/src/marcus/preview_helper.c"
+  "${SOURCE}/src/marcus/preview_input.c"
   "${SOURCE}/src/marcus/preview_process.c"
   "${SOURCE}/src/marcus/frame_preview_worker.c"
   "${SOURCE}/src/marcus/text_preview.c"

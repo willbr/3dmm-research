@@ -9,6 +9,4 @@ struct BrowserPreview
     int width = 0, height = 0;
     std::vector<std::uint8_t> rgba;
 };
-// Runs in the preview helper so the browser can cancel the read.
-BrowserPreview ReadBrowserPreview(const std::string &movie, const std::string &resources);
 #endif

@@ -493,6 +493,11 @@ int main(int argc, char **argv)
             require(retained.error.empty() && retained.rgba == preview.rgba && reloaded.error.empty() &&
                     reloaded.rgba == preview.rgba && marcus_document(player.get()) == previewDocument,
                     "Failed replacement retains the prior text and a UTF-8 replacement renders the same pixels");
+            const auto invalidCamera = ask("view 20 -10 1 -1 360\n");
+            const auto decimalCamera = ask("view +2.0e1-1.0e1 +1.0 480 360\n");
+            require(invalidCamera.error == "Invalid text preview camera." && decimalCamera.error.empty() &&
+                    decimalCamera.rgba == preview.rgba,
+                    "An out-of-range camera gets an error and the stream continues with decimal fields");
         }
         {
             auto inherited = settings;
