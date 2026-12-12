@@ -51703,3 +51703,17 @@ playback fixture covered caption and audio behavior.
 Studio passed its retail ISO workflow. Studio and Marcus matched three
 seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-marcus-clipboard`.
+
+### Marcus native movie path comparison
+
+The C89 comparator matched the previous C++ result for 1,806,336 path
+pairs each on Windows and Linux. The corpus included Windows drive and UNC
+roots, repeated separators, case, dot components, and Unicode input.
+Strict C89 compilation passed for Windows x86, Linux x64, and macOS arm64.
+
+The targeted Windows groups passed 63 tests on x64 and 36 on x86. The
+headless player and playback fixtures on both architectures checked that
+generated mounts keep their original lease when the stored path matches
+and that undo avoids reopening the movie for the same path. Studio passed
+its retail ISO workflow and matched Marcus on three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-marcus-movie-path`.

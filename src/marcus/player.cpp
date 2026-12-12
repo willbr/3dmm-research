@@ -464,14 +464,6 @@ struct MovieSessionHost
     }
 };
 
-int SameMoviePath(const void *left, const void *right) noexcept
-{
-    const auto leftPath = static_cast<const char *>(left), rightPath = static_cast<const char *>(right);
-    if (!std::strcmp(leftPath, rightPath)) return 1;
-    try { return int(std::filesystem::u8path(leftPath) == std::filesystem::u8path(rightPath)); }
-    catch (...) { return 0; }
-}
-
 [[noreturn]] static void ThrowContentError(char *diagnostic)
 {
     const std::unique_ptr<char, decltype(&std::free)> owned(diagnostic, std::free);
@@ -552,10 +544,6 @@ struct MovieContentHost
             [](void *p) -> const MMVfs * { return marcus_content_vfs(static_cast<MovieContentHost *>(p)->movie.content.get()); },
             [](void *p, const char *name) {
                 return Run(p, [&](auto &h) { PrepareMovieSource(h.movie.content.get(), name, std::strlen(name)); return 1; });
-            },
-            [](const void *left, const void *right) noexcept -> int {
-                const auto a = marcus_file_lease_path(left), b = marcus_file_lease_path(right);
-                return a && b && SameMoviePath(a, b);
             },
             RetireTiming, &movie.waveforms, marcus_movie_mount_archive, &archive};
     }
@@ -1568,7 +1556,7 @@ struct SnapshotHost
                 auto &movie = static_cast<SnapshotHost *>(p)->movie;
                 *out = {LiveSnapshotSource(movie), &movie, &movie.Session(), &movie.sceneInfo};
             },
-            SameMoviePath, Apply};
+            Apply};
     }
 
     bool Edit(EditHistory &history, const MarcusSnapshotSource &replacement, const MarcusSnapshotSceneEdit *scene = nullptr)

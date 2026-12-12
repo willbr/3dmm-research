@@ -91,6 +91,31 @@ static void check_path_syntax(void)
     CHECK(!strcmp(normalized, expected));
 }
 
+static void check_lexical_path_identity(void)
+{
+    CHECK(!mm_native_lexical_path_equal_utf8(NULL, NULL));
+    CHECK(mm_native_lexical_path_equal_utf8("", ""));
+    CHECK(mm_native_lexical_path_equal_utf8("/disc//movie-\xf0\x9f\x8e\xac.3mm", "/disc/movie-\xf0\x9f\x8e\xac.3mm"));
+    CHECK(mm_native_lexical_path_equal_utf8("disc///", "disc/"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/", "disc"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/movie.3mm", "disc/./movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/movie.3mm", "disc/edit/../movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/movie.3mm", "disc/Movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/movie.3mm", "/disc/movie.3mm"));
+#ifdef _WIN32
+    CHECK(mm_native_lexical_path_equal_utf8("C:/disc//movie.3mm", "C:\\disc\\movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("C:disc\\movie.3mm", "C:\\disc\\movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("C:/disc/movie.3mm", "c:/disc/movie.3mm"));
+    CHECK(mm_native_lexical_path_equal_utf8("//server/share//movie.3mm", "//server\\share\\movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("//server/share/movie.3mm", "\\\\server\\share\\movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/\xff.3mm", "disc\\\xff.3mm"));
+#else
+    CHECK(mm_native_lexical_path_equal_utf8("//disc//movie.3mm", "/disc/movie.3mm"));
+    CHECK(!mm_native_lexical_path_equal_utf8("disc/movie.3mm", "disc\\movie.3mm"));
+    CHECK(mm_native_lexical_path_equal_utf8("disc//\xff.3mm", "disc/\xff.3mm"));
+#endif
+}
+
 static void check_native_path_encoding(void)
 {
 #ifdef _WIN32
@@ -619,6 +644,7 @@ int main(void)
     CHECK(mm_native_current_directory(saved,2048));
     CHECK(mm_native_change_directory(root,&error)&&!error&&mm_native_current_directory(output,2048)&&mm_native_paths_equal(output,root));
     check_path_syntax();
+    check_lexical_path_identity();
     check_native_path_encoding();
     check_utf8_file();
     check_file_identity();

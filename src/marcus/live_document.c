@@ -7,6 +7,7 @@
 #include "mm/movie_source_ids.h"
 #include "mm/movie_undo.h"
 #include "mm/native_archive_file.h"
+#include "mm/native_path.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
@@ -501,12 +502,17 @@ static void snapshot_publish(void *p, const void *record)
     marcus_snapshot_publish(live.movie, live.session, snapshot ? &snapshot->position : NULL);
 }
 
+static int same_snapshot_file(const void *left, const void *right)
+{
+    return mm_native_lexical_path_equal_utf8(left, right);
+}
+
 static MMMovieSnapshotServices snapshot_services(const MarcusSnapshotServices *services)
 {
     MMMovieSnapshotServices shared;
     shared.context = (void *)services;
     shared.describe = snapshot_describe;
-    shared.same_file = services->same_file;
+    shared.same_file = same_snapshot_file;
     shared.matches_scene = snapshot_matches_scene;
     shared.effect = snapshot_effect;
     shared.publish = snapshot_publish;

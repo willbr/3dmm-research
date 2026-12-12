@@ -31,6 +31,10 @@ char *mm_native_normalized_path_utf8_result(const char *path, int *error);
 /* Test for an absolute native path by syntax, without reading the filesystem
  * or resolving the current directory. Null and empty paths are relative. */
 int mm_native_path_is_absolute_utf8(const char *path);
+/* Compare stored path components without opening files. Separator runs
+ * compare equally. Root names, case, dot components, and a trailing empty
+ * component retain their spelling. A null path never compares equal. */
+int mm_native_lexical_path_equal_utf8(const char *left, const char *right);
 /* Normalize the components of a mutable absolute path in place. Preserve
  * the native root name and replace separator runs with the native separator. */
 void mm_native_lexical_normalize_utf8(char *path);

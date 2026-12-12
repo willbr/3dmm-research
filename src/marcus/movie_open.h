@@ -80,7 +80,6 @@ typedef struct MarcusMovieSources
     void *context;
     const MMVfs *(*content)(void *);
     int (*prepare_source)(void *, const char *);
-    int (*same_file)(const void *, const void *);
     void (*retire_timing)(void *);
     struct MarcusWaveformCacheState *waveforms;
     MMMovieArchiveMount *archive;

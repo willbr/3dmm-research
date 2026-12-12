@@ -6813,8 +6813,12 @@ Marcus now owns the actor clipboard and its copy and paste workspaces in
 C89. Caption, 3D text, and camera reframe diagnostics come from C89. The
 player uses those results to report failures through its existing interface.
 
-Next, move the remaining movie path comparison into C89 and use it for
-source mounting and snapshot restoration.
+Marcus compares leased movie paths in C89 during generated-source mounting
+and snapshot restoration. Matching uses the stored components and
+recognizes repeated native separators.
+
+Next, move the working archive lease for caption and scene sound edits into
+their C89 controllers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

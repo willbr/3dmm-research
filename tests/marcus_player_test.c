@@ -1298,18 +1298,13 @@ static int apply_snapshot_lifetime(void *context, MMMovieSnapshotEffect effect, 
     return 1;
 }
 
-static int same_snapshot_payload(const void *left, const void *right)
-{
-    return left == right;
-}
-
 static int check_snapshot_lifetime(MarcusPlayer *player)
 {
     MarcusMovieState movie = {0};
     MMPreviewSession session = {0};
     MMMovieSnapshotStack history = {0};
     SnapshotLifetimeProbe probe = {0};
-    MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, same_snapshot_payload, apply_snapshot_lifetime};
+    MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, apply_snapshot_lifetime};
     MarcusSnapshotSource source = {0}, staged = {0};
     const MarcusSnapshotActorEdit edit = {73, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0};
     const MMMovieSceneRange first = {40, 1, 5}, extended = {40, 1, 8};
@@ -1394,11 +1389,6 @@ failed:
     return ok;
 }
 
-static int same_snapshot_file(const void *left, const void *right)
-{
-    return !strcmp(left, right);
-}
-
 static void keep_snapshot_file(void *file)
 {
     (void)file;
@@ -1406,7 +1396,7 @@ static void keep_snapshot_file(void *file)
 
 static int check_snapshot_identity(MarcusPlayer *player)
 {
-    char first_file[] = "movie.3mm", same_file[] = "movie.3mm", other_file[] = "other.3mm";
+    char first_file[] = "movies/movie.3mm", same_file[] = "movies//movie.3mm", other_file[] = "movies/./movie.3mm";
     char origin[] = "bundle.vmm", fonts[] = "movie-fonts";
     MarcusMoviePaths paths;
     MarcusMovieState movie = {0};
@@ -1414,7 +1404,7 @@ static int check_snapshot_identity(MarcusPlayer *player)
     MarcusSceneRows scenes = {0};
     MMMovieSnapshotStack history = {0};
     SnapshotLifetimeProbe probe = {0};
-    MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, same_snapshot_file, apply_snapshot_lifetime};
+    MarcusSnapshotServices services = {NULL, read_snapshot_lifetime, apply_snapshot_lifetime};
     MarcusSnapshotSource saved = {0};
     const MarcusSnapshotActorEdit edit = {73, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0};
     MarcusSnapshotRecord *record;
@@ -1436,7 +1426,7 @@ static int check_snapshot_identity(MarcusPlayer *player)
     saved.file = marcus_file_lease_create_movie(first_file, keep_snapshot_file, &paths, NULL);
     CHECK(saved.file);
     first_file[0] = origin[0] = fonts[0] = '?';
-    CHECK(!strcmp(marcus_file_lease_path(saved.file), "movie.3mm") &&
+    CHECK(!strcmp(marcus_file_lease_path(saved.file), "movies/movie.3mm") &&
           !strcmp(marcus_file_lease_movie_paths(saved.file)->content_origin, "bundle.vmm") &&
           !strcmp(marcus_file_lease_movie_paths(saved.file)->font_directory, "movie-fonts"));
     record = marcus_snapshot_capture(&movie, &session, NULL, &saved);

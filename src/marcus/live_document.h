@@ -265,8 +265,6 @@ typedef struct MarcusSnapshotServices
 {
     void *context;
     void (*read_live)(void *, MarcusSnapshotLive *);
-    /* The shared undo transaction supplies the leased UTF-8 movie paths. */
-    int (*same_file)(const void *left_path, const void *right_path);
     int (*effect)(void *, MMMovieSnapshotEffect, const MarcusSnapshotRecord *, int recovering);
 } MarcusSnapshotServices;
 

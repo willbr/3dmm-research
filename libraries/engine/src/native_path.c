@@ -5,6 +5,9 @@
 #include <string.h>
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
 static int has_drive_prefix(const char *path)
 {
     return ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) && path[1] == ':';
@@ -57,6 +60,46 @@ int mm_native_path_is_absolute_utf8(const char *path)
     }
 #else
     return is_separator(path[0]);
+#endif
+}
+
+int mm_native_lexical_path_equal_utf8(const char *left, const char *right)
+{
+    size_t left_root, right_root;
+    const char *a, *b;
+    if (!left || !right)
+        return 0;
+    if (!strcmp(left, right))
+        return 1;
+    left_root = root_name_length(left);
+    right_root = root_name_length(right);
+    if (left_root != right_root || memcmp(left, right, left_root))
+        return 0;
+    a = left + left_root;
+    b = right + right_root;
+    while (*a && *b)
+    {
+        if (is_separator(*a) && is_separator(*b))
+        {
+            do { ++a; } while (is_separator(*a));
+            do { ++b; } while (is_separator(*b));
+        }
+        else
+        {
+            if (*a != *b)
+                return 0;
+            ++a;
+            ++b;
+        }
+    }
+    if (*a || *b)
+        return 0;
+#ifdef _WIN32
+    /* Differing spellings have the same bytes outside ASCII separators.
+     * Checking their common UTF-8 suffices for the native comparison. */
+    return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, left, -1, NULL, 0) != 0;
+#else
+    return 1;
 #endif
 }
 

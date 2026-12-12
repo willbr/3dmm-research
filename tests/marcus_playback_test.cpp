@@ -94,7 +94,7 @@ void MovieOpenPolicy()
     movie.source_count = std::size(declared);
     const MarcusMovieSources mountSources{vfs.get(),
         [](void *p) -> const MMVfs * { return static_cast<MMVfs *>(p); },
-        nullptr, nullptr, nullptr, nullptr,
+        nullptr, nullptr, nullptr,
         [](void *p, MMI32 id, const char *path, int *added) -> int {
             auto &calls = *static_cast<Calls *>(p);
             CHECK(id == 7 && std::strlen(path) == 1 && calls.mounted < sizeof(calls.archives) - 1);
@@ -164,7 +164,7 @@ void RetailAdmissionPolicy()
     } calls{state, vfs.get()};
     MarcusMovieSources sources{&calls,
         [](void *p) -> const MMVfs * { return static_cast<Calls *>(p)->vfs; },
-        nullptr, nullptr,
+        nullptr,
         [](void *p) {
             auto &calls = *static_cast<Calls *>(p);
             CHECK(!calls.state.retail_prepared);
@@ -197,6 +197,34 @@ void RetailAdmissionPolicy()
     CHECK(marcus_movie_ensure_retail(&state, &host) == MM_MOVIE_MOUNT_OK);
     CHECK(calls.opens == 2 && !std::strcmp(calls.paths, "abab") &&
           calls.retired == 1 && state.retail_prepared && !waveforms.peak_bytes);
+}
+
+void GeneratedSourcePathPolicy()
+{
+    MMMovieSourceIds ids{};
+    CHECK(mm_movie_source_ids_init(&ids, nullptr));
+    const MarcusFileRef first(marcus_file_lease_create_path(nullptr, nullptr, "drafts/actor.3cn"),
+                              marcus_file_lease_release);
+    const MarcusFileRef same(marcus_file_lease_create_path(nullptr, nullptr, "drafts//actor.3cn"),
+                             marcus_file_lease_release);
+    const MarcusFileRef other(marcus_file_lease_create_path(nullptr, nullptr, "drafts/./actor.3cn"),
+                              marcus_file_lease_release);
+    CHECK(first && same && other);
+    int mounted = 0;
+    MarcusMovieSources sources{};
+    sources.archive_context = &mounted;
+    sources.archive = [](void *p, MMI32 source, const char *, int *added) {
+        CHECK(source == 42);
+        ++*static_cast<int *>(p);
+        *added = 0;
+        return 1;
+    };
+    CHECK(marcus_movie_mount_generated(&sources, &ids, 42, first.get()) == MM_MOVIE_MOUNT_OK);
+    CHECK(marcus_movie_mount_generated(&sources, &ids, 42, same.get()) == MM_MOVIE_MOUNT_OK);
+    CHECK(marcus_movie_mount_generated(&sources, &ids, 42, other.get()) == MM_MOVIE_MOUNT_COLLISION);
+    void *registered = nullptr;
+    CHECK(mounted == 2 && mm_movie_source_ids_find(&ids, 42, &registered) && registered == first.get());
+    mm_movie_source_ids_clear(&ids, marcus_file_lease_release);
 }
 
 void PreviewMountSnapshot(const char *resources, const char *contentDirectory)
@@ -2147,6 +2175,7 @@ int main(int argc, char **argv)
         return 2;
     MovieOpenPolicy();
     RetailAdmissionPolicy();
+    GeneratedSourcePathPolicy();
     MoviePublicationPolicy();
     PreviewMountSnapshot(argv[2], argv[3]);
     WorkerRequestModes();

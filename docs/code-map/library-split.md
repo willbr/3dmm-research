@@ -4070,10 +4070,13 @@ source ready after every mount succeeds and clears the timing and waveform
 caches before publishing that state. A partial failure leaves readiness
 unset and Preview can reuse accepted mounts during the retry.
 The generated-source path binds IDs to the edit journals' retained archive
-leases and checks conflicts before asking Preview to mount. Actor clipboard
-dependencies keep their first source name and share one ID across canonical
-aliases. C mounts the new archive before walking those dependencies and
-requests cache invalidation after a successful pass that added a mount.
+leases and checks conflicts before asking Preview to mount. It shares
+`mm_native_lexical_path_equal_utf8` with snapshot restoration. The comparison
+matches separator runs and preserves root names, case, and dot components.
+Actor clipboard dependencies keep their first source name and share one ID
+across canonical aliases. C mounts the new archive before walking those
+dependencies and requests cache invalidation after a successful pass that
+added a mount.
 The binding remains available if a dependent mount fails. Timing and scene
 snapshots copy the native Preview mount rows and UTF-8 paths in C89, in
 mount order. Generated rows hold independent host file leases that a worker

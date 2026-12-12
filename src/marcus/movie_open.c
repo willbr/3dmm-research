@@ -7,6 +7,7 @@
 #include "mm/content_vfs.h"
 #include "mm/movie_scene.h"
 #include "mm/movie_undo.h"
+#include "mm/native_path.h"
 #include "mm/native_text.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
@@ -150,6 +151,11 @@ static int mount_generated_file(void *context, MMI32 source, const void *file, i
     return path && mount_generated_archive(context, source, path, added);
 }
 
+static int same_generated_file(const void *left, const void *right)
+{
+    return mm_native_lexical_path_equal_utf8(marcus_file_lease_path(left), marcus_file_lease_path(right));
+}
+
 static int prepare_generated_source(void *context, const char *name, const MMVfs **content)
 {
     const MarcusMovieSources *sources = context;
@@ -163,7 +169,7 @@ MMMovieMountResult marcus_movie_mount_generated(MarcusMovieSources *sources, MMM
 {
     MMMovieGeneratedMount mount = {0};
     mount.context = sources;
-    mount.same_file = sources->same_file;
+    mount.same_file = same_generated_file;
     mount.retain_file = marcus_file_lease_services()->retain;
     mount.mount_file = mount_generated_file;
     mount.prepare_source = prepare_generated_source;
