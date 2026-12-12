@@ -12945,7 +12945,7 @@ the saved bundled VMM through its headless player.
 
 Capture logs, settings and input and build hashes are under
 `tmp/c89-resource-lookup/`. The live actor and camera evaluation cutover
-remains in the [C89 plan](../../plan.md#immediate-next-work-and-completion).
+remains in the [November C89 plan](../code-map/c89-migration-history.md#immediate-next-work-and-completion).
 
 ### Shared C89 camera event selection (17 November 2026)
 
