@@ -39,7 +39,7 @@
 #include "costume_edit.h"
 #include "text_edit.h"
 #include "text_preview_host.h"
-#include "gpu_renderer.h"
+#include "gpu_device.h"
 #include "preview_frame_owner.h"
 #include "asm_renderer.h"
 #include "waveform_core.h"
@@ -60,7 +60,6 @@
 #include "asset_catalog.h"
 #include "mm/preview_diagnostic_services.h"
 #include "mm/preview_diagnostics.h"
-#include "mm/preview_rasterizer.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -211,7 +210,11 @@ struct MarcusPlayer : MarcusMovieState
         SessionOwner &operator=(const SessionOwner &) = delete;
     } session;
     // Keep devices alive when movie and work cameras use different backends.
-    std::unique_ptr<MM::PreviewRasterizer> rasterizers[MARCUS_RENDERER_COUNT];
+    struct GPUDeleter
+    {
+        void operator()(MarcusGPUDevice *gpu) const { marcus_gpu_destroy(gpu); }
+    };
+    std::unique_ptr<MarcusGPUDevice, GPUDeleter> rasterizers[MARCUS_RENDERER_COUNT];
     int renderer = MARCUS_RENDERER_BRENDER;
     MarcusRenderOptions renderOptions = {};
     MarcusPreviewFrame frame;
@@ -928,44 +931,56 @@ bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwne
     return true;
 }
 
+bool ReportGPUFailure(const MarcusGPUError &failure, MM::Error &error)
+{
+    switch (failure.code)
+    {
+    case MARCUS_GPU_UNSUPPORTED: error.code = MM::ErrorCode::unsupported_format; break;
+    case MARCUS_GPU_GEOMETRY: error.code = MM::ErrorCode::resource_limit; break;
+    case MARCUS_GPU_MEMORY: error.code = MM::ErrorCode::out_of_memory; break;
+    default: error.code = MM::ErrorCode::decode_failed; break;
+    }
+    error.message = failure.message;
+    return false;
+}
+
+bool CheckRasterResult(const MarcusRasterHost &raster, int status, bool background, MM::Error &error)
+{
+    if (raster.begun)
+        error = {};
+    if (raster.error.code)
+        return ReportGPUFailure(raster.error, error);
+    return MM::PreviewDiagnostics::CheckRenderResult(status, background, error);
+}
+
 struct FrameHost
 {
     MarcusPlayer &player;
     MM::Error &error;
-    MM::PreviewRasterizer *rasterizer;
     std::exception_ptr failure;
-
-    template <class Effect> static int Run(void *context, Effect effect)
-    {
-        auto &host = *static_cast<FrameHost *>(context);
-        try { return effect(host); }
-        catch (...) { host.failure = std::current_exception(); return -1; }
-    }
 };
 
 bool Render(MarcusPlayer *player, const MMPreviewView &view, MarcusImage *image, MM::Error &error)
 {
-    FrameHost host{*player, error, player->rasterizers[player->renderer].get(), {}};
-    MarcusRasterHost raster{host.rasterizer, error, {}};
-    const auto rasterServices = raster.Services();
+    FrameHost host{*player, error, {}};
+    auto *gpu = player->rasterizers[player->renderer].get();
+    if (gpu) marcus_gpu_configure(gpu, &player->renderOptions);
+    MarcusRasterHost raster;
+    const auto rasterServices = marcus_raster_host(&raster, gpu);
     const MarcusFrameRender render{&player->Session(), &player->frame, &player->renderOptions,
         &player->captionTarget, player->renderer, player->document};
     const MarcusFrameRenderHost services{&host,
-        [](void *p) {
-            return FrameHost::Run(p, [](auto &h) {
-                if (h.rasterizer) MarcusConfigureGPURenderer(h.rasterizer, h.player.renderOptions);
-                return 1;
-            });
-        },
-        [](void *p, const MMPreviewView *view, MMPreviewOwnedFrame *frame) {
-            return FrameHost::Run(p, [&](auto &h) { return RenderWorker(h.player, *view, *frame, h.error); });
+        [](void *p, const MMPreviewView *view, MMPreviewOwnedFrame *frame) -> int {
+            auto &h = *static_cast<FrameHost *>(p);
+            try { return RenderWorker(h.player, *view, *frame, h.error); }
+            catch (...) { h.failure = std::current_exception(); return -1; }
         },
         &rasterServices,
         player->playback.CaptionFonts()};
     MarcusFrameRenderStatus status;
     const int result = marcus_render_frame(&render, &view, image, &services, &status);
     if (host.failure) std::rethrow_exception(host.failure);
-    if (!raster.CheckResult(status.render, render.session->live.assets.background != nullptr))
+    if (!CheckRasterResult(raster, status.render, render.session->live.assets.background != nullptr, error))
         return false;
     if (status.caption) return MarcusPlayback::CheckCaptions(status.caption, error);
     if (result == MARCUS_FRAME_MEMORY) throw std::bad_alloc();
@@ -2056,10 +2071,10 @@ bool MarcusRenderLocalWorld(MarcusPlayer *player, const MMPreviewView &view,
     if (!player)
         return false;
     auto &session = player->Session();
-    MarcusRasterHost raster{nullptr, error, {}};
-    const auto services = raster.Services();
+    MarcusRasterHost raster;
+    const auto services = marcus_raster_host(&raster, nullptr);
     const int result = marcus_render_local_frame(&session, &view, &frame, 0, &services);
-    return raster.CheckResult(result, session.live.assets.background != nullptr);
+    return CheckRasterResult(raster, result, session.live.assets.background != nullptr, error);
 }
 static bool CheckTextDetails(const MarcusTextStatus &status, MM::Error &error)
 {
@@ -2405,9 +2420,10 @@ extern "C"
             }
             if (marcus_renderer_is_gpu(renderer) && !player->rasterizers[renderer])
             {
-                auto replacement = MarcusCreateGPURenderer(renderer == MARCUS_RENDERER_BRENDER_COMPUTE, error);
-                if (!replacement) return false;
-                player->rasterizers[renderer] = std::move(replacement);
+                MarcusGPUError failure{};
+                auto *replacement = marcus_gpu_create(renderer == MARCUS_RENDERER_BRENDER_COMPUTE, &failure);
+                if (!replacement) return ReportGPUFailure(failure, error);
+                player->rasterizers[renderer].reset(replacement);
             }
             player->renderer = renderer;
             return true;

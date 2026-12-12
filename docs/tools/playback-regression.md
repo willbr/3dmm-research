@@ -51837,3 +51837,20 @@ compute and graphics renderer fixture passed. Strict C89 compilation passed
 for Windows x86, Linux x64, and macOS arm64. Studio passed its retail ISO
 workflow and matched Marcus on three seeks and 240 playback positions on
 Text Acid. Evidence is in `tmp/c89-marcus-asm`.
+
+### Marcus C89 GPU renderers
+
+The compute and graphics backends each matched five pre-migration frame
+captures byte for byte. The frames came from Stranger and Text Acid using
+retail ISO assets. The headless raster parity fixture matched BRender
+software colour and depth for 120 frames on both Windows architectures,
+with the default driver and with Vulkan. The renderer fixture also checked
+texture budget rejection, untouched input pixels, and reuse on the next
+frame. Both GPU backends also matched all 60 frame positions in the retained
+retail Actor Audio playback capture.
+
+The targeted Windows groups passed 68 tests on x64 and 41 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
+passed its retail ISO workflow and matched Marcus on three seeks and 240
+playback positions on Text Acid. Evidence is in
+`tmp/c89-marcus-gpu`.

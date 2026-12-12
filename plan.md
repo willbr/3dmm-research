@@ -6856,8 +6856,12 @@ in C89. Both ends use the native ASM7 view and projection codecs. The host
 publishes a frame after the full geometry reply arrives and can launch a
 fresh worker after an exchange fails.
 
-Next, move Marcus GPU renderer data preparation and resource ownership into
-C89 over SDL GPU.
+Both Marcus GPU renderers use C89 for BRender scan setup, texture collection,
+compute tile bins, SDL GPU resources, and frame readback. The native frame
+library calls the C renderer directly through its raster callbacks.
+
+Next, move the remaining Marcus storyboard editing operations into C89,
+starting with the tools that apply draft edits to the live document.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

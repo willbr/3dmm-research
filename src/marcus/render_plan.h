@@ -47,7 +47,6 @@ typedef struct MarcusFrameRender
 typedef struct MarcusFrameRenderHost
 {
     void *context;
-    int (*configure)(void *);
     int (*worker)(void *, const struct MMPreviewView *, struct MMPreviewOwnedFrame *);
     const struct MMPreviewFrameHost *raster;
     struct MMCaptionFontHost *caption_fonts;
@@ -64,9 +63,8 @@ enum
     MARCUS_FRAME_SIZE = -1, MARCUS_FRAME_REDUCTION = -2, MARCUS_FRAME_MEMORY = -3
 };
 
-/* The host configures the device and can render through the ASM worker.
- * Local rendering borrows the raster callbacks. The public image borrows
- * the owned frame's pixels and is filled after rendering succeeds. */
+/* The host provides raster callbacks and can render through the ASM worker.
+ * The public image borrows the owned frame's pixels after rendering succeeds. */
 int marcus_render_frame(const MarcusFrameRender *, const struct MMPreviewView *, MarcusImage *,
                         const MarcusFrameRenderHost *, MarcusFrameRenderStatus *);
 /* Render scene geometry into the owned frame with presentation deferred.

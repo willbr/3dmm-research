@@ -104,6 +104,8 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/tests/marcus_camera_controls_test.c"
   "${SOURCE}/tests/marcus_gizmo_anchor_test.c"
   "${SOURCE}/src/marcus/renderer_ids.c"
+  "${SOURCE}/src/marcus/gpu_device.c"
+  "${SOURCE}/src/marcus/legacy_scan.c"
   "${SOURCE}/src/marcus/render_frame.c"
   "${SOURCE}/src/marcus/view_camera.c"
   "${SOURCE}/src/marcus/camera_reframe.c"

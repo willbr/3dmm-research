@@ -3,10 +3,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <memory>
 #include <vector>
-#include "gpu_renderer.h"
+#include "gpu_device.h"
 #include "zb_capture.h"
-#include "mm/preview.h"
 #include "soc_core.h"
 #pragma pack(push, 4)
 #include "zb.h"
@@ -89,17 +89,18 @@ int main()
     unsigned checked = 0, covered = 0;
     for (bool compute : {true, false})
     {
-        MM::Error error;
-        auto renderer = MarcusCreateGPURenderer(compute, error);
-        if (!renderer) { std::fprintf(stderr, "%s\n", error.message.c_str()); continue; }
-        MM::PreviewProjection projection;
-        renderer->Frame(projection, palette, true);
+        MarcusGPUError error{};
+        const std::unique_ptr<MarcusGPUDevice, decltype(&marcus_gpu_destroy)> renderer(
+            marcus_gpu_create(compute, &error), marcus_gpu_destroy);
+        if (!renderer) { std::fprintf(stderr, "%s\n", error.message); continue; }
+        const MMPreviewProjection projection{};
+        marcus_gpu_frame(renderer.get(), &projection, palette, 1);
         for (unsigned sample = 0; sample < cases.size(); ++sample)
         {
             std::fill(cpu.begin(), cpu.end(), 9);
             std::fill(cpuDepth.begin(), cpuDepth.end(), 65535);
             gpu = cpu; gpuDepth = cpuDepth;
-            CHECK(renderer->Begin(width, height, error));
+            CHECK(marcus_gpu_begin(renderer.get(), width, height, &error));
             for (const auto &triangle : cases[sample])
             {
                 temp_vertex_fixed vertices[3] = {};
@@ -116,9 +117,10 @@ int main()
                 if (triangle.raster_mode == 1) TriangleRenderPIZ2I(vertices, vertices + 1, vertices + 2);
                 else if (triangle.flags & 0x10000) TriangleRenderPIZ2TIANT(vertices, vertices + 1, vertices + 2);
                 else TriangleRenderPIZ2TIA(vertices, vertices + 1, vertices + 2);
-                renderer->Triangle(triangle);
+                marcus_gpu_triangle(renderer.get(), &triangle);
             }
-            CHECK(renderer->End(gpu.data(), stride, reinterpret_cast<unsigned char *>(gpuDepth.data()), stride * 2, error));
+            const MMPreviewBuffer buffer{gpu.data(), reinterpret_cast<unsigned char *>(gpuDepth.data()), stride, stride * 2};
+            CHECK(marcus_gpu_end(renderer.get(), &buffer, &error));
             unsigned differences = 0;
             for (unsigned i = 0; i < cpu.size(); ++i)
             {

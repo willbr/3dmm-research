@@ -94,7 +94,7 @@ int marcus_render_frame(const MarcusFrameRender *render, const MMPreviewView *in
         view.roll = 0;
         view.vertical_fov = 45;
     }
-    if (host->configure(host->context) <= 0 || !image || playback->selected < 0)
+    if (!image || playback->selected < 0)
         return MARCUS_FRAME_FAILED;
     if (plan.use_worker)
     {

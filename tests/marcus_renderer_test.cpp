@@ -1,4 +1,5 @@
-#include "gpu_renderer.h"
+#include "gpu_device.h"
+#include "mm/preview_rasterizer.h"
 #include "asm_renderer.h"
 #include "asm_wire.h"
 #include "player.h"
@@ -14,6 +15,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 #define CHECK(value)                                                                                                   \
@@ -343,6 +345,7 @@ int main(int argc, char **argv)
 
     constexpr int size = 64, stride = 72;
     std::vector<unsigned char> colour(stride * size), depth(stride * size * 2);
+    const MMPreviewBuffer buffer{colour.data(), depth.data(), stride, stride * 2};
     const auto reset = [&] {
         std::fill(colour.begin(), colour.end(), 9);
         std::fill(depth.begin(), depth.end(), 255);
@@ -362,17 +365,19 @@ int main(int argc, char **argv)
     std::vector<unsigned char> reference;
     for (bool compute : {true, false})
     {
-        auto renderer = MarcusCreateGPURenderer(compute, error);
+        MarcusGPUError gpuError{};
+        const std::unique_ptr<MarcusGPUDevice, decltype(&marcus_gpu_destroy)> renderer(
+            marcus_gpu_create(compute, &gpuError), marcus_gpu_destroy);
         if (!renderer)
         {
-            std::fprintf(stderr, "%s unavailable: %s\n", compute ? "Compute" : "Graphics", error.message.c_str());
+            std::fprintf(stderr, "%s unavailable: %s\n", compute ? "Compute" : "Graphics", gpuError.message);
             ++unavailable;
             continue;
         }
         reset();
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(triangle);
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &triangle);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 37 && zAt(20, 20) == 10000);
         CHECK(colour[20 * stride + 21] == 9 && zAt(21, 20) == 500);
         CHECK(colour[2 * stride + 2] == 9 && zAt(2, 2) == 65535);
@@ -393,10 +398,10 @@ int main(int argc, char **argv)
         unsigned char texels[] = {0, 65, 91, 123};
         auto textured = triangle;
         textured.texture = {texels, 2, 2, 2};
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(textured);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &textured);
         reset();
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 9 && zAt(20, 20) == 65535);
         // GPU-only enhancements preserve indexed depth while resolving actual
         // palette colours; interpolation must not blend palette indices.
@@ -408,41 +413,41 @@ int main(int argc, char **argv)
         }
         palette[8] = 255; palette[9] = palette[10] = 0; // Index 2 red.
         palette[12] = palette[13] = 0; palette[14] = 255; // Index 3 blue.
-        MM::PreviewProjection projection;
-        projection.nearClip = 1; projection.farClip = 100;
-        projection.aspect = 1; projection.verticalFov = 45;
-        renderer->Frame(projection, palette, false);
+        MMPreviewProjection projection{};
+        projection.near_clip = 1; projection.far_clip = 100;
+        projection.aspect = 1; projection.vertical_fov = 45;
+        marcus_gpu_frame(renderer.get(), &projection, palette, 0);
         MarcusRenderOptions options = {};
         unsigned char checker[] = {2, 3, 3, 2};
         auto filtered = triangle;
         filtered.texture = {checker, 2, 2, 2}; filtered.flags = 0x10000;
         filtered.vertices[1].u = 2; filtered.vertices[2].v = 2;
         reset();
-        MarcusConfigureGPURenderer(renderer.get(), options);
-        CHECK(renderer->Begin(size,size,error)); renderer->Triangle(filtered);
-        CHECK(renderer->End(colour.data(),stride,depth.data(),stride*2,error));
+        marcus_gpu_configure(renderer.get(), &options);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError)); marcus_gpu_triangle(renderer.get(), &filtered);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         const auto sample = (20 * size + 20) * 4;
-        CHECK(renderer->RGBA()[sample] == 255 && renderer->RGBA()[sample+2] == 0);
+        CHECK(marcus_gpu_rgba(renderer.get())[sample] == 255 && marcus_gpu_rgba(renderer.get())[sample+2] == 0);
         options.texture_filter = 1;
-        reset(); MarcusConfigureGPURenderer(renderer.get(),options);
-        CHECK(renderer->Begin(size,size,error)); renderer->Triangle(filtered);
-        CHECK(renderer->End(colour.data(),stride,depth.data(),stride*2,error));
-        CHECK(renderer->RGBA()[sample] > 0 && renderer->RGBA()[sample+2] > 0 && renderer->RGBA()[sample+1] == 0);
+        reset(); marcus_gpu_configure(renderer.get(), &options);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError)); marcus_gpu_triangle(renderer.get(), &filtered);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
+        CHECK(marcus_gpu_rgba(renderer.get())[sample] > 0 && marcus_gpu_rgba(renderer.get())[sample+2] > 0 && marcus_gpu_rgba(renderer.get())[sample+1] == 0);
         options = {}; options.display_mode = MARCUS_DISPLAY_WIREFRAME;
-        reset(); MarcusConfigureGPURenderer(renderer.get(),options);
-        CHECK(renderer->Begin(size,size,error)); renderer->Triangle(triangle);
-        CHECK(renderer->End(colour.data(),stride,depth.data(),stride*2,error));
+        reset(); marcus_gpu_configure(renderer.get(), &options);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError)); marcus_gpu_triangle(renderer.get(), &triangle);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 9 && zAt(20,20) == 65535);
-        CHECK(renderer->RGBA()[(20 * size + 10)*4+1] > 180);
+        CHECK(marcus_gpu_rgba(renderer.get())[(20 * size + 10)*4+1] > 180);
         options = {}; options.display_mode = MARCUS_DISPLAY_NORMALS;
-        reset(); MarcusConfigureGPURenderer(renderer.get(),options);
-        CHECK(renderer->Begin(size,size,error)); renderer->Triangle(triangle);
-        CHECK(renderer->End(colour.data(),stride,depth.data(),stride*2,error));
-        CHECK(renderer->RGBA()[sample+2] > 250 && renderer->RGBA()[sample] > 120 && renderer->RGBA()[sample] < 135);
+        reset(); marcus_gpu_configure(renderer.get(), &options);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError)); marcus_gpu_triangle(renderer.get(), &triangle);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
+        CHECK(marcus_gpu_rgba(renderer.get())[sample+2] > 250 && marcus_gpu_rgba(renderer.get())[sample] > 120 && marcus_gpu_rgba(renderer.get())[sample] < 135);
         textured.flags = 0x10000 | 0x20;
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(textured);
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &textured);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 0 && zAt(20, 20) == 10000);
         // A pitched map, negative wrapping coordinates, and a shade lookup.
         unsigned char pitched[] = {2, 1, 255, 1, 2, 255};
@@ -457,32 +462,32 @@ int main(int argc, char **argv)
             v.intensity = 1;
         }
         reset();
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(textured);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &textured);
         auto near = triangle;
         for (auto &v : near.vertices)
         {
             v.z = 9000;
             v.intensity = 42;
         }
-        renderer->Triangle(near);
-        renderer->Triangle(textured);
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        marcus_gpu_triangle(renderer.get(), &near);
+        marcus_gpu_triangle(renderer.get(), &textured);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 42 && zAt(20, 20) == 9000);
         reset();
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(textured);
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &textured);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 22);
         // Untextured BRender faces reject equal depth; the first face wins.
         reset();
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(triangle);
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &triangle);
         auto equal = triangle;
         for (auto &v : equal.vertices)
             v.intensity = 73;
-        renderer->Triangle(equal);
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        marcus_gpu_triangle(renderer.get(), &equal);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 37 && zAt(20, 20) == 10000);
         // Analytic perspective UV: at this sample affine U=1.43 (texel 1)
         // while interpolating U/W and 1/W gives U=2.35 (wrapped texel 0).
@@ -492,14 +497,23 @@ int main(int argc, char **argv)
         textured.vertices[0].w = 4;
         textured.vertices[1].u = 6;
         reset();
-        CHECK(renderer->Begin(size, size, error));
-        renderer->Triangle(textured);
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        marcus_gpu_triangle(renderer.get(), &textured);
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 2);
-        // Repeated empty frames must discard the previous frame's geometry.
+        // A rejected map leaves the input planes intact and the renderer reusable.
         reset();
-        CHECK(renderer->Begin(size, size, error));
-        CHECK(renderer->End(colour.data(), stride, depth.data(), stride * 2, error));
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        auto oversized = textured;
+        oversized.texture = {pitched, 4097, 4096, 4097};
+        marcus_gpu_triangle(renderer.get(), &oversized);
+        CHECK(!marcus_gpu_end(renderer.get(), &buffer, &gpuError) && gpuError.code == MARCUS_GPU_GEOMETRY);
+        CHECK(!marcus_gpu_rgba(renderer.get()));
+        CHECK(colour[20 * stride + 20] == 9 && zAt(20, 20) == 65535);
+        // An empty frame must discard the previous frame's geometry.
+        reset();
+        CHECK(marcus_gpu_begin(renderer.get(), size, size, &gpuError));
+        CHECK(marcus_gpu_end(renderer.get(), &buffer, &gpuError));
         CHECK(colour[20 * stride + 20] == 9 && zAt(20, 20) == 65535);
     }
     if (unavailable)
