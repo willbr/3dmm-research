@@ -1,7 +1,12 @@
+review how midi's work
+
+* improve all error messages
+* midi editor
+* built in tracker
+* more undo levels
 * point rendering mode
 * BBOX rendering mode
 * fps multiplier
-* remove the word Microsoft from the app
 * include MCP server in release build
 * improve MCP server
 * tidy up files in repo
