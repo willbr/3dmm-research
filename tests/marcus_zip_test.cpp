@@ -617,11 +617,16 @@ void Tests(const fs::path &root, const fs::path &font)
         auto file = input->Materialize(0);
         directory = MoviePath(file).parent_path();
         CHECK(MoviePath(file).filename() == "movie.vmm");
-        MarcusContent content(file.get(), {});
+        char *diagnostic;
+        const std::unique_ptr<MarcusContent, decltype(&marcus_content_close)>
+            content(marcus_content_open(file.get(), "", &diagnostic), marcus_content_close);
+        const std::unique_ptr<char, decltype(&std::free)> error(diagnostic, std::free);
+        if (!content)
+            throw std::runtime_error(error ? error.get() : "Cannot allocate Marcus content");
         file.reset();
         input.reset();
-        CHECK(content.IsBundled());
-        worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(content.Archive())));
+        CHECK(marcus_content_is_bundled(content.get()));
+        worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(marcus_content_archive(content.get()))));
         inner = fs::u8path(marcus_file_lease_path(worker.get()));
     }
     CHECK(Read(inner) == "CHN2raw" && fs::exists(directory));

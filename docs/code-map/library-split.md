@@ -4404,15 +4404,19 @@ SQLite leaf before the shared open and legacy migration. Studio requests
 directory creation. Marcus probes SQLite and legacy JSON on its first lazy
 lookup and can leave an absent catalogue unopened. Both use the canonical
 root and reject a symlink at the SQLite leaf.
-Marcus's `MMVxpLazyCatalog` retains an opened catalogue or a confirmed
-absence for the life of its content object. Admission or migration
-failures leave the next lookup free to retry. The native owner closes the
-retained handle when Marcus releases the content.
+Marcus's `marcus_content_open` creates the native VFS, resolves the stock
+directory and its parent, and admits the movie after mounting stock files.
+The C89 content owner retains that VFS, the selected and native movie
+leases, the dependency list, and the lazy VXP catalogue. Workers can retain
+their own archive leases. `MMVxpLazyCatalog` retains an opened catalogue or
+a confirmed absence for the life of the owner. Admission or migration
+failures leave the next lookup free to retry. The Marcus runtime links
+`mm-native-content` and `mm-vfs` directly.
 `mm_vxp_load_default_source` connects that owner to the shared movie source
 resolver. It mounts enabled defaults for a loose movie's first portable
 source and lets the resolver mark the native movie input loaded after the
 dependency and VFS transaction succeeds.
-`mm_vmm_admit_private_packages` is Marcus's native VMM admission callback.
+`mm_vxp_admit_private_packages` is Marcus's native VMM admission callback.
 The private resolver shares the C89 lazy catalogue lookup with installed
 defaults. It reports failures before admission releases the authored
 dependency list, so the host can format the original names.

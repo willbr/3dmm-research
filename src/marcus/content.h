@@ -1,25 +1,33 @@
 #ifndef MARCUS_CONTENT_H
 #define MARCUS_CONTENT_H
-#include "mm/content_vfs.hpp"
+#include "journal_owner.h"
+#include "mm/content_vfs.h"
 #include "mm/vmm_dependencies.h"
-#include <memory>
-#include <string_view>
-struct MarcusFileLease;
 
-class MarcusContent
-{
-    struct Impl;
-    std::unique_ptr<Impl> impl;
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-  public:
-    MM::Content::Vfs files;
-    MarcusContent(const std::string &input, const std::string &baseDirectory);
-    MarcusContent(const MarcusFileLease *input, const std::string &baseDirectory);
-    ~MarcusContent();
-    MarcusFileLease *Selected() const noexcept;
-    const MarcusFileLease *Archive() const noexcept;
-    bool IsBundled() const noexcept;
-    void PrepareSource(std::string_view name);
-    const MMVmmDependencyList &Dependencies() const;
-};
+typedef struct MarcusContent MarcusContent;
+
+/* Open stock content and then admit the movie. A null file opens stock
+ * content alone. A failed open publishes a free()-owned diagnostic or null
+ * for memory failure. The caller serializes access to the returned owner. */
+MarcusContent *marcus_content_open(const MarcusFileLease *, const char *directory, char **diagnostic);
+void marcus_content_close(MarcusContent *);
+
+/* Load deferred content for a counted source name. Failure publishes a
+ * free()-owned diagnostic or null for memory failure. */
+int marcus_content_prepare_source(MarcusContent *, const char *name, size_t bytes, char **diagnostic);
+
+/* Borrow from the content owner. Retain leases that must outlive the owner. */
+MarcusFileLease *marcus_content_selected(const MarcusContent *);
+const MarcusFileLease *marcus_content_archive(const MarcusContent *);
+int marcus_content_is_bundled(const MarcusContent *);
+const MMVmmDependencyList *marcus_content_dependencies(const MarcusContent *);
+MMVfs *marcus_content_vfs(const MarcusContent *);
+
+#ifdef __cplusplus
+}
+#endif
 #endif

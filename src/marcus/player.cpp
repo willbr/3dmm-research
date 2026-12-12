@@ -178,9 +178,9 @@ struct MarcusPlayer : MarcusMovieState
 {
     MarcusPlayer() { marcus_movie_state_init(this); }
     // Destroy the renderer before deleting any private VMM working files.
-    std::unique_ptr<MarcusContent> content;
-    MarcusFileLease *BaseFile() const noexcept { return content ? content->Selected() : nullptr; }
-    const MarcusFileLease *ContentFile() const noexcept { return content ? content->Archive() : nullptr; }
+    std::unique_ptr<MarcusContent, decltype(&marcus_content_close)> content{nullptr, marcus_content_close};
+    MarcusFileLease *BaseFile() const noexcept { return marcus_content_selected(content.get()); }
+    const MarcusFileLease *ContentFile() const noexcept { return marcus_content_archive(content.get()); }
     MarcusSourceRegistry sourceIds;
     MarcusStoryboardRef asmBoards;
     MarcusRangeJournalRef asmRanges;
@@ -472,6 +472,29 @@ int SameMoviePath(const void *left, const void *right) noexcept
     catch (...) { return 0; }
 }
 
+[[noreturn]] static void ThrowContentError(char *diagnostic)
+{
+    const std::unique_ptr<char, decltype(&std::free)> owned(diagnostic, std::free);
+    if (!owned) throw std::bad_alloc();
+    throw std::runtime_error(owned.get());
+}
+
+static std::unique_ptr<MarcusContent, decltype(&marcus_content_close)> OpenMovieContent(
+    const MarcusFileLease *file, const char *directory)
+{
+    char *diagnostic;
+    auto *content = marcus_content_open(file, directory, &diagnostic);
+    if (!content) ThrowContentError(diagnostic);
+    return {content, marcus_content_close};
+}
+
+static void PrepareMovieSource(MarcusContent *content, const char *name, std::size_t bytes)
+{
+    char *diagnostic;
+    if (!marcus_content_prepare_source(content, name, bytes, &diagnostic))
+        ThrowContentError(diagnostic);
+}
+
 struct MovieContentHost
 {
     MarcusPlayer &movie;
@@ -497,7 +520,7 @@ struct MovieContentHost
     {
         return Run(p, [](auto &h) {
             auto &movie = h.movie;
-            auto content = std::make_unique<MarcusContent>(nullptr, movie.timingContent);
+            auto content = OpenMovieContent(nullptr, movie.timingContent.c_str());
             MovieSessionHost host{h.error};
             const auto services = host.Services();
             const auto &resources = movie.timingResources;
@@ -526,9 +549,9 @@ struct MovieContentHost
     MarcusMovieSources Sources()
     {
         return {this,
-            [](void *p) -> const MMVfs * { return static_cast<MovieContentHost *>(p)->movie.content->files.Handle(); },
+            [](void *p) -> const MMVfs * { return marcus_content_vfs(static_cast<MovieContentHost *>(p)->movie.content.get()); },
             [](void *p, const char *name) {
-                return Run(p, [&](auto &h) { h.movie.content->PrepareSource(name); return 1; });
+                return Run(p, [&](auto &h) { PrepareMovieSource(h.movie.content.get(), name, std::strlen(name)); return 1; });
             },
             [](const void *left, const void *right) noexcept -> int {
                 const auto a = marcus_file_lease_path(left), b = marcus_file_lease_path(right);
@@ -1238,7 +1261,7 @@ struct MovieOpening
     {
         staged.timingResources = resources;
         staged.timingContent = directory;
-        staged.content = std::make_unique<MarcusContent>(file, directory);
+        staged.content = OpenMovieContent(file, directory);
         const auto document = DocumentView(staged);
         staged.preserveEditFraming = marcus_movie_open_begin(mode, &live.edit_ids, live.sourceIds.next, &document,
             this, [](void *p) noexcept {
@@ -1264,7 +1287,7 @@ struct MovieOpening
         const MarcusMoviePreparation services{&host,
             [](void *p, const MarcusMovieSource *source) {
                 return PreparationHost::Run(p, [&](auto &h) {
-                    h.movie.content->PrepareSource({source->name, source->name_bytes});
+                    PrepareMovieSource(h.movie.content.get(), source->name, source->name_bytes);
                 });
             },
             [](void *p, MMU32 scene, MMI32 source, const MarcusBoardWire *board) {
@@ -2423,9 +2446,10 @@ extern "C"
     }
     int marcus_requires_vmm(const MarcusPlayer *player)
     {
-        return player && marcus_archive_requires_vmm(player->boards.get(),
-            player->content && player->content->IsBundled(),
-            player->content ? &player->content->Dependencies() : nullptr);
+        if (!player) return 0;
+        const auto *content = player->content.get();
+        return marcus_archive_requires_vmm(player->boards.get(), marcus_content_is_bundled(content),
+                                           marcus_content_dependencies(content));
     }
     int marcus_save_copy(MarcusPlayer *player, const char *path)
     {
@@ -2436,8 +2460,8 @@ extern "C"
                 player->tracks.get(), player->cameras.get(), player->sounds.get(), player->captions.get()};
             const auto *content = player->content.get();
             const MarcusArchiveMovieSave save{path, player->timingContent.c_str(), player->BaseFile(), player->ContentFile(),
-                &pending, content ? &content->Dependencies() : nullptr, content ? content->files.Handle() : nullptr,
-                content && content->IsBundled(), !player->sceneInfo.empty()};
+                &pending, marcus_content_dependencies(content), marcus_content_vfs(content),
+                marcus_content_is_bundled(content), !player->sceneInfo.empty()};
             MarcusArchiveSaveError failure;
             if (marcus_archive_save_movie(&save, &failure))
                 return true;

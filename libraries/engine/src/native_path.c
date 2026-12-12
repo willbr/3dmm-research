@@ -106,6 +106,25 @@ void mm_native_lexical_normalize_utf8(char *path)
     path[used] = '\0';
 }
 
+char *mm_native_parent_path_utf8(const char *path)
+{
+    size_t root = root_name_length(path), parent = strlen(path);
+    char *result;
+    while (is_separator(path[root]))
+        ++root;
+    while (parent > root && !is_separator(path[parent - 1]))
+        --parent;
+    while (parent > root && is_separator(path[parent - 1]))
+        --parent;
+    result = malloc(parent + 1);
+    if (result)
+    {
+        memcpy(result, path, parent);
+        result[parent] = 0;
+    }
+    return result;
+}
+
 char *mm_native_child_path_utf8(const char *directory, const char *leaf)
 {
     size_t length = strlen(directory);

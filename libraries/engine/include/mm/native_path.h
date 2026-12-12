@@ -34,6 +34,9 @@ int mm_native_path_is_absolute_utf8(const char *path);
 /* Normalize the components of a mutable absolute path in place. Preserve
  * the native root name and replace separator runs with the native separator. */
 void mm_native_lexical_normalize_utf8(char *path);
+/* Copy the lexical parent, preserving the root and unresolved components.
+ * A trailing separator denotes an empty leaf. Free with free(). */
+char *mm_native_parent_path_utf8(const char *path);
 /* Append a flat UTF-8 leaf using the native separator. An empty directory
  * copies the leaf. Free the returned path with free(). */
 char *mm_native_child_path_utf8(const char *directory, const char *leaf);

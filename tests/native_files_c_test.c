@@ -34,6 +34,13 @@ static unsigned process_id(void)
     return (unsigned)getpid();
 #endif
 }
+static void check_parent(const char *path, const char *expected)
+{
+    char *parent = mm_native_parent_path_utf8(path);
+    CHECK(parent && !strcmp(parent, expected));
+    free(parent);
+}
+
 static void check_path_syntax(void)
 {
 #ifdef _WIN32
@@ -47,7 +54,14 @@ static void check_path_syntax(void)
     CHECK(!mm_native_path_is_absolute_utf8(NULL));
     CHECK(!mm_native_path_is_absolute_utf8(""));
     CHECK(!mm_native_path_is_absolute_utf8("relative/cache"));
+    check_parent("", "");
+    check_parent("disc", "");
+    check_parent("disc/..//content", "disc/..");
+    check_parent("disc/content/", "disc/content");
 #ifdef _WIN32
+    check_parent("C:\\", "C:\\");
+    check_parent("C:\\disc", "C:\\");
+    check_parent("\\\\server\\share\\disc", "\\\\server\\share");
     CHECK(!mm_native_path_is_absolute_utf8("C:"));
     CHECK(!mm_native_path_is_absolute_utf8("C:cache"));
     CHECK(!mm_native_path_is_absolute_utf8("1:/cache"));
@@ -62,6 +76,8 @@ static void check_path_syntax(void)
     joined = mm_native_child_path_utf8("C:\\donn\xc3\xa9" "es\\", "iso-cache");
     CHECK(joined && !strcmp(joined, "C:\\donn\xc3\xa9" "es\\iso-cache"));
 #else
+    check_parent("/", "/");
+    check_parent("/disc", "/");
     CHECK(!mm_native_path_is_absolute_utf8("C:/cache"));
     CHECK(!mm_native_path_is_absolute_utf8("\\cache"));
     CHECK(mm_native_path_is_absolute_utf8("/"));

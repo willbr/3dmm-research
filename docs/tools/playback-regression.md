@@ -51672,3 +51672,18 @@ The targeted Windows groups passed 57 tests on x64 and 30 on x86. Strict
 C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
 passed its retail ISO workflow and matched Marcus on three seeks and 240
 playback positions on Text Acid. Evidence is in `tmp/c89-marcus-save-paths`.
+
+### Marcus C89 content owner
+
+The Windows link rules for Marcus and its helpers use the native content
+and VFS libraries. The targeted Windows groups passed 57 tests on x64 and
+30 on x86. Both architectures also passed the headless storyboard and
+playback fixtures with retail ISO assets. Strict C89 compilation passed
+for Windows x86, Linux x64, and macOS arm64.
+
+The Linux runtime fixture opened a relative stock directory, retried a
+deferred VXP catalogue after repairing malformed JSON, and confirmed that
+a worker retained the staged archive after the content owner closed.
+Studio passed its retail ISO workflow and matched Marcus on three seeks
+and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-marcus-content-owner`.

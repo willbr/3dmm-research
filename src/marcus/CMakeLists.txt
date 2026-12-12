@@ -4,7 +4,7 @@ include(CimguiDependency)
 include(FreeTypeDependency)
 include(EmbedMarcusShaders)
 
-add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.c storyboard_draft.c storyboard_resource.c storyboard_tools.cpp storyboard_export.c colour_picker.cpp camera_guide.c camera_controls.c content.cpp playback.cpp movie_zip.c scene_edit.cpp caption_edit.cpp sound_recording.cpp gpu_renderer.cpp asm_renderer.cpp renderer_ids.c waveform_core.c frame_preview_host.cpp preview_protocol.cpp preview_worker.cpp preview_cache.cpp text_preview_host.cpp)
+add_library(marcus-player STATIC player.cpp storyboard.cpp storyboard_edit_data.c storyboard_draft.c storyboard_resource.c storyboard_tools.cpp storyboard_export.c colour_picker.cpp camera_guide.c camera_controls.c content.c playback.cpp movie_zip.c scene_edit.cpp caption_edit.cpp sound_recording.cpp gpu_renderer.cpp asm_renderer.cpp renderer_ids.c waveform_core.c frame_preview_host.cpp preview_protocol.cpp preview_worker.cpp preview_cache.cpp text_preview_host.cpp)
 target_sources(marcus-player PRIVATE archive_file.c archive_diagnostics.c archive_file_host.cpp storyboard_store.c live_document.c journal_owner.c movie_input.c stock_mounts.c animation_request.c
   animation_timeline.c action_catalog.c
   actor_names.c asset_catalog.c movie_open.c sound_sheet.c sound_edit_core.c sound_catalog.c playback_audio.c playback_scene.c
@@ -29,7 +29,7 @@ target_compile_features(marcus-player PRIVATE cxx_std_17)
 set_target_properties(marcus-player PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(marcus-player PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(marcus-player PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${PROJECT_SOURCE_DIR}/bren/inc")
-target_link_libraries(marcus-player PRIVATE mm-preview-diagnostics mm-brender-resources mm-content mm-managed-pack studio-settings-reader SDL3::SDL3-static
+target_link_libraries(marcus-player PRIVATE mm-preview-diagnostics mm-brender-resources mm-native-content mm-managed-pack studio-settings-reader SDL3::SDL3-static
   mm-file-identity mm-native-archive-file mm-native-movie-publish mm-native-input mm-sdl-movie-audio kauai-sdl-wave kauai-sdl-output kauai-sdl-recording kauai-midi-synth kauai-font-host Threads::Threads)
 target_link_libraries(marcus-player PUBLIC MM::PreviewFrame mm-engine-c89 mm-movie-content mm-v3dmm-native)
 target_compile_definitions(marcus-player PRIVATE MARCUS_MIDI_BANK="${KAUAI_MIDI_BANK_FILE}" $<$<CONFIG:Debug>:DEBUG>)

@@ -16,7 +16,9 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
+#include <string_view>
 #include "soc_core.h"
 #undef size
 ASSERTNAME
@@ -35,6 +37,50 @@ void Check(bool value)
 {
     if (!value)
         throw std::runtime_error("Marcus content test failed");
+}
+[[noreturn]] void ThrowContentDiagnostic(char *diagnostic)
+{
+    const std::unique_ptr<char, decltype(&std::free)> owned(diagnostic, std::free);
+    if (!owned)
+        throw std::bad_alloc();
+    throw std::runtime_error(owned.get());
+}
+using ContentRef = std::unique_ptr<MarcusContent, decltype(&marcus_content_close)>;
+ContentRef OpenContent(const MarcusFileLease *file, const fs::path &directory)
+{
+    const auto base = directory.u8string();
+    char *diagnostic;
+    auto *content = marcus_content_open(file, base.c_str(), &diagnostic);
+    if (!content)
+        ThrowContentDiagnostic(diagnostic);
+    return {content, marcus_content_close};
+}
+ContentRef OpenContent(const fs::path &movie, const fs::path &directory = {})
+{
+    const auto file = MarcusFileFromPath(movie);
+    return OpenContent(file.get(), directory);
+}
+void PrepareSource(MarcusContent *content, std::string_view name)
+{
+    char *diagnostic;
+    if (!marcus_content_prepare_source(content, name.data(), name.size(), &diagnostic))
+        ThrowContentDiagnostic(diagnostic);
+}
+std::size_t CountMounts(const MarcusContent *content, const char *source, const char *extension = nullptr)
+{
+    const auto *vfs = marcus_content_vfs(content);
+    std::size_t count = 0, cursor = 0;
+    MMVfsMount mount;
+    while (extension ? mm_vfs_next_extension(vfs, source, extension, &cursor, &mount)
+                     : mm_vfs_next(vfs, source, &cursor, &mount))
+        ++count;
+    return count;
+}
+fs::path ResolveContent(const MarcusContent *content, const char *source, const char *name)
+{
+    const auto *path = mm_vfs_resolve(marcus_content_vfs(content), source, name);
+    Check(path != nullptr);
+    return fs::u8path(path);
 }
 V::Dependency DependencyAt(const MMVmmDependencyList &dependencies, std::size_t slot)
 {
@@ -99,12 +145,12 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
     fs::path extracted, package;
     MarcusFileRef worker(nullptr, marcus_file_lease_release);
     {
-        MarcusContent content(movie.u8string(), {});
-        Check(content.IsBundled() && content.Selected() != content.Archive());
-        Check(fs::u8path(marcus_file_lease_path(content.Selected())) == movie);
-        content.PrepareSource("N3DMM Expansion");
-        content.PrepareSource("Virtual3DMM");
-        const auto &dependencies = content.Dependencies();
+        auto content = OpenContent(movie);
+        Check(marcus_content_is_bundled(content.get()) && marcus_content_selected(content.get()) != marcus_content_archive(content.get()));
+        Check(fs::u8path(marcus_file_lease_path(marcus_content_selected(content.get()))) == movie);
+        PrepareSource(content.get(), "N3DMM Expansion");
+        PrepareSource(content.get(), "Virtual3DMM");
+        const auto &dependencies = *marcus_content_dependencies(content.get());
         Check(mm_vmm_dependency_list_has_embedded(&dependencies));
         const auto original = V::ReadBundle(movie);
         Check(mm_vmm_dependency_list_count(&dependencies) == original.DependencyCount());
@@ -116,18 +162,18 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
                 dependency.archive.offset == expected.archive.offset &&
                 dependency.archive.length == expected.archive.length);
         }
-        extracted = fs::u8path(marcus_file_lease_path(content.Archive()));
+        extracted = fs::u8path(marcus_file_lease_path(marcus_content_archive(content.get())));
         const auto copied = extracted.parent_path() / "comparison.vmm";
         V::WriteBundle(V::WholeFile(extracted), dependencies, copied);
         Check(Read(copied) == before && fs::remove(copied));
         Check(Read(extracted) == "CHN2fixture");
-        Check(content.files.Files("v3dmm", ".3cn").size() == 3);
-        Check(Read(content.files.Resolve("v3dmm", "pkabj_stage.3cn")) == Read(first));
-        package = content.files.Resolve("v3dmm", "Stage.3cn");
+        Check(CountMounts(content.get(), "v3dmm", ".3cn") == 3);
+        Check(Read(ResolveContent(content.get(), "v3dmm", "pkabj_stage.3cn")) == Read(first));
+        package = ResolveContent(content.get(), "v3dmm", "Stage.3cn");
         Check(Read(package) == Read(second));
-        Check(Read(content.files.Resolve("v3dmm", "shared.3cn")) == shared);
+        Check(Read(ResolveContent(content.get(), "v3dmm", "shared.3cn")) == shared);
         if (!installed.empty())
-            Check(content.files.Resolve("v3dmm", "pkabj_stage.3cn") == installed);
+            Check(ResolveContent(content.get(), "v3dmm", "pkabj_stage.3cn") == installed);
         // An edited inner movie still resolves its original VMM's embedded
         // packages, without substituting the unedited inner movie on reload.
         const auto edited = movie.parent_path() / "edited.3mm";
@@ -137,12 +183,12 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         const MarcusFileRef selected(marcus_file_lease_take_input(nullptr, &editedPaths, nullptr, nullptr),
                                      marcus_file_lease_release);
         Check(bool(selected));
-        MarcusContent working(selected.get(), {});
-        const auto workingPath = fs::u8path(marcus_file_lease_path(working.Archive()));
-        Check(working.IsBundled() && workingPath == edited && Read(workingPath) == "CHN2edited");
-        Check(Read(working.files.Resolve("v3dmm", "pkabj_stage.3cn")) == Read(first));
-        Check(Read(working.files.Resolve("v3dmm", "Stage.3cn")) == Read(second));
-        worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(content.Archive())));
+        auto working = OpenContent(selected.get(), {});
+        const auto workingPath = fs::u8path(marcus_file_lease_path(marcus_content_archive(working.get())));
+        Check(marcus_content_is_bundled(working.get()) && workingPath == edited && Read(workingPath) == "CHN2edited");
+        Check(Read(ResolveContent(working.get(), "v3dmm", "pkabj_stage.3cn")) == Read(first));
+        Check(Read(ResolveContent(working.get(), "v3dmm", "Stage.3cn")) == Read(second));
+        worker.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(marcus_content_archive(content.get()))));
     }
     Check(Read(extracted) == "CHN2fixture" && Read(package) == Read(second));
     worker.reset();
@@ -232,17 +278,19 @@ void RejectDefaultMount(const fs::path &root)
     store.Install(V::WholeFile(first));
     store.Install(V::WholeFile(second));
     const auto prior = root / "first.3cn";
-    MarcusContent content((root / "movie.3mm").u8string(), {});
-    content.PrepareSource("Nickelodeon");
-    content.files.Mount("v3dmm", {{"prior.3cn", prior}});
+    auto content = OpenContent(root / "movie.3mm");
+    PrepareSource(content.get(), "Nickelodeon");
+    const auto priorPath = prior.u8string();
+    const MMVfsMount priorMount{"prior.3cn", priorPath.c_str()};
+    Check(mm_vfs_mount(marcus_content_vfs(content.get()), "v3dmm", &priorMount, 1, 0) == MM_VFS_OK);
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         std::string error;
-        try { content.PrepareSource("Virtual3DMM"); }
+        try { PrepareSource(content.get(), "Virtual3DMM"); }
         catch (const std::exception &failure) { error = failure.what(); }
         Check(error == "Content mounts have ambiguous filename casing in v3dmm");
-        Check(content.files.Entries("v3dmm").size() == 1 && content.files.Resolve("v3dmm", "prior.3cn") == prior);
-        const auto &dependencies = content.Dependencies();
+        Check(CountMounts(content.get(), "v3dmm") == 1 && ResolveContent(content.get(), "v3dmm", "prior.3cn") == prior);
+        const auto &dependencies = *marcus_content_dependencies(content.get());
         Check(mm_vmm_dependency_list_count(&dependencies) == 2 && DependencyAt(dependencies, 0).name == "3dmm" &&
               DependencyAt(dependencies, 1).name == "Nickelodeon");
     }
@@ -261,10 +309,11 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     fs::copy_file(root / "first.3cn", retail);
     fs::create_directory(marker);
     {
-        MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
+        const auto relative = base.lexically_relative(fs::current_path());
+        auto content = OpenContent(root / "movie.3mm", relative.empty() ? base : relative);
         // The empty short-name directory wins at its root, then the sibling
         // supplies the pack. The title inside the first root is skipped.
-        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));
+        Check(fs::equivalent(ResolveContent(content.get(), nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));
     }
     fs::copy_file(root / "second.3cn", shortName / "stock.3cn");
     fs::copy_file(root / "first.3cn", shortName / "cover.3TH");
@@ -272,11 +321,11 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     fs::create_directory(shortName / "nested.3cn");
     Write(shortName / "readme.txt", "ignored");
     {
-        MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-        Check(fs::equivalent(content.files.Resolve("3dmovie", "retail.3cn"), retail));
-        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), shortName / "stock.3cn"));
-        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "cover.3th"), shortName / "cover.3TH"));
-        Check(content.files.Entries(nick.source_folder).size() == 2);
+        auto content = OpenContent(root / "movie.3mm", base);
+        Check(fs::equivalent(ResolveContent(content.get(), "3dmovie", "retail.3cn"), retail));
+        Check(fs::equivalent(ResolveContent(content.get(), nick.source_folder, "stock.3cn"), shortName / "stock.3cn"));
+        Check(fs::equivalent(ResolveContent(content.get(), nick.source_folder, "cover.3th"), shortName / "cover.3TH"));
+        Check(CountMounts(content.get(), nick.source_folder) == 2);
     }
     const std::string malformed = "[User]\nExpansionPacks=\"{}\"\n";
     if (!privateSettings.empty())
@@ -288,8 +337,8 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
             "[user.types]\nExpansionPacks=string\n";
         Write(privateSettings, disabled);
         {
-            MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-            Check(!content.files.Mounted(nick.source_folder));
+            auto content = OpenContent(root / "movie.3mm", base);
+            Check(!mm_vfs_mounted(marcus_content_vfs(content.get()), nick.source_folder));
         }
         Check(Read(privateSettings) == disabled);
 
@@ -311,16 +360,16 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
         // Managed inspection uses the lexical root even if an intermediate component is absent.
         Environment("THREEDMM_PACK_DIR", (root / "absent" / ".." / "packs").u8string());
         {
-            MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-            Check(fs::equivalent(content.files.Resolve(nick.source_folder, nick.archives[0]),
+            auto content = OpenContent(root / "movie.3mm", base);
+            Check(fs::equivalent(ResolveContent(content.get(), nick.source_folder, nick.archives[0]),
                                  fs::u8path(installed.path) / nick.archives[0]));
-            Check(content.files.Entries(nick.source_folder).size() == nick.archive_count);
+            Check(CountMounts(content.get(), nick.source_folder) == nick.archive_count);
         }
         Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
         Check(fs::remove(fs::u8path(installed.path) / nick.archives[0]));
         {
-            MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-            Check(!content.files.Mounted(nick.source_folder));
+            auto content = OpenContent(root / "movie.3mm", base);
+            Check(!mm_vfs_mounted(marcus_content_vfs(content.get()), nick.source_folder));
         }
         Check(Read(privateSettings) == managedSettings);
 
@@ -328,14 +377,14 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
             "[User]\nExpansionPacks=\"{\\\"nickelodeon\\\":{}}\"\n[user.types]\nExpansionPacks=string\n";
         Write(privateSettings, missingField);
         bool missingGeneration = false;
-        try { MarcusContent content((root / "movie.3mm").u8string(), base.u8string()); }
+        try { auto content = OpenContent(root / "movie.3mm", base); }
         catch (const std::exception &error)
         { missingGeneration = std::string(error.what()) == "[json.exception.out_of_range.403] key 'generation' not found"; }
         Check(missingGeneration && Read(privateSettings) == missingField);
 
         Write(privateSettings, malformed);
         bool rejected = false;
-        try { MarcusContent content((root / "movie.3mm").u8string(), base.u8string()); }
+        try { auto content = OpenContent(root / "movie.3mm", base); }
         catch (const std::exception &error)
         { rejected = std::string(error.what()) == "Cannot read Studio's expansion preferences"; }
         Check(rejected && Read(privateSettings) == malformed);
@@ -343,8 +392,8 @@ void StockMounts(const fs::path &root, const fs::path &privateSettings)
     Check(fs::remove(marker));
     Write(marker, "");
     {
-        MarcusContent content((root / "movie.3mm").u8string(), base.u8string());
-        Check(fs::equivalent(content.files.Resolve(nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));
+        auto content = OpenContent(root / "movie.3mm", base);
+        Check(fs::equivalent(ResolveContent(content.get(), nick.source_folder, "stock.3cn"), sibling / "stock.3cn"));
     }
     if (!privateSettings.empty())
     {
@@ -386,19 +435,19 @@ void Tests(const fs::path &root)
     V::WriteBundle(V::WholeFile(root / "movie.3mm"), {{"Stage", first}, {"sTaGe", second}}, root / "movie.vmm");
     Environment("THREEDMM_PACK_DIR", "relative/packs");
     bool rejectedRelativeRoot = false;
-    try { MarcusContent content((root / "movie.3mm").u8string(), {}); }
+    try { auto content = OpenContent(root / "movie.3mm"); }
     catch (const std::exception &error)
     { rejectedRelativeRoot = std::string(error.what()) == "THREEDMM_PACK_DIR must be absolute"; }
     Check(rejectedRelativeRoot);
     Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
     StockMounts(root, privateSettings);
     {
-        MarcusContent content((root / "movie.3mm").u8string(), {});
-        content.PrepareSource("N3DMM EXPANSION/N3DMMExp");
-        content.PrepareSource("Nickelodeon");
-        content.PrepareSource("Doraemon Character Kit");
-        content.PrepareSource("Expansions");
-        const auto &dependencies = content.Dependencies();
+        auto content = OpenContent(root / "movie.3mm");
+        PrepareSource(content.get(), "N3DMM EXPANSION/N3DMMExp");
+        PrepareSource(content.get(), "Nickelodeon");
+        PrepareSource(content.get(), "Doraemon Character Kit");
+        PrepareSource(content.get(), "Expansions");
+        const auto &dependencies = *marcus_content_dependencies(content.get());
         const char *expected[] = {"3dmm", "Nickelodeon", "Doraemon", "3DMM Expansion Pack"};
         Check(mm_vmm_dependency_list_count(&dependencies) == std::size(expected));
         for (std::size_t i = 0; i < std::size(expected); ++i)
@@ -430,7 +479,7 @@ void Tests(const fs::path &root)
         Check(noWorkingDirectory());
         Write(neighbor, "neighbor");
         bool failed = false;
-        try { MarcusContent invalid(badBundle.u8string(), {}); }
+        try { auto invalid = OpenContent(badBundle); }
         catch (const std::exception &error)
         { failed = std::string(error.what()).find("extract") != std::string::npos; }
         Check(failed && Read(badBundle) == bundleBytes && Read(neighbor) == "neighbor");
@@ -443,23 +492,23 @@ void Tests(const fs::path &root)
         fs::create_directories(directory);
         Write(legacy, "invalid JSON");
         Environment("THREEDMM_PACK_DIR", packages.u8string());
-        MarcusContent content((root / "movie.3mm").u8string(), {});
-        content.PrepareSource("Nickelodeon");
+        auto content = OpenContent(root / "movie.3mm");
+        PrepareSource(content.get(), "Nickelodeon");
         Check(!fs::exists(directory / "catalog.sqlite3"));
         bool failed = false;
-        try { content.PrepareSource("Virtual3DMM"); }
+        try { PrepareSource(content.get(), "Virtual3DMM"); }
         catch (const std::exception &error)
         { failed = std::string(error.what()) == "Invalid legacy VXP catalog entries"; }
-        Check(failed && !content.files.Mounted("v3dmm") && mm_vmm_dependency_list_count(&content.Dependencies()) == 2);
+        Check(failed && !mm_vfs_mounted(marcus_content_vfs(content.get()), "v3dmm") && mm_vmm_dependency_list_count(marcus_content_dependencies(content.get())) == 2);
         Write(legacy, "[]");
         StudioV3dmm::Store repaired(directory);
         const auto package = repaired.Install(first);
-        content.PrepareSource("Virtual3DMM");
-        content.PrepareSource("Localized title/v3dmm");
-        Check(mm_vmm_dependency_list_count(&content.Dependencies()) == 3 &&
-              DependencyAt(content.Dependencies(), 1).name == "Nickelodeon" &&
-              DependencyAt(content.Dependencies(), 2).name == package.name);
-        Check(content.files.Resolve("v3dmm", "pkabj_stage.3cn") == package.MemberPath("pkabj_stage.3cn"));
+        PrepareSource(content.get(), "Virtual3DMM");
+        PrepareSource(content.get(), "Localized title/v3dmm");
+        Check(mm_vmm_dependency_list_count(marcus_content_dependencies(content.get())) == 3 &&
+              DependencyAt(*marcus_content_dependencies(content.get()), 1).name == "Nickelodeon" &&
+              DependencyAt(*marcus_content_dependencies(content.get()), 2).name == package.name);
+        Check(ResolveContent(content.get(), "v3dmm", "pkabj_stage.3cn") == package.MemberPath("pkabj_stage.3cn"));
         Environment("THREEDMM_PACK_DIR", (root / "packs").u8string());
     }
     // An installed same-name package may satisfy its own shortname, never
@@ -470,31 +519,31 @@ void Tests(const fs::path &root)
     const auto unused = store.Install(V::WholeFile(root / "unused.vxp"));
     fs::remove(unused.archive); // An unrelated installed package must not block this VMM.
     {
-        MarcusContent content((root / "movie.3mm").u8string(), {});
-        Check(!content.files.Mounted("v3dmm") && mm_vmm_dependency_list_count(&content.Dependencies()) == 1);
+        auto content = OpenContent(root / "movie.3mm");
+        Check(!mm_vfs_mounted(marcus_content_vfs(content.get()), "v3dmm") && mm_vmm_dependency_list_count(marcus_content_dependencies(content.get())) == 1);
         bool failed = false;
-        try { content.PrepareSource("Portable content/Virtual3DMM"); }
+        try { PrepareSource(content.get(), "Portable content/Virtual3DMM"); }
         catch (const std::exception &) { failed = true; }
-        Check(failed && !content.files.Mounted("v3dmm") && mm_vmm_dependency_list_count(&content.Dependencies()) == 1);
+        Check(failed && !mm_vfs_mounted(marcus_content_vfs(content.get()), "v3dmm") && mm_vmm_dependency_list_count(marcus_content_dependencies(content.get())) == 1);
         fs::copy_file(root / "unused.vxp", unused.archive);
-        content.PrepareSource("Virtual3DMM");
-        content.PrepareSource("Localized title/v3dmm");
-        const auto &dependencies = content.Dependencies();
+        PrepareSource(content.get(), "Virtual3DMM");
+        PrepareSource(content.get(), "Localized title/v3dmm");
+        const auto &dependencies = *marcus_content_dependencies(content.get());
         Check(mm_vmm_dependency_list_count(&dependencies) == 3 && DependencyAt(dependencies, 0).name == "3dmm");
         const auto firstDependency = DependencyAt(dependencies, 1), secondDependency = DependencyAt(dependencies, 2);
         Check(firstDependency.name == installed.name && secondDependency.name == unused.name &&
             firstDependency.archive.length && secondDependency.archive.length);
-        Check(Read(content.files.Resolve("v3dmm", "shared.3cn")) == Read(root / "first.3cn"));
-        Check(Read(content.files.Resolve("v3dmm", "unused.3cn")) == Read(root / "second.3cn"));
+        Check(Read(ResolveContent(content.get(), "v3dmm", "shared.3cn")) == Read(root / "first.3cn"));
+        Check(Read(ResolveContent(content.get(), "v3dmm", "unused.3cn")) == Read(root / "second.3cn"));
     }
     fs::remove(unused.archive);
     store.SetEnabled(unused.hash, false);
     {
-        MarcusContent content((root / "movie.3mm").u8string(), {});
-        content.PrepareSource("Virtual3DMM");
-        const auto &dependencies = content.Dependencies();
+        auto content = OpenContent(root / "movie.3mm");
+        PrepareSource(content.get(), "Virtual3DMM");
+        const auto &dependencies = *marcus_content_dependencies(content.get());
         Check(mm_vmm_dependency_list_count(&dependencies) == 2 && DependencyAt(dependencies, 1).name == installed.name);
-        Check(content.files.Files("v3dmm", ".3cn").size() == 2);
+        Check(CountMounts(content.get(), "v3dmm", ".3cn") == 2);
     }
     store.SetEnabled(unused.hash, true);
     const auto catalog = Read(root / "packs/v3dmm/catalog.sqlite3");
@@ -515,7 +564,7 @@ void Tests(const fs::path &root)
     bool rejected = false;
     try
     {
-        MarcusContent invalid((root / "mismatch.vmm").u8string(), {});
+        auto invalid = OpenContent(root / "mismatch.vmm");
     }
     catch (const std::exception &error)
     {

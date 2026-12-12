@@ -6804,8 +6804,13 @@ and protects open files through the native C89 identity check. Storyboard
 export reads mounted portable archives directly from the C89 VFS when
 assigning chunk numbers.
 
-Next, move the Marcus content owner and its remaining C++ VFS adapter
-calls to the native C89 content services.
+Marcus's content owner now mounts stock files, admits the selected movie,
+and retains its VFS, archive leases, dependencies, and deferred VXP
+catalogue in C89. The Marcus runtime links the native content library
+directly.
+
+Next, move actor clipboard staging and the remaining scene edit diagnostics
+from `scene_edit.cpp` into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

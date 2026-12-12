@@ -6,6 +6,7 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 #include "player.h"
@@ -591,7 +592,12 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     CHECK(mm_movie_source_ids_init(&sources, nullptr));
     CHECK(mm_movie_source_ids_add(&sources, 42, mount.get()) == MM_MOVIE_SOURCE_ID_ADDED);
     marcus_file_lease_pin(mount.get());
-    auto contentFiles = std::make_unique<MarcusContent>(input.get(), content);
+    char *diagnostic;
+    std::unique_ptr<MarcusContent, decltype(&marcus_content_close)>
+        contentFiles(marcus_content_open(input.get(), content, &diagnostic), marcus_content_close);
+    const std::unique_ptr<char, decltype(&std::free)> contentError(diagnostic, std::free);
+    if (!contentFiles)
+        throw std::runtime_error(contentError ? contentError.get() : "Cannot allocate Marcus content");
     auto ranges = MarcusRangeJournalRef::Copy();
     auto scenes = MarcusSceneJournalRef::Copy();
     auto members = MarcusMembershipJournalRef::Copy();
@@ -606,7 +612,7 @@ void FrozenTimingRange(const char *path, const char *resources, const char *cont
     {
         const std::string resourcesPath(resources), temporary = workingPath.parent_path().u8string();
         const MarcusTimingInput settings{resourcesPath.c_str(), temporary.c_str(), 0, 0,
-                                         contentFiles->Selected(), contentFiles->Archive()};
+                                         marcus_content_selected(contentFiles.get()), marcus_content_archive(contentFiles.get())};
         const char *failure;
         job.reset(marcus_timing_worker_start(&settings, order, &journals, session, &sources, &failure));
         CHECK(job && !failure);
