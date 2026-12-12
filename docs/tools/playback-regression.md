@@ -51792,3 +51792,17 @@ previews. Strict C89 compilation passed for Windows x86, Linux x64, and
 macOS arm64. Studio passed its retail ISO workflow and matched Marcus on
 three seeks and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-marcus-preview-cache`.
+
+### Marcus C89 movie browser filesystem
+
+The Windows x64 and x86 headless browser fixtures matched the former
+filesystem path operations for drive, UNC, relative, and Unicode inputs.
+They also verified ZIP folder navigation, Unicode listings, empty movies,
+file sizes, and ordering within the same second. The Linux runtime fixture
+checked directory links, dangling links, nanosecond timestamps, and stopping
+a scan at the caller's request.
+
+The targeted Windows groups passed 64 tests on x64 and 37 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
+passed its retail ISO workflow and matched Marcus on three seeks and 240
+playback positions on Text Acid. Evidence is in `tmp/c89-marcus-browser-fs`.

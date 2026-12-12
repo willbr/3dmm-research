@@ -179,6 +179,15 @@ int mm_file_error_is_memory(int error)
 #endif
 }
 
+int mm_file_error_is_permission(int error)
+{
+#ifdef _WIN32
+    return error == ERROR_ACCESS_DENIED;
+#else
+    return error == EACCES;
+#endif
+}
+
 char *mm_file_status_error(const char *path, int error)
 {
     const char *operation = mm_file_diagnostic_style() == MM_FILE_DIAGNOSTIC_LIBCPP ?

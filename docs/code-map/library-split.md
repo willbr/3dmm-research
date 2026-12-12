@@ -2673,6 +2673,13 @@ The saved-thumbnail comparison matches metadata and RGBA byte for byte across
 13,440 combinations of source rows, placement, clipping and mask flags. The
 comparison and sanitizer logs are in `tmp/c89-scene-thumbnails`.
 
+The Marcus movie browser resolves, joins, and splits UTF-8 paths through the
+native C89 path services. Its listing worker consumes borrowed directory
+rows and copies the chosen paths, sizes, timestamps, and ZIP members into an
+owned listing. The Windows scan supplies metadata for ordinary entries and
+the browser queries link targets when needed. POSIX reads target metadata
+relative to the open directory and retains nanoseconds for date sorting.
+
 The Marcus movie browser's poster helper opens the movie and palette archive
 as read-only streams. C89 reads the first movie's title and scene/frame totals,
 then uses the shared thumbnail decoder for the first available saved THUM

@@ -28,20 +28,6 @@ typedef int MarcusBrowserCancelled(void *);
 MarcusBrowserListing *marcus_browser_read_listing(const MarcusBrowserListingRequest *, void *, MarcusBrowserCancelled *);
 MarcusBrowserResult *marcus_browser_prepare_media(const MarcusBrowserMediaRequest *, void *, MarcusBrowserCancelled *);
 
-typedef struct MarcusBrowserDirectoryEntry
-{
-    const char *path, *basename;
-    const void *native;
-    int directory;
-} MarcusBrowserDirectoryEntry;
-
-/* Entries and native metadata are borrowed for the visit. Returning 0
- * stops enumeration successfully. Filesystem failures report an SDL error. */
-typedef int MarcusBrowserDirectoryVisit(void *, const MarcusBrowserDirectoryEntry *);
-int marcus_browser_host_directory(const char *path, void *, MarcusBrowserDirectoryVisit *);
-void marcus_browser_host_metadata(const MarcusBrowserDirectoryEntry *, MarcusBrowserFile *);
-int marcus_browser_host_is_directory(const char *path); /* -1 on error */
-double marcus_browser_host_file_size(const char *path); /* 0 if unavailable */
 /* Pass an empty output. An ordinary movie leaves it empty, and a VMM
  * publishes a lease only after closing the complete inner movie. */
 int marcus_browser_stage_preview_bundle(const char *path, void *, MarcusBrowserCancelled *, MarcusFileLease **);

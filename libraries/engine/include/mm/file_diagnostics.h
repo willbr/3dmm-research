@@ -16,6 +16,7 @@ typedef enum MMFileDiagnosticStyle
 MMFileDiagnosticStyle mm_file_diagnostic_style(void);
 MMFileClock mm_file_cache_clock(void);
 int mm_file_error_is_memory(int error);
+int mm_file_error_is_permission(int error);
 const char *mm_diagnostic_memory_error(void);
 
 /* Free returned strings with free(). A null result denotes a memory failure. */

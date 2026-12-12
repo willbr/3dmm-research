@@ -1,6 +1,9 @@
 #include "movie_browser_host.h"
 #include "mm/collections.h"
+#include "mm/file_diagnostics.h"
+#include "mm/native_path.h"
 #include <SDL3/SDL.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct BrowserListingRow
@@ -107,6 +110,35 @@ static MarcusBrowserFile file_row(const char *path, const char *basename)
     return file;
 }
 
+static double byte_count(MMWide size)
+{
+    return (double)(MMU32)size.high * 4294967296.0 + size.low;
+}
+
+static double file_size(const char *path)
+{
+    MMWide size;
+    return mm_native_path_file_size_utf8(path, &size) ? 0.0 : byte_count(size);
+}
+
+static void set_modified(MarcusBrowserFile *file, const MMNativeFileTime *modified)
+{
+    file->modified_high = (MMU32)modified->count.high ^ 0x80000000UL;
+    file->modified_low = modified->count.low;
+    file->modified_fraction = modified->nanoseconds;
+}
+
+static void read_metadata(MarcusBrowserFile *file)
+{
+    MMNativeFileTime modified;
+    if (!file->directory)
+        file->bytes = file_size(file->path);
+    if (mm_native_path_modified_utf8(file->path, &modified))
+        file->modified_high = 0;
+    else
+        set_modified(file, &modified);
+}
+
 static int append_recent(MarcusBrowserListing *listing, const MarcusBrowserRecent *recent)
 {
     char *basename = marcus_browser_path_basename(recent->path), *label = NULL;
@@ -114,7 +146,7 @@ static int append_recent(MarcusBrowserListing *listing, const MarcusBrowserRecen
     if (basename)
     {
         MarcusBrowserFile file = file_row(recent->path, basename);
-        file.bytes = marcus_browser_host_file_size(recent->path);
+        file.bytes = file_size(recent->path);
         file.member = recent->member;
         if (!*file.member || SDL_asprintf(&label, "%s  |  %s", file.member, basename) >= 0)
         {
@@ -180,32 +212,51 @@ static int single_movie(BrowserListingRead *read, const char *path, MarcusMovieE
     return single;
 }
 
-static int visit_directory(void *p, const MarcusBrowserDirectoryEntry *entry)
+static int visit_directory(void *p, const MMNativeDirectoryEntry *entry)
 {
     BrowserListingRead *read = p;
-    MarcusBrowserFile file = file_row(entry->path, entry->basename);
+    MarcusBrowserFile file;
     MarcusMovieEntry movie;
-    const int format = marcus_browser_format(entry->basename);
-    char *name = NULL;
+    const int format = marcus_browser_format(entry->name);
+    char *path, *name = NULL;
+    int error;
     if (read->cancelled(read->context))
         return 0;
-    if (!entry->directory && format == MARCUS_BROWSER_OTHER)
+    if (entry->metadata && !entry->directory && format == MARCUS_BROWSER_OTHER)
         return 1;
-    file.directory = entry->directory;
-    marcus_browser_host_metadata(entry, &file);
-    if (!entry->directory && format == MARCUS_BROWSER_ZIP && single_movie(read, entry->path, &movie))
+    path = mm_native_child_path_utf8(read->listing->path, entry->name);
+    if (!path)
     {
-        name = marcus_browser_path_basename(movie.name);
-        if (name)
-        {
-            file.name = name;
-            file.member = movie.name;
-            file.entry = 0;
-            file.bytes = movie.bytes;
-        }
+        read->ok = 0;
+        return 0;
     }
-    read->ok = append_row(read->listing, &file);
+    file = file_row(path, entry->name);
+    file.directory = entry->metadata ? entry->directory : mm_native_path_is_directory_utf8(path, &error) == 1;
+    if (file.directory || format != MARCUS_BROWSER_OTHER)
+    {
+        if (entry->metadata)
+        {
+            if (!file.directory)
+                file.bytes = byte_count(entry->size);
+            set_modified(&file, &entry->modified);
+        }
+        else
+            read_metadata(&file);
+        if (!file.directory && format == MARCUS_BROWSER_ZIP && single_movie(read, path, &movie))
+        {
+            name = marcus_browser_path_basename(movie.name);
+            if (name)
+            {
+                file.name = name;
+                file.member = movie.name;
+                file.entry = 0;
+                file.bytes = movie.bytes;
+            }
+        }
+        read->ok = append_row(read->listing, &file);
+    }
     SDL_free(name);
+    free(path);
     if (read->ok && read->listing->rows.count == BROWSER_DIRECTORY_LIMIT)
     {
         read->ok = set_error(read->listing, "Showing the first 20,000 entries. Choose a smaller folder.");
@@ -214,22 +265,38 @@ static int visit_directory(void *p, const MarcusBrowserDirectoryEntry *entry)
     return read->ok;
 }
 
+static void directory_error(void *context, MMNativeScanOperation operation, const char *leaf, int error)
+{
+    BrowserListingRead *read = context;
+    char *message;
+    if (operation == MM_NATIVE_SCAN_OPEN && mm_file_error_is_permission(error))
+        return;
+    message = mm_file_path_error("directory iterator", error, read->listing->path, leaf);
+    read->ok = set_error(read->listing, message ? message : "Cannot enumerate the movie folder.");
+    free(message);
+}
+
 static int read_path(BrowserListingRead *read, const char *path)
 {
     MarcusBrowserListing *listing = read->listing;
     if (marcus_browser_format(path) == MARCUS_BROWSER_ZIP)
     {
-        const int directory = marcus_browser_host_is_directory(path);
+        int error;
+        const int directory = mm_native_path_is_directory_utf8(path, &error);
         if (directory < 0)
-            return set_error(listing, SDL_GetError());
+        {
+            char *message = mm_file_status_error(path, error);
+            const int ok = set_error(listing, message ? message : "Cannot inspect the movie folder.");
+            free(message);
+            return ok;
+        }
         if (!directory)
         {
             listing->folder = marcus_browser_path_parent(path);
             return listing->folder && read_zip(read, path);
         }
     }
-    if (!marcus_browser_host_directory(path, read, visit_directory))
-        return set_error(listing, SDL_GetError());
+    mm_native_visit_directory_utf8(path, visit_directory, directory_error, read);
     return read->ok;
 }
 
@@ -257,9 +324,10 @@ MarcusBrowserListing *marcus_browser_read_listing(const MarcusBrowserListingRequ
     read.ok = 1;
     if (*request->path)
     {
+        int error;
         if (!read_path(&read, request->path))
             goto failed;
-        if (listing->error && !listing->folder && marcus_browser_host_is_directory(request->path) != 1)
+        if (listing->error && !listing->folder && mm_native_path_is_directory_utf8(request->path, &error) != 1)
         {
             listing->folder = marcus_browser_path_parent(request->path);
             if (!listing->folder)

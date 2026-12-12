@@ -168,16 +168,19 @@ char *mm_native_parent_path_utf8(const char *path)
     return result;
 }
 
-char *mm_native_child_path_utf8(const char *directory, const char *leaf)
+const char *mm_native_path_basename_utf8(const char *path)
 {
-    size_t length = strlen(directory);
+    const char *root = path + root_name_length(path);
+    const char *leaf = path + strlen(path);
+    while (leaf > root && !is_separator(leaf[-1]))
+        --leaf;
+    return leaf;
+}
+
+static char *join_parts(const char *directory, size_t length, int append_separator, const char *leaf)
+{
     const size_t name = strlen(leaf) + 1;
-    int append_separator = length && !mm_native_is_separator((unsigned char)directory[length - 1]);
     char *path;
-#ifdef _WIN32
-    if (length == 2 && has_drive_prefix(directory))
-        append_separator = 0;
-#endif
     if (name == (size_t)-1 || length > (size_t)-1 - name - 1)
         return NULL;
     path = malloc(length + name + 1);
@@ -188,4 +191,30 @@ char *mm_native_child_path_utf8(const char *directory, const char *leaf)
         path[length++] = (char)mm_native_separator();
     memcpy(path + length, leaf, name);
     return path;
+}
+
+char *mm_native_child_path_utf8(const char *directory, const char *leaf)
+{
+    const size_t length = strlen(directory);
+    int append_separator = length && !is_separator(directory[length - 1]);
+#ifdef _WIN32
+    if (length == 2 && has_drive_prefix(directory))
+        append_separator = 0;
+#endif
+    return join_parts(directory, length, append_separator, leaf);
+}
+
+char *mm_native_join_path_utf8(const char *directory, const char *path)
+{
+#ifdef _WIN32
+    const size_t root = root_name_length(path), directory_root = root_name_length(directory);
+    if (mm_native_path_is_absolute_utf8(path) || (root && (root != directory_root || memcmp(directory, path, root))))
+        return join_parts("", 0, 0, path);
+    if (is_separator(path[root]))
+        return join_parts(directory, directory_root, 0, path + root);
+    return mm_native_child_path_utf8(directory, path + root);
+#else
+    return mm_native_path_is_absolute_utf8(path) ? join_parts("", 0, 0, path) :
+        mm_native_child_path_utf8(directory, path);
+#endif
 }

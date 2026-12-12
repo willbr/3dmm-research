@@ -361,17 +361,21 @@ static struct timespec stat_modified(const struct stat *info)
 #endif
 }
 
-int mm_native_path_modified_utf8(const char *path, MMNativeFileTime *modified)
+static void file_time(const struct stat *info, MMNativeFileTime *modified)
 {
-    struct stat info;
-    struct timespec stamp;
-    const int code = stat_path(path, &info);
-    if (code)
-        return code;
-    stamp = stat_modified(&info);
+    const struct timespec stamp = stat_modified(info);
     modified->count.low = (MMU32)stamp.tv_sec;
     modified->count.high = (MMI32)((stamp.tv_sec >> 16) >> 16);
     modified->nanoseconds = (MMU32)stamp.tv_nsec;
+}
+
+int mm_native_path_modified_utf8(const char *path, MMNativeFileTime *modified)
+{
+    struct stat info;
+    const int code = stat_path(path, &info);
+    if (code)
+        return code;
+    file_time(&info, modified);
     return 0;
 }
 void mm_native_open_options_init(MMNativeOpenOptions *o)
@@ -1207,7 +1211,8 @@ int mm_native_remove_entry_utf8(const char *path, int *error)
 }
 
 static int visit_directory(const char *path, int all_entries, int nonempty, int (*visit)(void *, const char *),
-                           MMNativeScanFailure failure, void *context)
+                           int (*visit_row)(void *, const MMNativeDirectoryEntry *), MMNativeScanFailure failure,
+                           void *context)
 {
     DIR *directory;
     struct dirent *item;
@@ -1252,8 +1257,28 @@ static int visit_directory(const char *path, int all_entries, int nonempty, int 
         {
             if (strcmp(item->d_name, ".") && strcmp(item->d_name, ".."))
             {
+                int more;
                 operation = MM_NATIVE_SCAN_NEXT;
-                if (!visit(context, item->d_name))
+                if (visit_row)
+                {
+                    MMNativeDirectoryEntry row = {0};
+                    row.name = item->d_name;
+                    if (!fstatat(dirfd(directory), row.name, &status, 0))
+                    {
+                        row.metadata = 1;
+                        row.directory = S_ISDIR(status.st_mode);
+                        if (S_ISREG(status.st_mode) && status.st_size >= 0)
+                        {
+                            row.size.low = (MMU32)status.st_size;
+                            row.size.high = (MMI32)(status.st_size / 65536 / 65536);
+                        }
+                        file_time(&status, &row.modified);
+                    }
+                    more = visit_row(context, &row);
+                }
+                else
+                    more = visit(context, item->d_name);
+                if (!more)
                 {
                     result = 0;
                     break;
@@ -1281,17 +1306,23 @@ static int visit_directory(const char *path, int all_entries, int nonempty, int 
 
 int mm_native_visit_regular_files_utf8(const char *path, int (*visit)(void *, const char *), void *context)
 {
-    return visit_directory(path, 0, 0, visit, NULL, context) == 1;
+    return visit_directory(path, 0, 0, visit, NULL, NULL, context) == 1;
 }
 
 int mm_native_visit_nonempty_files_utf8(const char *path, int (*visit)(void *, const char *),
                                         MMNativeScanFailure failure, void *context)
 {
-    return visit_directory(path, 0, 1, visit, failure, context);
+    return visit_directory(path, 0, 1, visit, NULL, failure, context);
 }
 
 int mm_native_visit_entries_utf8(const char *path, int (*visit)(void *, const char *),
                                 MMNativeScanFailure failure, void *context)
 {
-    return visit_directory(path, 1, 0, visit, failure, context);
+    return visit_directory(path, 1, 0, visit, NULL, failure, context);
+}
+
+int mm_native_visit_directory_utf8(const char *path, int (*visit)(void *, const MMNativeDirectoryEntry *),
+                                  MMNativeScanFailure failure, void *context)
+{
+    return visit_directory(path, 1, 0, NULL, visit, failure, context);
 }

@@ -41,6 +41,14 @@ void mm_native_lexical_normalize_utf8(char *path);
 /* Copy the lexical parent, preserving the root and unresolved components.
  * A trailing separator denotes an empty leaf. Free with free(). */
 char *mm_native_parent_path_utf8(const char *path);
+/* Borrow the last lexical component, or the terminating NUL for a root or
+ * a trailing separator. A Windows drive prefix is outside the filename. */
+const char *mm_native_path_basename_utf8(const char *path);
+/* Resolve path lexically against directory without opening or normalizing it.
+ * Absolute paths replace directory. Windows root-relative paths keep the
+ * directory's drive and drive-relative paths append only to the same drive.
+ * Free with free(). */
+char *mm_native_join_path_utf8(const char *directory, const char *path);
 /* Append a flat UTF-8 leaf using the native separator. An empty directory
  * copies the leaf. Free the returned path with free(). */
 char *mm_native_child_path_utf8(const char *directory, const char *leaf);
@@ -97,6 +105,18 @@ typedef void (*MMNativeScanFailure)(void *, MMNativeScanOperation, const char *l
  * stops, or minus one on a native scan error. */
 int mm_native_visit_entries_utf8(const char *directory, int (*visit)(void *, const char *name),
                                 MMNativeScanFailure failure, void *context);
+typedef struct MMNativeDirectoryEntry
+{
+    const char *name;
+    int metadata, directory;
+    MMWide size;
+    MMNativeFileTime modified;
+} MMNativeDirectoryEntry;
+/* As above, with a borrowed row. When metadata is zero, only name is set.
+ * Windows supplies metadata from the directory scan for ordinary entries.
+ * POSIX reads metadata relative to the open directory and follows links. */
+int mm_native_visit_directory_utf8(const char *directory, int (*visit)(void *, const MMNativeDirectoryEntry *),
+                                  MMNativeScanFailure failure, void *context);
 /* Admit a real directory and visit its nonempty regular entries. Check
  * directory and entry types without following links at either leaf.
  * Return one on completion, zero for an absent or non-directory leaf,

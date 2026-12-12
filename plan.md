@@ -6841,8 +6841,13 @@ derives source keys, validates packets, publishes files atomically, and evicts
 the oldest model entries above the limit. Windows retains its v1 key and
 packet compatibility. POSIX uses a versioned key with native timestamps.
 
-Next, move Marcus movie browser path handling, folder enumeration, and file
-metadata into the native C89 browser code.
+Marcus movie browser navigation and folder listing use C89 path and metadata
+services. Windows copies ordinary entry metadata from the native scan. POSIX
+reads it relative to the open directory and retains nanosecond ordering.
+The browser owns path strings and ZIP member rows in C89.
+
+Next, move Marcus preview helper mode dispatch and response preparation into
+C89 using the shared packet codec.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

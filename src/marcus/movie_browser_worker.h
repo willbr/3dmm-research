@@ -23,7 +23,7 @@ typedef struct MarcusBrowserFile
 {
     const char *name, *path, *member, *basename;
     double bytes;
-    unsigned long modified_high, modified_low;
+    unsigned long modified_high, modified_low, modified_fraction;
     int entry, directory;
 } MarcusBrowserFile;
 

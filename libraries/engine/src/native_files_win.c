@@ -1798,7 +1798,8 @@ static int scan_failure(MMNativeScanFailure failure, void *context, MMNativeScan
 }
 
 static int visit_directory(const char *directory, int all_entries, int nonempty, int (*visit)(void *, const char *),
-                           MMNativeScanFailure failure, void *context)
+                           int (*visit_row)(void *, const MMNativeDirectoryEntry *), MMNativeScanFailure failure,
+                           void *context)
 {
     int status;
     WCHAR *wide = wide_path(directory, &status), *pattern;
@@ -1863,13 +1864,31 @@ static int visit_directory(const char *directory, int all_entries, int nonempty,
                 (!nonempty || data.nFileSizeHigh || data.nFileSizeLow);
             if (selected)
             {
+                int more;
                 advance_error = MM_NATIVE_SCAN_NEXT;
                 if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, data.cFileName, -1, name, sizeof(name), NULL, NULL))
                 {
                     result = scan_failure(failure, context, MM_NATIVE_SCAN_NAME, GetLastError());
                     break;
                 }
-                if (!visit(context, name))
+                if (visit_row)
+                {
+                    MMNativeDirectoryEntry row = {0};
+                    row.name = name;
+                    if (!(data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+                    {
+                        row.metadata = 1;
+                        row.directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                        row.size.low = data.nFileSizeLow;
+                        row.size.high = (MMI32)data.nFileSizeHigh;
+                        row.modified.count.low = data.ftLastWriteTime.dwLowDateTime;
+                        row.modified.count.high = (MMI32)data.ftLastWriteTime.dwHighDateTime;
+                    }
+                    more = visit_row(context, &row);
+                }
+                else
+                    more = visit(context, name);
+                if (!more)
                 {
                     if (all_entries)
                         result = 0;
@@ -1891,19 +1910,25 @@ static int visit_directory(const char *directory, int all_entries, int nonempty,
 
 int mm_native_visit_regular_files_utf8(const char *directory, int (*visit)(void *, const char *), void *context)
 {
-    return visit_directory(directory, 0, 0, visit, NULL, context) == 1;
+    return visit_directory(directory, 0, 0, visit, NULL, NULL, context) == 1;
 }
 
 int mm_native_visit_nonempty_files_utf8(const char *directory, int (*visit)(void *, const char *),
                                         MMNativeScanFailure failure, void *context)
 {
-    return visit_directory(directory, 0, 1, visit, failure, context);
+    return visit_directory(directory, 0, 1, visit, NULL, failure, context);
 }
 
 int mm_native_visit_entries_utf8(const char *directory, int (*visit)(void *, const char *),
                                 MMNativeScanFailure failure, void *context)
 {
-    return visit_directory(directory, 1, 0, visit, failure, context);
+    return visit_directory(directory, 1, 0, visit, NULL, failure, context);
+}
+
+int mm_native_visit_directory_utf8(const char *directory, int (*visit)(void *, const MMNativeDirectoryEntry *),
+                                  MMNativeScanFailure failure, void *context)
+{
+    return visit_directory(directory, 1, 0, NULL, visit, failure, context);
 }
 
 static DWORD scan_for_entry(const WCHAR *path, int *empty)

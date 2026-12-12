@@ -118,6 +118,8 @@ static int compare_dates(const void *left, const void *right)
     {
         if (a->file.modified_high != b->file.modified_high) return a->file.modified_high > b->file.modified_high ? -1 : 1;
         if (a->file.modified_low != b->file.modified_low) return a->file.modified_low > b->file.modified_low ? -1 : 1;
+        if (a->file.modified_fraction != b->file.modified_fraction)
+            return a->file.modified_fraction > b->file.modified_fraction ? -1 : 1;
     }
     return compare_names(left, right);
 }

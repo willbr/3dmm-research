@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include <chrono>
+#include <tuple>
 #include <cstdlib>
 #include <exception>
 #include <fstream>
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include <vector>
 
 namespace fs = std::filesystem;
 namespace V = MM::V3dmm;
@@ -202,17 +204,57 @@ void BrowserJobs(const fs::path &archive)
     CHECK(!marcus_browser_result_take_input(result));
 }
 
+void BrowserPaths()
+{
+    using Path = std::unique_ptr<char, decltype(&SDL_free)>;
+    const std::vector<std::string> paths{"", "/", "//", "///", ".", "..", "movie.3mm", "folder/", "folder//movie.3mm",
+        "folder/./movie.3mm", "../folder/movie.3mm", "/a/../", u8"r\u00e9pertoire/\u6f22.3mm",
+        "C:", "C:movie.3mm", "C:/folder", "c:other", "D:movie.3mm", "\\movie.3mm", "C:\\folder\\",
+        "\\\\server", "\\\\server\\share", "\\\\?\\C:\\folder\\movie.3mm"};
+    for (const auto &text : paths)
+    {
+        const auto expected = fs::u8path(text);
+        const Path parent(marcus_browser_path_parent(text.c_str()), SDL_free);
+        const Path name(marcus_browser_path_basename(text.c_str()), SDL_free);
+        CHECK(parent && expected.parent_path().u8string() == parent.get());
+        CHECK(name && expected.filename().u8string() == name.get());
+        for (const auto &base : paths)
+        {
+            const Path joined(marcus_browser_path_join(base.c_str(), text.c_str()), SDL_free);
+            CHECK(joined && (fs::u8path(base) / expected).u8string() == joined.get());
+        }
+    }
+    for (const auto *text : {".", "../folder/movie.3mm", "folder//discard/../movie.3mm", u8"r\u00e9pertoire/\u6f22.3mm"})
+    {
+        const auto absolute = fs::absolute(fs::u8path(text));
+        const Path unresolved(marcus_browser_path_absolute(text, 0), SDL_free);
+        const Path normalized(marcus_browser_path_absolute(text, 1), SDL_free);
+        CHECK(unresolved && absolute.u8string() == unresolved.get());
+        CHECK(normalized && absolute.lexically_normal().u8string() == normalized.get());
+    }
+    const Path current(marcus_browser_current_directory(), SDL_free);
+    CHECK(current && fs::current_path().u8string() == current.get());
+#ifdef _WIN32
+    CHECK(!Path(marcus_browser_path_basename("folder/\xff.3mm"), SDL_free));
+#endif
+}
+
 void BrowserListings(const fs::path &root)
 {
-    const auto folder = root / "browser-listings";
+    const auto folder = root / fs::u8path(u8"browser-listings-\u6f22");
+    const char *clip = u8"Clip-\u6f22.VMM";
     fs::create_directories(folder / "Assets.zzz");
     fs::create_directories(folder / "directory.zip");
     Zip(folder / "single.ZIP", {{"nested/Movie.3MM", "one"}, {"ignore.txt", "ignored"}});
     Zip(folder / "two.zip", {{"nested/One.3MM", "first"}, {"nested/Two.VMM", "second"}});
     Write(folder / "broken.zip", "not an archive");
-    Write(folder / "Clip.VMM", "v3dmm");
+    Write(folder / fs::u8path(clip), "v3dmm");
+    Write(folder / "empty.3mm", "");
     Write(folder / "ignore.txt", "ignored");
     Write(folder / ".zip", "ignored");
+    const auto stamp = std::chrono::time_point_cast<std::chrono::seconds>(fs::last_write_time(folder / "broken.zip"));
+    fs::last_write_time(folder / "broken.zip", stamp + std::chrono::milliseconds(100));
+    fs::last_write_time(folder / fs::u8path(clip), stamp + std::chrono::milliseconds(600));
     std::unique_ptr<MarcusBrowserWorker, decltype(&marcus_browser_worker_destroy)> worker(
         marcus_browser_worker_create(), marcus_browser_worker_destroy);
     CHECK(bool(worker));
@@ -230,14 +272,18 @@ void BrowserListings(const fs::path &root)
     };
     auto listing = list(folder);
     CHECK(folder.u8string() == marcus_browser_listing_folder(listing.get()) && !*marcus_browser_listing_error(listing.get()));
-    CHECK(marcus_browser_listing_count(listing.get()) == 6);
+    CHECK(marcus_browser_listing_count(listing.get()) == 7);
     std::set<std::string> names;
+    MarcusBrowserFile newer{}, older{};
     for (int i = 0; i < marcus_browser_listing_count(listing.get()); ++i)
     {
         MarcusBrowserFile row{};
         marcus_browser_listing_file(listing.get(), i, &row);
         names.insert(row.basename);
         const std::string name(row.basename);
+        CHECK((folder / fs::u8path(name)).u8string() == row.path);
+        if (name == clip) newer = row;
+        if (name == "broken.zip") older = row;
         if (name == "single.ZIP")
             CHECK(std::string(row.name) == "Movie.3MM" && std::string(row.member) == "nested/Movie.3MM" &&
                   row.entry == 0 && row.bytes == 3 && !row.directory);
@@ -248,8 +294,10 @@ void BrowserListings(const fs::path &root)
             if (!row.directory) CHECK(row.bytes == fs::file_size(folder / fs::u8path(name)));
         }
     }
-    const std::set<std::string> expected{"Assets.zzz", "Clip.VMM", "broken.zip", "directory.zip", "single.ZIP", "two.zip"};
+    const std::set<std::string> expected{"Assets.zzz", clip, "broken.zip", "directory.zip", "single.ZIP", "two.zip", "empty.3mm"};
     CHECK(names == expected);
+    CHECK(std::tie(newer.modified_high, newer.modified_low, newer.modified_fraction) >
+          std::tie(older.modified_high, older.modified_low, older.modified_fraction));
     listing = list(folder / "two.zip");
     CHECK(marcus_browser_listing_count(listing.get()) == 2 && !*marcus_browser_listing_error(listing.get()) &&
           folder.u8string() == marcus_browser_listing_folder(listing.get()));
@@ -422,6 +470,7 @@ void Tests(const fs::path &root, const fs::path &font)
         CHECK(Read(MoviePath(input.Materialize(0))) == "CHN2one");
     }
     BrowserJobs(root / "one.zip");
+    BrowserPaths();
     BrowserListings(root);
     BrowserPosterStaging(root);
     CHECK(TemporaryMovies() == originalDirectories);
