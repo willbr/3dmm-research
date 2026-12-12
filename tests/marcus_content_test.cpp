@@ -105,7 +105,7 @@ void Open(const fs::path &movie, const fs::path &first, const fs::path &second, 
         content.PrepareSource("N3DMM Expansion");
         content.PrepareSource("Virtual3DMM");
         const auto &dependencies = content.Dependencies();
-        Check(content.HasEmbeddedDependencies());
+        Check(mm_vmm_dependency_list_has_embedded(&dependencies));
         const auto original = V::ReadBundle(movie);
         Check(mm_vmm_dependency_list_count(&dependencies) == original.DependencyCount());
         for (std::size_t i = 0; i < original.DependencyCount(); ++i)

@@ -29,6 +29,14 @@ int main(int argc, char **argv)
     auto check = [&](bool ok, const char *message) {
         if (!ok) throw std::runtime_error(std::string(message) + ": " + marcus_error(player.get()));
     };
+    const auto checkProtectedAlias = [&](const std::filesystem::path &source, std::filesystem::path alias) {
+        std::filesystem::create_hard_link(source, alias);
+        auto stem = alias;
+        stem.replace_extension();
+        check(!marcus_save_copy(player.get(), stem.u8string().c_str()) &&
+              std::string(marcus_error(player.get())) == "Choose a different filename for Save copy; the current movie is open." &&
+              std::filesystem::equivalent(source, alias), "Protect the open source after inferring the alias extension");
+    };
     try
     {
         {
@@ -711,6 +719,7 @@ int main(int argc, char **argv)
         check(MarcusApplyStoryboard(player.get(), edited, false, 1, argv[1], argv[2]) && marcus_object(player.get(), 0, &object), "Edit reopened storyboard without losing actors");
         check(marcus_undo(player.get()) && MarcusGetStoryboard(player.get(), loaded) && MarcusEncodeBoard(loaded) == bytes, "Undo reopened storyboard edit");
         check(!marcus_save_copy(player.get(), path.u8string().c_str()), "Save copy protects its open source");
+        checkProtectedAlias(path, path.parent_path() / "storyboard-alias.vmm");
         auto resavedPath = path; resavedPath.replace_filename(path.stem().u8string() + "-resaved.vmm");
         auto resaveStem = resavedPath; resaveStem.replace_extension();
         check(marcus_save_copy(player.get(), resaveStem.u8string().c_str()) &&
@@ -737,6 +746,21 @@ int main(int argc, char **argv)
             const auto inner = MarcusCreateWorkingFile(MARCUS_WORKING_MOVIE);
             const auto innerPath = std::filesystem::u8path(marcus_file_lease_path(inner.get()));
             MM::V3dmm::Copy(saved.movie, innerPath);
+            const auto originAlias = manyPath.parent_path() / "bundle-origin-alias.vmm";
+            std::filesystem::create_hard_link(manyPath, originAlias);
+            {
+                const auto innerName = innerPath.u8string(), originName = manyPath.u8string();
+                const MarcusMoviePaths paths{innerName.c_str(), originName.c_str(), nullptr};
+                const MarcusFileRef selected(marcus_file_lease_create_movie(nullptr, nullptr, &paths, nullptr),
+                                             marcus_file_lease_release);
+                check(selected && marcus_open_movie_file(player.get(), selected.get(), argv[1], argv[2]),
+                      "Open a prepared archive with a separate bundle origin");
+                check(!marcus_save_copy(player.get(), originAlias.u8string().c_str()) &&
+                      std::string(marcus_error(player.get())) == "Choose a different filename for Save copy; the current bundle is open." &&
+                      std::filesystem::equivalent(manyPath, originAlias), "Protect the open bundle origin through its hard link");
+                check(marcus_open(player.get(), originName.c_str(), argv[1], argv[2]) && marcus_select_scene(player.get(), 1),
+                      "Reopen the bundle after checking the separate origin");
+            }
             MM::Archive directory;
             check(directory.Open(innerPath.u8string(), readError), "Read the staged storyboard directory");
             const auto &chunks = directory.Chunks();
@@ -768,12 +792,13 @@ int main(int argc, char **argv)
         player.reset(); player.reset(marcus_create());
         const auto saveDirectory = path.parent_path() / "native-publication";
         std::filesystem::create_directory(saveDirectory);
-        const auto unicodeStem = saveDirectory / std::filesystem::u8path(u8"ordinary-\u03a9");
+        const auto unicodeStem = saveDirectory / std::filesystem::u8path(u8".ordinary-\u03a9");
         auto unicodeMovie = unicodeStem;
         unicodeMovie += ".3mm";
         const auto ordinaryPath = saveDirectory / "ordinary-black.3mm";
+        const auto relativeStem = unicodeStem.lexically_relative(std::filesystem::current_path());
         check(marcus_add_scene(player.get(), 11, argv[1], argv[2]) && !marcus_requires_vmm(player.get()) &&
-            marcus_save_copy(player.get(), unicodeStem.u8string().c_str()) &&
+            marcus_save_copy(player.get(), (relativeStem.empty() ? unicodeStem : relativeStem).u8string().c_str()) &&
             marcus_save_copy(player.get(), ordinaryPath.u8string().c_str()), "Native saves accept UTF-8 output and infer the extension");
         const auto readMovie = [](const std::filesystem::path &name) {
             std::ifstream file(name, std::ios::binary);
@@ -820,6 +845,7 @@ int main(int argc, char **argv)
         }
         check(marcus_open(player.get(), ordinaryPath.u8string().c_str(), argv[1], argv[2]) &&
               !marcus_save_copy(player.get(), ordinaryPath.u8string().c_str()), "Native publication protects its open source");
+        checkProtectedAlias(ordinaryPath, saveDirectory / "ordinary-alias.3mm");
         const auto nativeCopy = saveDirectory / "native-copy.3mm";
         check(marcus_save_copy(player.get(), nativeCopy.u8string().c_str()) && readMovie(nativeCopy) == originalMovie,
               "An unedited copy keeps the exact native bytes");

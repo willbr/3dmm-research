@@ -14,8 +14,4 @@ std::unique_ptr<MarcusObjectClipboard> MarcusCopyObject(const MarcusArchiveActor
 void MarcusCheckClipboard(const MarcusClipboardError &);
 void MarcusCheckReframe(int status);
 void MarcusCheckTextName(int status);
-void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesystem::path &destination,
-    MMMovieCopyFormat, const MarcusArchiveMovieEdits &,
-    const std::filesystem::path &templates, const MMVmmDependencyList *,
-    const std::vector<std::filesystem::path> &portableContent);
 #endif

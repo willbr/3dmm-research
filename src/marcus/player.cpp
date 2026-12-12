@@ -4,7 +4,6 @@
 #include "mm/material_resource.h"
 #include "mm/movie_data.h"
 #include "mm/movie_placement_batch.h"
-#include "mm/movie_publish.h"
 #include "mm/movie_scene.h"
 #include "mm/movie_source_ids.h"
 #include "mm/movie_undo.h"
@@ -63,6 +62,7 @@
 #include "mm/preview_diagnostics.h"
 #include "mm/preview_rasterizer.h"
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <cstdio>
 #include <optional>
@@ -2423,47 +2423,28 @@ extern "C"
     }
     int marcus_requires_vmm(const MarcusPlayer *player)
     {
-        if (!player) return 0;
-        if (player->boards.get()->count) return 1;
-        if (!player->content) return 0;
-        return player->content->IsBundled() || player->content->HasEmbeddedDependencies();
+        return player && marcus_archive_requires_vmm(player->boards.get(),
+            player->content && player->content->IsBundled(),
+            player->content ? &player->content->Dependencies() : nullptr);
     }
     int marcus_save_copy(MarcusPlayer *player, const char *path)
     {
         return Guard(player, [&](MM::Error &error) {
-            if (!path || player->sceneInfo.empty()) { error.message = "Add a scene before saving a movie copy."; return false; }
-            auto destination = std::filesystem::absolute(std::filesystem::u8path(path));
-            const auto extension = destination.extension().u8string();
-            MMMovieCopyFormat format;
-            const char *appendSuffix;
-            auto decision = mm_movie_copy_format(extension.c_str(), 0, &format, &appendSuffix);
-            if (decision == MM_MOVIE_COPY_BAD_EXTENSION)
-            { error.message = "Save the movie copy with a .3mm or .vmm extension."; return false; }
-            if (format == MM_MOVIE_COPY_NATIVE && marcus_requires_vmm(player))
-                decision = mm_movie_copy_format(extension.c_str(), 1, &format, &appendSuffix);
-            if (decision == MM_MOVIE_COPY_BUNDLE_REQUIRED)
-            { error.message = "This movie includes storyboard or V3DMM content. Save it with a .vmm filename."; return false; }
-            if (appendSuffix) destination += appendSuffix;
-            std::error_code sameSourceError;
-            const auto &base = *marcus_file_lease_movie_paths(player->BaseFile());
-            if (*base.path && std::filesystem::equivalent(std::filesystem::u8path(base.path), destination, sameSourceError))
-            { error.message = "Choose a different filename for Save copy; the current movie is open."; return false; }
-            if (*base.content_origin &&
-                std::filesystem::equivalent(std::filesystem::u8path(base.content_origin), destination, sameSourceError))
-            { error.message = "Choose a different filename for Save copy; the current bundle is open."; return false; }
-            const auto source = std::filesystem::u8path(marcus_file_lease_movie_paths(player->ContentFile())->path);
-            if (!source.empty() && std::filesystem::equivalent(source, destination, sameSourceError))
-            { error.message = "Choose a different filename for Save copy; the current movie is open."; return false; }
             const auto &scenes = *player->sceneJournal;
             const MarcusArchiveMovieEdits pending{&scenes.definitions, &scenes.order, player->boards.get(),
                 player->frameRanges.get(), player->members.get(), player->poses.get(), player->texts.get(),
                 player->tracks.get(), player->cameras.get(), player->sounds.get(), player->captions.get()};
-            const auto *dependencies = player->content ? &player->content->Dependencies() : nullptr;
-            const auto portable = format == MM_MOVIE_COPY_BUNDLE && player->boards.get()->count && player->content
-                ? player->content->files.Files("v3dmm", ".3cn") : std::vector<std::filesystem::path>{};
-            MarcusSaveMovieCopy(source, destination, format, pending,
-                std::filesystem::u8path(player->timingContent) / "tmpls.3cn", dependencies, portable);
-            return true;
+            const auto *content = player->content.get();
+            const MarcusArchiveMovieSave save{path, player->timingContent.c_str(), player->BaseFile(), player->ContentFile(),
+                &pending, content ? &content->Dependencies() : nullptr, content ? content->files.Handle() : nullptr,
+                content && content->IsBundled(), !player->sceneInfo.empty()};
+            MarcusArchiveSaveError failure;
+            if (marcus_archive_save_movie(&save, &failure))
+                return true;
+            const std::unique_ptr<char, decltype(&std::free)> owned(failure.owned, std::free);
+            if (!failure.message) throw std::bad_alloc();
+            error.message = failure.message;
+            return false;
         });
     }
 

@@ -67,11 +67,6 @@ void MarcusContent::PrepareSource(std::string_view name)
         ThrowDiagnostic(diagnostic);
 }
 
-bool MarcusContent::HasEmbeddedDependencies() const
-{
-    return mm_vmm_dependency_list_has_embedded(impl->input.dependencies) != 0;
-}
-
 const MMVmmDependencyList &MarcusContent::Dependencies() const
 {
     return *impl->input.dependencies;

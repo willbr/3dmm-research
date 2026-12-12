@@ -9,11 +9,15 @@
 #include "mm/caption_edit.h"
 #include "mm/chunk_ops.h"
 #include "mm/collections.h"
+#include "mm/file_diagnostics.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_title.h"
 #include "mm/native_files.h"
 #include "mm/native_movie_publish.h"
+#include "mm/native_path.h"
+#include "mm/native_stage.h"
+#include "mm/native_text.h"
 #include "mm/scene_data.h"
 #include "mm/string_ops.h"
 #include "mm/text.h"
@@ -890,6 +894,10 @@ typedef struct MovieSave
 {
     const MarcusArchiveMovieSave *save;
     MarcusArchiveSaveError *error;
+    const char *source;
+    char *destination, *templates;
+    MMMovieCopyFormat format;
+    MarcusArchiveDrafts drafts;
     const MMVmmDependencyList *dependencies;
     MMVmmWriteHooks bundle_checks;
     int bundle_error_reported;
@@ -902,6 +910,95 @@ static int save_failed(MarcusArchiveSaveError *error, const char *message)
     return 0;
 }
 
+int marcus_archive_requires_vmm(const MarcusBoardStore *boards, int bundled, const MMVmmDependencyList *dependencies)
+{
+    return boards->count || bundled || (dependencies && mm_vmm_dependency_list_has_embedded(dependencies));
+}
+
+static MMMovieCopyResult copy_format(char *destination, int needs_bundle, MMMovieCopyFormat *format, const char **append)
+{
+    char *leaf = destination + mm_native_stage_parent_bytes(destination);
+    const char *suffix;
+    MMMovieCopyResult result;
+#ifdef _WIN32
+    /* A stream name is outside the filename's extension. */
+    char *stream = strchr(leaf, ':');
+    if (stream)
+        *stream = 0;
+#endif
+    suffix = strrchr(leaf, '.');
+    if (!suffix || suffix == leaf || !strcmp(leaf, ".."))
+        suffix = "";
+    result = mm_movie_copy_format(suffix, needs_bundle, format, append);
+#ifdef _WIN32
+    if (stream)
+        *stream = ':';
+#endif
+    return result;
+}
+
+static int matches_destination(const char *source, const char *destination)
+{
+    return *source && mm_native_file_match_utf8(NULL, source, destination) == MM_NATIVE_FILE_SAME;
+}
+
+static int prepare_movie_copy(MovieSave *movie)
+{
+    const MarcusArchiveMovieSave *save = movie->save;
+    MarcusArchiveSaveError *error = movie->error;
+    const MarcusMoviePaths *base = marcus_file_lease_movie_paths(save->base);
+    const char *append;
+    int path_error = 0;
+    int needs_bundle;
+    MMMovieCopyResult decision;
+    if (!save->path || !save->has_scenes)
+        return save_failed(error, "Add a scene before saving a movie copy.");
+#ifdef _WIN32
+    /* The former Windows path adapter let suffix inference supply the leaf. */
+    if (!*save->path)
+        movie->destination = mm_diagnostic_join(&save->path, 1);
+    else
+#endif
+        movie->destination = mm_native_absolute_path_utf8_result(save->path, &path_error);
+    if (!movie->destination)
+    {
+        if (path_error && !mm_file_error_is_memory(path_error))
+            error->owned = mm_file_absolute_error(save->path, path_error);
+        return save_failed(error, error->owned);
+    }
+    needs_bundle = marcus_archive_requires_vmm(save->edits->boards, save->bundled, save->dependencies);
+    decision = copy_format(movie->destination, needs_bundle, &movie->format, &append);
+    if (decision == MM_MOVIE_COPY_BAD_EXTENSION)
+        return save_failed(error, "Save the movie copy with a .3mm or .vmm extension.");
+    if (decision == MM_MOVIE_COPY_BUNDLE_REQUIRED)
+        return save_failed(error, "This movie includes storyboard or V3DMM content. Save it with a .vmm filename.");
+    if (append)
+    {
+        char *previous = movie->destination;
+        const char *parts[2];
+        parts[0] = previous;
+        parts[1] = append;
+        movie->destination = mm_diagnostic_join(parts, 2);
+        free(previous);
+        if (!movie->destination)
+            return 0;
+    }
+    movie->source = marcus_file_lease_movie_paths(save->archive)->path;
+    if (matches_destination(base->path, movie->destination))
+        return save_failed(error, "Choose a different filename for Save copy; the current movie is open.");
+    if (matches_destination(base->content_origin, movie->destination))
+        return save_failed(error, "Choose a different filename for Save copy; the current bundle is open.");
+    if (matches_destination(movie->source, movie->destination))
+        return save_failed(error, "Choose a different filename for Save copy; the current movie is open.");
+    if (save->edits->members->additions)
+    {
+        movie->templates = mm_native_child_path_utf8(save->content_directory, "tmpls.3cn");
+        if (!movie->templates)
+            return 0;
+    }
+    return 1;
+}
+
 static int edit_failed(MarcusArchiveSaveError *error, const char *message)
 {
     return save_failed(error, message ? message : "Cannot write the movie save candidate.");
@@ -912,7 +1009,7 @@ static int save_movie_edits(void *context, MMPrivateArchive *file)
     const MovieSave *movie = context;
     const MarcusArchiveMovieSave *save = movie->save;
     const MarcusArchiveMovieEdits *edits = save->edits;
-    const MarcusArchiveDrafts *drafts = save->drafts;
+    const MarcusArchiveDrafts *drafts = &movie->drafts;
     MarcusArchiveSaveError *error = movie->error;
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
     MarcusArchiveActorResult actor = {0};
@@ -922,7 +1019,7 @@ static int save_movie_edits(void *context, MMPrivateArchive *file)
     int status = 0, detail = 0;
     const char *board_error;
     int result = mm_movie_scene_order_store(edits->order, edits->scenes, file, drafts->text,
-                                            *save->source ? 1 : MM_MOVIE_RETAIL_SOURCE_ID, &status);
+                                            *movie->source ? 1 : MM_MOVIE_RETAIL_SOURCE_ID, &status);
     if (result == MM_MOVIE_SCENES_SOURCE)
         return edit_failed(error, marcus_movie_source_error(status));
     if (result == MM_MOVIE_SCENES_MEMORY)
@@ -947,9 +1044,9 @@ static int save_movie_edits(void *context, MMPrivateArchive *file)
     status = mm_movie_range_journal_store(edits->ranges, &editor);
     if (status != MM_SCENE_ARCHIVE_EDIT_OK)
         return edit_failed(error, marcus_scene_frame_error(status));
-    actor_sources.templates = save->templates;
+    actor_sources.templates = movie->templates ? movie->templates : "";
     actor_sources.drafts = drafts;
-    actor_sources.profile = save->profile;
+    actor_sources.profile = drafts->profile;
     actor_sources.tracks = edits->tracks;
     actor_sources.paste_error = &paste;
     sources.context = &actor_sources;
@@ -999,16 +1096,14 @@ static int write_bundle(const MovieSave *movie, const char *bundle_movie, const 
     {
         MarcusStoryboardExport request;
         MarcusStoryboardExportResult result;
-        if (!save->storyboard)
-            return save_failed(error, "Cannot prepare storyboard export.");
         request.inner_movie = bundle_movie;
         request.candidate = candidate;
-        request.destination = save->destination;
+        request.destination = movie->destination;
         request.boards = save->edits->boards;
-        request.drafts = save->drafts;
+        request.drafts = &movie->drafts;
         request.dependencies = movie->dependencies;
         request.write_checks = &movie->bundle_checks;
-        request.package = save->storyboard;
+        request.content = save->content;
         preparation_error = marcus_storyboard_export(&request, &result);
         if (result.entropy != MM_NATIVE_ENTROPY_OK)
         {
@@ -1018,7 +1113,7 @@ static int write_bundle(const MovieSave *movie, const char *bundle_movie, const 
         status = result.written;
     }
     else
-        status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
+        status = mm_vmm_write_movie_candidate(bundle_movie, candidate, movie->destination,
                                               movie->dependencies, NULL, &movie->bundle_checks);
     if (movie->bundle_error_reported)
         return 0;
@@ -1032,12 +1127,11 @@ static int write_bundle(const MovieSave *movie, const char *bundle_movie, const 
 static int write_movie_copy(void *context, const char *candidate, const char *inner)
 {
     const MovieSave *movie = context;
-    const MarcusArchiveMovieSave *save = movie->save;
-    const int bundle = save->format == MM_MOVIE_COPY_BUNDLE;
+    const int bundle = movie->format == MM_MOVIE_COPY_BUNDLE;
     if (movie->edited || !bundle)
     {
-        const int status = mm_native_archive_write_copy_utf8(save->source, bundle ? inner : candidate,
-            save->profile, save->creator, context, movie->edited ? save_movie_edits : NULL);
+        const int status = mm_native_archive_write_copy_utf8(movie->source, bundle ? inner : candidate,
+            movie->drafts.profile, MM_MOVIE_CREATOR, context, movie->edited ? save_movie_edits : NULL);
         switch (status)
         {
         case MM_NATIVE_ARCHIVE_SAVE_OK: break;
@@ -1050,22 +1144,15 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
         default: return save_failed(movie->error, "Cannot write the movie save candidate.");
         }
     }
-    return !bundle || write_bundle(movie, movie->edited ? inner : save->source, candidate);
+    return !bundle || write_bundle(movie, movie->edited ? inner : movie->source, candidate);
 }
 
-int marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveSaveError *error)
+static int publish_movie_copy(MovieSave *movie)
 {
-    const MarcusArchiveMovieEdits *edits = save->edits;
+    const MarcusArchiveMovieEdits *edits = movie->save->edits;
     MMVmmDependencyList *fallback = NULL;
     MMMoviePublishResult status;
-    MovieSave movie = {0};
-    memset(error, 0, sizeof(*error));
-    movie.save = save;
-    movie.error = error;
-    movie.dependencies = save->dependencies;
-    movie.bundle_checks.context = &movie;
-    movie.bundle_checks.package_error = report_bundle_error;
-    if (save->format == MM_MOVIE_COPY_BUNDLE && !movie.dependencies)
+    if (movie->format == MM_MOVIE_COPY_BUNDLE && !movie->dependencies)
     {
         fallback = mm_vmm_dependency_list_create(mm_vmm_source_close);
         if (!fallback || !mm_vmm_dependency_list_add_library(fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
@@ -1073,21 +1160,40 @@ int marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveS
             mm_vmm_dependency_list_close(fallback);
             return 0;
         }
-        movie.dependencies = fallback;
+        movie->dependencies = fallback;
     }
-    movie.edited = !*save->source || edits->order->ready || edits->scenes->count || edits->boards->count ||
+    movie->edited = !*movie->source || edits->order->ready || edits->scenes->count || edits->boards->count ||
         edits->ranges->count || edits->members->count || edits->poses->count || edits->texts->count ||
         edits->tracks->count || edits->cameras->count || edits->sounds->count || edits->captions->count;
-    status = mm_native_movie_publish_utf8(save->destination, &movie, write_movie_copy);
+    status = mm_native_movie_publish_utf8(movie->destination, movie, write_movie_copy);
     mm_vmm_dependency_list_close(fallback);
     switch (status)
     {
     case MM_MOVIE_PUBLISH_OK: return 1;
     case MM_MOVIE_PUBLISH_WRITE_FAILED: return 0;
     case MM_MOVIE_PUBLISH_STAGE_FAILED:
-        return save_failed(error, "Cannot reserve movie save staging in the destination directory.");
+        return save_failed(movie->error, "Cannot reserve movie save staging in the destination directory.");
     case MM_MOVIE_PUBLISH_REPLACE_FAILED:
-        return save_failed(error, "Cannot replace the destination movie.");
+        return save_failed(movie->error, "Cannot replace the destination movie.");
     }
-    return save_failed(error, "Cannot write the movie copy.");
+    return save_failed(movie->error, "Cannot write the movie copy.");
+}
+
+int marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveSaveError *error)
+{
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    MovieSave movie = {0};
+    int saved;
+    memset(error, 0, sizeof(*error));
+    movie.save = save;
+    movie.error = error;
+    movie.drafts.profile = &profile;
+    movie.drafts.text = mm_native_text_host();
+    movie.dependencies = save->dependencies;
+    movie.bundle_checks.context = &movie;
+    movie.bundle_checks.package_error = report_bundle_error;
+    saved = prepare_movie_copy(&movie) && publish_movie_copy(&movie);
+    free(movie.templates);
+    free(movie.destination);
+    return saved;
 }

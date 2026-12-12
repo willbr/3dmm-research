@@ -6799,8 +6799,13 @@ chunk numbers and package identifiers. The C89 save service reports
 materialization, packaging, and publication failures. Marcus passes those
 messages through its player interface.
 
-Next, move Save Copy destination preparation and open-file protection into
-C89, preserving protection for the open movie, its bundle, and path aliases.
+Marcus Save Copy now resolves destination paths, chooses the output format,
+and protects open files through the native C89 identity check. Storyboard
+export reads mounted portable archives directly from the C89 VFS when
+assigning chunk numbers.
+
+Next, move the Marcus content owner and its remaining C++ VFS adapter
+calls to the native C89 content services.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

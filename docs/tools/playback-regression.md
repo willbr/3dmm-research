@@ -51658,3 +51658,17 @@ short-read diagnostics, and preservation of output words on failure.
 Marcus reused its retail ISO cache, Studio passed its retail ISO workflow,
 and both matched three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-marcus-save-diagnostics`.
+
+### Marcus Save Copy paths
+
+The headless storyboard fixture passed with retail ISO assets on Windows
+x64 and x86. It exercised suffix inference for a relative Unicode dotfile,
+refused hard links to an open native movie and VMM, and protected a
+separate bundle origin when opening a prepared inner archive. The fixture
+also reopened a storyboard export after rekeying against previously mounted
+portable archives.
+
+The targeted Windows groups passed 57 tests on x64 and 30 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
+passed its retail ISO workflow and matched Marcus on three seeks and 240
+playback positions on Text Acid. Evidence is in `tmp/c89-marcus-save-paths`.

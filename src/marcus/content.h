@@ -20,7 +20,6 @@ class MarcusContent
     const MarcusFileLease *Archive() const noexcept;
     bool IsBundled() const noexcept;
     void PrepareSource(std::string_view name);
-    bool HasEmbeddedDependencies() const;
     const MMVmmDependencyList &Dependencies() const;
 };
 #endif

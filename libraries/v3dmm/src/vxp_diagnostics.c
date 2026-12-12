@@ -111,21 +111,15 @@ char *mm_vxp_install_error_message(const char *root, MMVxpInstallStatus status, 
 char *mm_vxp_catalog_error_message(MMVxpCatalogPathOperation operation, const char *path, int error)
 {
     const MMFileDiagnosticStyle style = mm_file_diagnostic_style();
-    const char *absolute = "absolute", *create = "create_directories";
+    const char *create = "create_directories";
     if (style == MM_FILE_DIAGNOSTIC_LIBSTDCXX)
-    {
-        absolute = "cannot make absolute path";
         create = "cannot create directories";
-    }
     else if (style == MM_FILE_DIAGNOSTIC_LIBCPP)
-    {
-        absolute = "in absolute";
         create = "in create_directories";
-    }
     switch (operation)
     {
     case MM_VXP_CATALOG_PATH_STATUS: return mm_file_status_error(path, error);
-    case MM_VXP_CATALOG_PATH_ABSOLUTE: return mm_file_path_error(absolute, error, path, NULL);
+    case MM_VXP_CATALOG_PATH_ABSOLUTE: return mm_file_absolute_error(path, error);
     case MM_VXP_CATALOG_PATH_CREATE: return mm_file_path_error(create, error, path, NULL);
     case MM_VXP_CATALOG_PATH_CANONICAL: return mm_file_canonical_error(path, error);
     case MM_VXP_CATALOG_PATH_LINK_STATUS: return mm_file_path_error("symlink_status", error, path, NULL);

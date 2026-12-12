@@ -2,6 +2,7 @@
 #include "archive_file.h"
 #include "mm/background_resource.h"
 #include "mm/chunk_loading.h"
+#include "mm/content_vfs.h"
 #include "mm/movie_data.h"
 #include "mm/movie_portable.h"
 #include "mm/native_input.h"
@@ -52,34 +53,57 @@ static int write_rekey(void *file, MMU32 offset, const unsigned char *bytes, MMU
     return mm_native_file_seek(file, offset) && mm_native_file_write(file, bytes, count);
 }
 
+typedef struct PortableIndexes
+{
+    MMChunkIndex **indexes;
+    MMChunkAccess *occupied;
+    size_t loaded;
+} PortableIndexes;
+
+static int count_archive(void *context, const MMVfsMount *file)
+{
+    size_t *count = context;
+    (void)file;
+    ++*count;
+    return 1;
+}
+
+static int open_archive_index(void *context, const MMVfsMount *file)
+{
+    PortableIndexes *portable = context;
+    MMChunkIndex *index = read_index(file->location);
+    if (!index)
+        return 0;
+    portable->indexes[portable->loaded] = index;
+    portable->occupied[portable->loaded++] = mm_chunk_index_access(index);
+    return 1;
+}
+
 static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const char *path, BackgroundLink *links,
                                      MarcusStoryboardExportResult *result)
 {
     const char *error = "Cannot allocate storyboard background indexes.";
-    const MarcusStoryboardPackaging *package = export->package;
-    const size_t count = package->portable_count;
-    MMChunkIndex **indexes = NULL, *content = NULL;
-    MMChunkAccess *occupied = NULL, access;
+    PortableIndexes portable = {0};
+    MMChunkIndex *content = NULL;
+    MMChunkAccess access;
     MMNativeOpenOptions open;
     void *file = NULL;
     MMU32 *numbers = NULL, words[2], position;
-    size_t i, loaded = 0;
+    size_t i, count = 0;
+    if (export->content &&
+        mm_vfs_visit_extension(export->content, "v3dmm", ".3cn", count_archive, &count) != MM_VFS_OK)
+        goto done;
     if (count)
     {
-        if (count > (size_t)-1 / sizeof(*indexes) || count > (size_t)-1 / sizeof(*occupied))
+        if (count > (size_t)-1 / sizeof(*portable.indexes) || count > (size_t)-1 / sizeof(*portable.occupied))
             goto done;
-        indexes = malloc(count * sizeof(*indexes));
-        occupied = malloc(count * sizeof(*occupied));
-        if (!indexes || !occupied)
+        portable.indexes = malloc(count * sizeof(*portable.indexes));
+        portable.occupied = malloc(count * sizeof(*portable.occupied));
+        if (!portable.indexes || !portable.occupied)
             goto done;
-    }
-    error = "Cannot inspect existing portable content.";
-    for (; loaded < count; ++loaded)
-    {
-        indexes[loaded] = read_index(package->portable_content[loaded]);
-        if (!indexes[loaded])
+        error = "Cannot inspect existing portable content.";
+        if (mm_vfs_visit_extension(export->content, "v3dmm", ".3cn", open_archive_index, &portable) != MM_VFS_OK)
             goto done;
-        occupied[loaded] = mm_chunk_index_access(indexes[loaded]);
     }
     error = "Cannot inspect packaged storyboard content.";
     content = read_index(path);
@@ -99,8 +123,8 @@ static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const
     mm_native_open_options_init(&open);
     open.write = 1;
     file = mm_native_file_open_utf8(path, &open);
-    if (!file || mm_movie_rekey_portable_chunks(content, occupied, count, words[0], words[1], numbers, write_rekey,
-                                                file) != MM_CHUNK_OK)
+    if (!file || mm_movie_rekey_portable_chunks(content, portable.occupied, portable.loaded, words[0], words[1],
+                                                numbers, write_rekey, file) != MM_CHUNK_OK)
         goto done;
     error = "Cannot locate packaged storyboard background.";
     for (i = 0; i < export->boards->count; ++i)
@@ -115,10 +139,10 @@ done:
         error = "Cannot assign storyboard package chunk numbers.";
     free(numbers);
     mm_chunk_index_close(content);
-    while (loaded)
-        mm_chunk_index_close(indexes[--loaded]);
-    free(occupied);
-    free(indexes);
+    while (portable.loaded)
+        mm_chunk_index_close(portable.indexes[--portable.loaded]);
+    free(portable.occupied);
+    free(portable.indexes);
     return error;
 }
 
@@ -166,10 +190,9 @@ static const char *retarget_movie(MMPrivateArchive *inner, const BackgroundLink 
 const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MarcusStoryboardExportResult *result)
 {
     const MMPrivateArchiveProfile profile = marcus_archive_profile();
-    const MarcusStoryboardPackaging *package = export->package;
     const char *error = "Cannot reserve storyboard export staging.";
     MMVmmResult status;
-    MMVmmWork *work = mm_vmm_work_create(package->temporary_parent, "marcus-export-", &status);
+    MMVmmWork *work = mm_vmm_work_create(NULL, "marcus-export-", &status);
     MMPrivateArchive *inner = NULL, *temporary = NULL;
     BackgroundLink *links = NULL;
     MMVmmRetainedDependency replacement = {0};

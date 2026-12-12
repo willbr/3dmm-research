@@ -186,6 +186,17 @@ char *mm_file_status_error(const char *path, int error)
     return mm_file_path_error(operation, error, path, NULL);
 }
 
+char *mm_file_absolute_error(const char *path, int error)
+{
+    const MMFileDiagnosticStyle style = mm_file_diagnostic_style();
+    const char *operation = "absolute";
+    if (style == MM_FILE_DIAGNOSTIC_LIBSTDCXX)
+        operation = "cannot make absolute path";
+    else if (style == MM_FILE_DIAGNOSTIC_LIBCPP)
+        operation = "in absolute";
+    return mm_file_path_error(operation, error, path, NULL);
+}
+
 char *mm_file_canonical_error(const char *path, int error)
 {
 #if defined(_WIN32)

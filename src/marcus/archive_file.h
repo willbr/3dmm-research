@@ -1,7 +1,6 @@
 #ifndef MARCUS_ARCHIVE_FILE_H
 #define MARCUS_ARCHIVE_FILE_H
 #include "mm/movie_archive_edit.h"
-#include "mm/movie_publish.h"
 #include "mm/native_archive_file.h"
 #include "mm/vmm_file.h"
 #include "movie_stage.h"
@@ -53,7 +52,8 @@ struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
 struct MMMovieCameraJournal;
 struct MarcusBoardStore;
-struct MarcusStoryboardPackaging;
+struct MarcusFileLease;
+struct MMVfs;
 enum { MARCUS_ARCHIVE_TEXT_OPEN = -1 };
 
 typedef struct MarcusArchiveDrafts
@@ -111,14 +111,12 @@ typedef struct MarcusArchiveMovieEdits
 
 typedef struct MarcusArchiveMovieSave
 {
-    const char *source, *destination, *templates;
+    const char *path, *content_directory;
+    const struct MarcusFileLease *base, *archive;
     const MarcusArchiveMovieEdits *edits;
-    const MarcusArchiveDrafts *drafts;
-    const MMPrivateArchiveProfile *profile;
-    MMU32 creator;
-    MMMovieCopyFormat format;
     const MMVmmDependencyList *dependencies;
-    const struct MarcusStoryboardPackaging *storyboard;
+    const struct MMVfs *content;
+    int bundled, has_scenes;
 } MarcusArchiveMovieSave;
 
 typedef struct MarcusArchiveSaveError
@@ -127,12 +125,13 @@ typedef struct MarcusArchiveSaveError
     char *owned;
 } MarcusArchiveSaveError;
 
-/* The source is the native archive inside any input container, or an empty
- * string for an untitled movie. A storyboard bundle packages the retained
- * board archives and retargets a private editable inner movie. A pristine
- * inner movie is read-only. A bundle without supplied dependencies uses the
- * base library. Return one on success. On failure a null message denotes a
- * memory error. Free error->owned with free() after using the message. */
+int marcus_archive_requires_vmm(const struct MarcusBoardStore *, int bundled, const MMVmmDependencyList *);
+
+/* Resolve the requested path, select the format, and protect the open base,
+ * content origin and archive. An untitled movie omits the leases. A bundle
+ * without supplied dependencies uses the base library. The request borrows
+ * all inputs for the call. Return one on success. On failure a null message
+ * denotes a memory error. Free error->owned after using the message. */
 int marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveSaveError *error);
 
 #ifdef __cplusplus

@@ -9,14 +9,8 @@
 extern "C" {
 #endif
 
-typedef struct MarcusStoryboardPackaging
-{
-    const char *temporary_parent;
-    const char *const *portable_content;
-    size_t portable_count;
-} MarcusStoryboardPackaging;
-
 struct MarcusArchiveDrafts;
+struct MMVfs;
 typedef struct MarcusStoryboardExport
 {
     const char *inner_movie, *candidate, *destination;
@@ -24,7 +18,7 @@ typedef struct MarcusStoryboardExport
     const struct MarcusArchiveDrafts *drafts;
     const MMVmmDependencyList *dependencies;
     const MMVmmWriteHooks *write_checks;
-    const MarcusStoryboardPackaging *package;
+    const struct MMVfs *content;
 } MarcusStoryboardExport;
 
 typedef struct MarcusStoryboardExportResult
