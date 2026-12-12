@@ -65,19 +65,6 @@ static int placements(void *context, const MMMovieActorPlacement *rows, MMU32 co
     return 0;
 }
 
-static void write_projection(MarcusASMProjection *out, const MMPreviewProjection *view)
-{
-    out->valid = view->valid != 0;
-    memcpy(out->transform, view->transform, sizeof(out->transform));
-    out->vertical_fov = view->vertical_fov;
-    out->aspect = view->aspect;
-    out->near_clip = view->near_clip;
-    out->far_clip = view->far_clip;
-    out->display_depth = view->display_depth;
-    out->orthographic = view->orthographic != 0;
-    out->ortho_height = view->ortho_height;
-}
-
 static int render(void *context, const MarcusASMRequest *request, MarcusASMOutput *out)
 {
     WorkerHost *host = context;
@@ -102,8 +89,8 @@ static int render(void *context, const MarcusASMRequest *request, MarcusASMOutpu
     out->reply.camera.move_speed = image->move_speed;
     out->reply.camera.roll = image->roll;
     out->reply.camera.vertical_fov = image->vertical_fov;
-    write_projection(&out->reply.projection, &image->projection);
-    write_projection(&out->reply.scene_camera, &image->scene_camera);
+    marcus_asm_write_projection(&out->reply.projection, &image->projection);
+    marcus_asm_write_projection(&out->reply.scene_camera, &image->scene_camera);
     pixels = (size_t)image->width * image->height;
     out->rgba = image->rgba;
     out->rgba_bytes = pixels * 4;

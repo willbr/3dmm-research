@@ -175,5 +175,8 @@ int marcus_pick_frame(struct MMPreviewSession *, MMI32 frame, unsigned long docu
 
 #ifdef __cplusplus
 }
+namespace MM { struct Error; }
+/* Geometry only. Presentation stays in the host. */
+bool MarcusRenderLocalWorld(MarcusPlayer *, const MMPreviewView &, MMPreviewOwnedFrame &, MM::Error &);
 #endif
 #endif

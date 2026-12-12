@@ -1,6 +1,6 @@
 #include "gpu_renderer.h"
 #include "asm_renderer.h"
-#include "asm_protocol.h"
+#include "asm_wire.h"
 #include "player.h"
 #include "render_plan.h"
 #include "settings.h"
@@ -111,7 +111,8 @@ int main(int argc, char **argv)
         MMPreviewView view{};
         view.width=544; view.height=306; view.free_camera=true;
         view.position[0]=17; view.yaw=31; view.depth=true; view.object=2;
-        const auto packet=MarcusASM::Encode(3,-5,view);
+        MarcusASMRequest packet;
+        marcus_asm_write_view(&packet, 3, -5, &view);
         MMPreviewView decoded;
         marcus_asm_read_view(&packet, &decoded);
         CHECK(packet.scene==3 && packet.frame==-5 && decoded.width==544 && decoded.height==306);
@@ -626,7 +627,7 @@ int main(int argc, char **argv)
         CHECK(detailed > 0); // Actors must be rerasterized, not enlarged with the background.
         CHECK(marcus_render(player, 320, 240, 1, 0, 0, 1, &image));
         const std::vector<unsigned char> cpu(image.rgba, image.rgba + image.pitch * image.height);
-        if (MarcusASMRenderer::Available(error))
+        if (!marcus_asm_renderer_unavailable())
         {
             CHECK(marcus_set_renderer(player, MARCUS_RENDERER_BRENDER_ASM));
             CHECK(marcus_render(player, 320, 240, 1, 0, 0, 1, &image));

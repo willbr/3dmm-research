@@ -9,7 +9,8 @@ extern "C" {
 #endif
 
 /* ASM7 records are exchanged between little-endian x86 and x64 processes. */
-enum { MARCUS_ASM_MAGIC = 0x374d5341, MARCUS_ASM_SNAPSHOT_PATH_LIMIT = 128 * 1024 };
+enum { MARCUS_ASM_MAGIC = 0x374d5341, MARCUS_ASM_SNAPSHOT_PATH_LIMIT = 128 * 1024,
+       MARCUS_ASM_PLACEMENT_LIMIT = 100000, MARCUS_ASM_ERROR_LIMIT = 65536 };
 enum
 {
     MARCUS_ASM_AUTHORED = 1, MARCUS_ASM_OUTPUT_RESOLUTION = 2, MARCUS_ASM_FREE_CAMERA = 4,
@@ -72,7 +73,11 @@ typedef struct MarcusASMWorkerServices
 int marcus_asm_worker_run(FILE *input, FILE *output, const MarcusASMWorkerServices *);
 
 struct MMPreviewView;
+struct MMPreviewProjection;
+void marcus_asm_write_view(MarcusASMRequest *, MMI32 scene, MMI32 frame, const struct MMPreviewView *);
 void marcus_asm_read_view(const MarcusASMRequest *, struct MMPreviewView *);
+void marcus_asm_write_projection(MarcusASMProjection *, const struct MMPreviewProjection *);
+void marcus_asm_read_projection(const MarcusASMProjection *, struct MMPreviewProjection *);
 
 #ifdef __cplusplus
 }

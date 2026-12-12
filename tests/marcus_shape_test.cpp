@@ -163,8 +163,7 @@ int main(int argc,char **argv)
             shapeMovie=argv[1];
         }
 
-        MM::Error error;
-        if (MarcusASMRenderer::Available(error))
+        if (!marcus_asm_renderer_unavailable())
             for (int index : {0,1,3}) exerciseShape(index,MARCUS_RENDERER_BRENDER_ASM);
         std::puts("Rotation and size: actor/prop/text preview, cancellation, path/timing, undo, reload, native snapshots and ASM passed");
         return 0;

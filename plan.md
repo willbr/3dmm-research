@@ -6851,8 +6851,13 @@ requests, and writes poster, duration, frame, camera, model, and text replies
 in C89. Live text loads retain the quoted UTF-8 path until handling finishes.
 The existing MPR1 codec serves both one-shot replies and framed streams.
 
-Next, move the Marcus x86 ASM renderer's subprocess ownership and packet
-exchange into C89.
+The Marcus x86 ASM renderer owns its subprocess, pipes, and snapshot lease
+in C89. Both ends use the native ASM7 view and projection codecs. The host
+publishes a frame after the full geometry reply arrives and can launch a
+fresh worker after an exchange fails.
+
+Next, move Marcus GPU renderer data preparation and resource ownership into
+C89 over SDL GPU.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

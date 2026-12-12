@@ -41,6 +41,10 @@ int marcus_preview_process_capture(const char *const *, int duration, void *, Ma
 int marcus_preview_process_request(SDL_Process *, const char *request, size_t bytes, int text, void *,
                                     MarcusPreviewCancelled *, MarcusPreviewReply *);
 void marcus_preview_reply_dispose(MarcusPreviewReply *);
+/* Transfer exactly bytes on a nonblocking pipe within the timeout in
+ * milliseconds. For nonzero bytes, supply a send or receive buffer.
+ * Returns a transfer status. */
+int marcus_preview_process_transfer(SDL_IOStream *, const void *send, void *receive, size_t bytes, Uint32 timeout);
 
 #ifdef __cplusplus
 }

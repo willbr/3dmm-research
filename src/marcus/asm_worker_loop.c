@@ -9,6 +9,36 @@ typedef char ReplyLayout[(sizeof(MarcusASMReply) == 216 && offsetof(MarcusASMRep
                           offsetof(MarcusASMProjection, orthographic) == 72) ? 1 : -1];
 typedef char PlacementLayout[(sizeof(MMMovieActorPlacement) == 64) ? 1 : -1];
 
+void marcus_asm_write_view(MarcusASMRequest *r, MMI32 scene, MMI32 frame, const MMPreviewView *view)
+{
+    memset(r, 0, sizeof(*r));
+    r->magic = MARCUS_ASM_MAGIC;
+    r->scene = scene;
+    r->frame = frame;
+    r->width = view->width;
+    r->height = view->height;
+    r->yaw = view->yaw;
+    r->pitch = view->pitch;
+    r->zoom = view->zoom;
+    r->roll = view->roll;
+    r->fov = view->vertical_fov;
+    r->near_clip = view->near_clip;
+    r->x = view->position[0];
+    r->y = view->position[1];
+    r->z = view->position[2];
+    r->orbit_object = view->object;
+    r->display_mode = view->display;
+    r->axis_view = view->axis;
+    r->flags = (view->authored ? MARCUS_ASM_AUTHORED : 0) |
+               (view->output_resolution ? MARCUS_ASM_OUTPUT_RESOLUTION : 0) |
+               (view->free_camera ? MARCUS_ASM_FREE_CAMERA : 0) |
+               (view->frame_camera ? MARCUS_ASM_FRAME_CAMERA : 0) |
+               (view->stable_orbit ? MARCUS_ASM_STABLE_ORBIT : 0) |
+               (view->depth ? MARCUS_ASM_DEPTH : 0) |
+               (view->fit_depth ? MARCUS_ASM_FIT_DEPTH : 0) |
+               (view->orthographic ? MARCUS_ASM_ORTHOGRAPHIC : 0);
+}
+
 void marcus_asm_read_view(const MarcusASMRequest *r, MMPreviewView *view)
 {
     view->width = r->width;
@@ -36,11 +66,39 @@ void marcus_asm_read_view(const MarcusASMRequest *r, MMPreviewView *view)
     view->rasterizer = 0;
 }
 
+void marcus_asm_write_projection(MarcusASMProjection *out, const MMPreviewProjection *view)
+{
+    memset(out, 0, sizeof(*out));
+    out->valid = view->valid != 0;
+    memcpy(out->transform, view->transform, sizeof(out->transform));
+    out->vertical_fov = view->vertical_fov;
+    out->aspect = view->aspect;
+    out->near_clip = view->near_clip;
+    out->far_clip = view->far_clip;
+    out->display_depth = view->display_depth;
+    out->orthographic = view->orthographic != 0;
+    out->ortho_height = view->ortho_height;
+}
+
+void marcus_asm_read_projection(const MarcusASMProjection *wire, MMPreviewProjection *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->valid = wire->valid != 0;
+    memcpy(out->transform, wire->transform, sizeof(out->transform));
+    out->vertical_fov = wire->vertical_fov;
+    out->aspect = wire->aspect;
+    out->near_clip = wire->near_clip;
+    out->far_clip = wire->far_clip;
+    out->display_depth = wire->display_depth;
+    out->orthographic = wire->orthographic != 0;
+    out->ortho_height = wire->ortho_height;
+}
+
 static int valid_request(const MarcusASMRequest *request)
 {
     return request->magic == MARCUS_ASM_MAGIC && request->scene >= 0 &&
            request->width >= 64 && request->height >= 64 && request->width <= 4096 && request->height <= 4096 &&
-           request->placement_count <= 100000UL && request->snapshot_bytes <= MARCUS_ASM_SNAPSHOT_PATH_LIMIT;
+           request->placement_count <= MARCUS_ASM_PLACEMENT_LIMIT && request->snapshot_bytes <= MARCUS_ASM_SNAPSHOT_PATH_LIMIT;
 }
 
 static int apply_request(const MarcusASMRequest *request, const unsigned char *payload,

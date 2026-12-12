@@ -6,6 +6,7 @@
 #include "storyboard_tools.h"
 #include "colour_picker.h"
 #include "asm_renderer.h"
+#include "render_plan.h"
 #include "preview_frame_owner.h"
 #include "mm/archive.h"
 #include "mm/native_stage.h"
@@ -837,8 +838,7 @@ int main(int argc, char **argv)
                 SDL_Delay(5);
             if (status < 0) throw std::runtime_error(failure);
             check(status == 1 && movieFrame.rgba && movieFrame.frame == 1, "The worker opens the stored UTF-8 path");
-            MM::Error asmError;
-            if (MarcusASMRenderer::Available(asmError))
+            if (!marcus_asm_renderer_unavailable())
                 check(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER_ASM) &&
                       marcus_render(player.get(), 160, 90, 1, 0, 0, 1, &movieFrame) &&
                       marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER), "The ASM worker opens the stored UTF-8 path");

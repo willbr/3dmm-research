@@ -394,8 +394,7 @@ int main(int argc, char **argv)
         check(marcus_seek(player.get(), 10) && marcus_object(player.get(), added, &object) && object.visible &&
               std::abs(object.x - target) < .001f, "Late entrance retains placement");
 
-        MM::Error asmError;
-        if (MarcusASMRenderer::Available(asmError))
+        if (!marcus_asm_renderer_unavailable())
         {
             open();
             check(marcus_set_renderer(player.get(), MARCUS_RENDERER_BRENDER_ASM), "Select ASM renderer");

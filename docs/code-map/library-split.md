@@ -3592,7 +3592,12 @@ scene and local snapshots. C selects the raster callbacks and indexed output,
 then defers presentation so live captions, reduction and transitions use
 the rendered frame in order. The C++ raster adapter binds device callbacks
 and legacy diagnostics. The ASM worker renders through the same C frame
-library and returns its image to the live render sequence.
+library and returns its image to the live render sequence. The C89 ASM host
+launches and joins the 32-bit process, retains its installed scene snapshot,
+and exchanges ASM7 requests through the shared SDL pipe transfer. Both ends
+use the same C view and projection codec. The host installs colour and
+optional depth in an owned frame after the complete reply arrives. Marcus
+releases a failed worker and can launch another for the next render.
 
 The C frame library builds immutable animation timeline snapshots with
 formatted markers and half-open action spans. The rows retain their labels

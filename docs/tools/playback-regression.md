@@ -51821,3 +51821,19 @@ The targeted Windows groups passed 65 tests on x64 and 38 on x86. Strict
 C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
 passed its retail ISO workflow and matched Marcus on three seeks and 240
 playback positions on Text Acid. Evidence is in `tmp/c89-marcus-preview-helper`.
+
+### Marcus C89 x86 ASM renderer host
+
+Both Windows x64 and x86 hosts passed the headless fixture with the real
+32-bit ASM worker. A synthetic worker exercised an incompatible handshake,
+a complete error reply, and a truncated geometry reply. None published an
+image, and the next render with the real worker succeeded. The retail-asset
+fixtures also covered edited scene snapshots, camera and orbit state, undo,
+and deterministic pixels. The Linux runtime fixture checked ASM7 view and
+projection encoding and decoding.
+
+The targeted Windows groups passed 65 tests on x64 and 38 on x86. The x64
+compute and graphics renderer fixture passed. Strict C89 compilation passed
+for Windows x86, Linux x64, and macOS arm64. Studio passed its retail ISO
+workflow and matched Marcus on three seeks and 240 playback positions on
+Text Acid. Evidence is in `tmp/c89-marcus-asm`.

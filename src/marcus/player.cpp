@@ -189,7 +189,7 @@ struct MarcusPlayer : MarcusMovieState
     MarcusMembershipJournalRef asmMembers;
     MarcusTrackJournalRef asmTracks;
     MarcusTextJournalRef asmTexts;
-    std::unique_ptr<MarcusASMRenderer> asmRenderer;
+    std::unique_ptr<MarcusASMRenderer, decltype(&marcus_asm_renderer_close)> asmRenderer{nullptr, marcus_asm_renderer_close};
     bool asmResetOrbit = false;
     void ResetASMRenderer()
     {
@@ -877,6 +877,13 @@ struct WaveformSheetHost
 
 MarcusSceneRenderRef CaptureSceneSnapshot(const MarcusPlayer &, bool geometryOnly);
 
+static bool ReportASMFailure(const MarcusASMError &failure, MM::Error &error)
+{
+    const std::unique_ptr<char, decltype(&std::free)> owned(failure.owned, std::free);
+    error.message = failure.message;
+    return false;
+}
+
 bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwnedFrame &frame, MM::Error &error)
 {
     auto &batch = player.workerPlacements;
@@ -893,13 +900,19 @@ bool RenderWorker(MarcusPlayer &player, const MMPreviewView &view, MMPreviewOwne
         player.asmScenes != player.sceneJournal || player.asmMembers != player.members || player.asmTracks != player.tracks ||
         player.asmTexts != player.texts || player.asmBoards != player.boards)
         snapshot = CaptureSceneSnapshot(player, true);
+    MarcusASMError failure;
     if (!player.asmRenderer)
-        player.asmRenderer = std::make_unique<MarcusASMRenderer>(*snapshot, player.timingResources);
-    if (!player.asmRenderer->Render(player.Selected(), player.FrameStatus().frame, view, frame, error,
-                                    mm_movie_worker_placements_data(&batch), batch.count, snapshot.get(), player.asmResetOrbit))
+    {
+        player.asmRenderer.reset(marcus_asm_renderer_open(snapshot.get(), player.timingResources.c_str(), &failure));
+        if (!player.asmRenderer)
+            return ReportASMFailure(failure, error);
+    }
+    const MarcusASMFrame request{player.Selected(), player.FrameStatus().frame, &view,
+        mm_movie_worker_placements_data(&batch), batch.count, snapshot.get(), player.asmResetOrbit};
+    if (!marcus_asm_renderer_draw(player.asmRenderer.get(), &request, &frame, &failure))
     {
         player.ResetASMRenderer();
-        return false;
+        return ReportASMFailure(failure, error);
     }
     player.asmResetOrbit = false;
     if (snapshot)
@@ -2382,7 +2395,14 @@ extern "C"
                 error.message = "Unknown movie renderer.";
                 return false;
             }
-            if (renderer == MARCUS_RENDERER_BRENDER_ASM && !MarcusASMRenderer::Available(error)) return false;
+            if (renderer == MARCUS_RENDERER_BRENDER_ASM)
+            {
+                if (const auto *message = marcus_asm_renderer_unavailable())
+                {
+                    error.message = message;
+                    return false;
+                }
+            }
             if (marcus_renderer_is_gpu(renderer) && !player->rasterizers[renderer])
             {
                 auto replacement = MarcusCreateGPURenderer(renderer == MARCUS_RENDERER_BRENDER_COMPUTE, error);

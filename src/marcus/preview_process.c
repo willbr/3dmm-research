@@ -214,6 +214,14 @@ static int transfer(SDL_IOStream *stream, const unsigned char *send, unsigned ch
     return MARCUS_PREVIEW_TRANSFER_OK;
 }
 
+int marcus_preview_process_transfer(SDL_IOStream *stream, const void *send, void *receive, size_t bytes, Uint32 timeout)
+{
+    PreviewDeadline deadline = {0};
+    deadline.end = SDL_GetTicks() + timeout;
+    deadline.poll = 1;
+    return transfer(stream, send, receive, bytes, &deadline);
+}
+
 int marcus_preview_process_request(SDL_Process *process, const char *request, size_t bytes, int text, void *p,
                                     MarcusPreviewCancelled *cancelled, MarcusPreviewReply *reply)
 {
