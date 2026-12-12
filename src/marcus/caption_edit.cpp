@@ -1,4 +1,5 @@
 #include "caption_edit.h"
+#include "archive_diagnostics.h"
 #include <new>
 #include <stdexcept>
 
@@ -8,23 +9,6 @@ void Require(bool ok, const char *message)
 {
     if (!ok) throw std::runtime_error(message);
 }
-}
-
-void MarcusCheckTextArchive(int status)
-{
-    static const char *const messages[] = {
-        nullptr,
-        "Cannot read the scene's text box list.",
-        "The scene's text box list is invalid.",
-        "Cannot allocate the scene's text box list.",
-        "Cannot resolve or link a native 2D text box.",
-        "The selected 2D text box has changed.",
-        "Cannot save the native 2D text.",
-        "Cannot save the scene's text box list."
-    };
-    static_assert(sizeof(messages) / sizeof(messages[0]) == MM_SCENE_ARCHIVE_TEXT_WRITE_START + 1,
-                  "text archive diagnostics");
-    Require(status == MM_SCENE_ARCHIVE_TEXT_OK, messages[status]);
 }
 
 namespace
@@ -74,7 +58,12 @@ bool MarcusCheckCaptionCatalog(int status, int detail)
     case MARCUS_CAPTION_CATALOG_NO_CHANGE: return true;
     case MARCUS_CAPTION_CATALOG_CANCELLED:
     case MARCUS_CAPTION_CATALOG_FAILED: return false;
-    case MARCUS_CAPTION_CATALOG_ARCHIVE: MarcusCheckTextArchive(detail); return false;
+    case MARCUS_CAPTION_CATALOG_ARCHIVE:
+    {
+        const auto message = marcus_archive_caption_error(detail);
+        Require(!message, message);
+        return false;
+    }
     case MARCUS_CAPTION_CATALOG_EDIT: CheckCaptionEdit(detail); return false;
     case MARCUS_CAPTION_CATALOG_NO_SCENE: throw std::runtime_error("Open a scene before editing 2D text.");
     case MARCUS_CAPTION_CATALOG_RANGE: throw std::runtime_error("The scene has too many frames for the 2D text editor.");

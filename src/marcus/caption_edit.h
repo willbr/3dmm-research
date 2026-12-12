@@ -3,5 +3,4 @@
 #include "caption_catalog.h"
 
 bool MarcusCheckCaptionCatalog(int status, int detail);
-void MarcusCheckTextArchive(int status);
 #endif

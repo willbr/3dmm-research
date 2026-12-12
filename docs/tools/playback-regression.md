@@ -51643,3 +51643,18 @@ that replacing a saved copy and reopening it work, and that repeated
 embedded dependencies survive a copy byte for byte. Studio's retail ISO
 workflow passed. Studio and Marcus matched three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-marcus-native-publication`.
+
+### Marcus storyboard entropy and save diagnostics
+
+The headless storyboard fixture passed on Windows x64 and x86 with retail
+ISO assets. It checked that consecutive exports allocate distinct package
+IDs, that the replacement reopens, and that staging and replacement errors
+preserve the live document and existing output. The targeted Windows groups
+passed 57 tests on x64 and 30 on x86. Strict C89 compilation passed for
+Windows x86, Linux x64, and macOS arm64.
+
+The Linux fixture checked native entropy success, missing-device and
+short-read diagnostics, and preservation of output words on failure.
+Marcus reused its retail ISO cache, Studio passed its retail ISO workflow,
+and both matched three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-marcus-save-diagnostics`.

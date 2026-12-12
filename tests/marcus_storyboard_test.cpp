@@ -646,11 +646,13 @@ int main(int argc, char **argv)
         check(marcus_requires_vmm(player.get()) && !marcus_save_copy(player.get(), unsafePath.u8string().c_str()),
             "Storyboard exports require a VMM, protecting retail movies");
         check(marcus_save_copy(player.get(), path.u8string().c_str()), "Save native movie copy");
+        const auto firstPackage = MM::V3dmm::ReadBundle(path).DependencyAt(1).name;
         check(marcus_save_copy(player.get(), path.u8string().c_str()), "Atomically replace saved copy");
         const auto bundle = MM::V3dmm::ReadBundle(path);
         check(bundle.DependencyCount() == 2 && bundle.DependencyAt(0).name == "3dmm" && bundle.DependencyAt(1).archive.length > 0,
             "VMM carries the base dependency and a complete portable background package");
         const auto portable = bundle.DependencyAt(1);
+        check(portable.name != firstPackage, "A fresh storyboard export receives a new package identifier");
         const auto package = MM::V3dmm::ReadPackage(portable.archive);
         check(package.metadata.at("marcusstoryboard") == "1", "Identify generated background-only packages for replacement");
         const auto packageDirectory = path.parent_path() / ("storyboard-package-check-" + package.shortName);
@@ -783,7 +785,12 @@ int main(int argc, char **argv)
         const auto blocked = saveDirectory / "blocked.3mm";
         std::filesystem::create_directory(blocked);
         const auto document = marcus_document(player.get());
+        const auto absentParent = saveDirectory / "absent";
+        check(!marcus_save_copy(player.get(), (absentParent / "movie.3mm").u8string().c_str()) &&
+              std::string(marcus_error(player.get())) == "Cannot reserve movie save staging in the destination directory." &&
+              !std::filesystem::exists(absentParent), "Report staging failure without creating the destination directory");
         check(!marcus_save_copy(player.get(), blocked.u8string().c_str()) && std::filesystem::is_directory(blocked) &&
+              std::string(marcus_error(player.get())) == "Cannot replace the destination movie." &&
               readMovie(ordinaryPath) == originalMovie && marcus_document(player.get()) == document && marcus_can_undo(player.get()),
               "Failed publication preserves the existing directory, saved file and live history");
         for (const auto &entry : std::filesystem::directory_iterator(saveDirectory))

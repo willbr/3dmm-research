@@ -4366,9 +4366,12 @@ use the native atomic save with path comparisons against the final
 destination. Marcus supplies rendered board archives to the C89
 storyboard packager before writing the reserved candidate. Its C89 archive
 save service also creates the base dependency for an untitled VMM and
-captures the shared package diagnostic before the ZIP closes. The Marcus
-runtime links `mm-v3dmm-native` directly. For opening
-a VMM, `vmm_work.c` can reuse a
+captures the shared package diagnostic before the ZIP closes. The packager
+shares `mm_native_entropy_words` with the ISO cache for chunk numbers and
+package identifiers. The archive save service selects edit and publication
+diagnostics. The C++ player supplies paths and forwards the resulting
+message. The Marcus runtime links `mm-v3dmm-native` directly. For opening a
+VMM, `vmm_work.c` can reuse a
 workspace holding extracted packages or reserve a directory and publish
 its owner after staging succeeds. Marcus
 poster staging uses the same native output functions with its cancellation

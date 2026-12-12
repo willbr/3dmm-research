@@ -6794,8 +6794,13 @@ and captures package diagnostics while the failing ZIP member is available.
 The executable and preview helpers link the native V3DMM library directly.
 Headless fixtures use the C++ library to construct and inspect test bundles.
 
-Next, move storyboard identifier generation and the remaining movie-save
-diagnostic handling into the C89 save service.
+Storyboard export uses the shared native entropy service for background
+chunk numbers and package identifiers. The C89 save service reports
+materialization, packaging, and publication failures. Marcus passes those
+messages through its player interface.
+
+Next, move Save Copy destination preparation and open-file protection into
+C89, preserving protection for the open movie, its bundle, and path aliases.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

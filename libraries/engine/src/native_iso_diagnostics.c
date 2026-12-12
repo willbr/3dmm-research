@@ -1,6 +1,7 @@
 /* Copyright (c) Microsoft Corporation. Licensed under the MIT License. */
 #include "mm/native_iso_diagnostics.h"
 #include "mm/file_diagnostics.h"
+#include "mm/native_entropy.h"
 #include <errno.h>
 
 static const char cache_error[] = "Cannot prepare ISO cache";
@@ -76,15 +77,9 @@ static char *publication_io_error(const MMNativeIsoCacheFailure *failure)
             return copy_message("Cannot remove ISO cache staging directory");
         return mm_file_path_error(remove, error, failure->path, NULL);
     case MM_NATIVE_ISO_CACHE_NONCE_OPEN:
-        if (gnu)
-            return copy_message("random_device::random_device(const std::string&): device not available");
-        return mm_file_system_error("random_device failed to open /dev/urandom", error);
+        return mm_native_entropy_error(MM_NATIVE_ENTROPY_OPEN, error);
     case MM_NATIVE_ISO_CACHE_NONCE_READ:
-        if (style == MM_FILE_DIAGNOSTIC_WINDOWS)
-            return copy_message("invalid random_device value");
-        if (gnu)
-            return copy_message("random_device could not be read");
-        return mm_file_system_error("random_device failed to read /dev/urandom", error);
+        return mm_native_entropy_error(MM_NATIVE_ENTROPY_READ, error);
     case MM_NATIVE_ISO_CACHE_DIAGNOSTIC_MEMORY:
         return NULL;
     case MM_NATIVE_ISO_CACHE_NO_FAILURE:

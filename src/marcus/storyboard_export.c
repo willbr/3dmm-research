@@ -52,7 +52,8 @@ static int write_rekey(void *file, MMU32 offset, const unsigned char *bytes, MMU
     return mm_native_file_seek(file, offset) && mm_native_file_write(file, bytes, count);
 }
 
-static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const char *path, BackgroundLink *links)
+static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const char *path, BackgroundLink *links,
+                                     MarcusStoryboardExportResult *result)
 {
     const char *error = "Cannot allocate storyboard background indexes.";
     const MarcusStoryboardPackaging *package = export->package;
@@ -61,7 +62,7 @@ static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const
     MMChunkAccess *occupied = NULL, access;
     MMNativeOpenOptions open;
     void *file = NULL;
-    MMU32 *numbers = NULL, seed, step, position;
+    MMU32 *numbers = NULL, words[2], position;
     size_t i, loaded = 0;
     if (count)
     {
@@ -92,12 +93,13 @@ static const char *rekey_backgrounds(const MarcusStoryboardExport *export, const
     if (access.count && !numbers)
         goto done;
     error = "Cannot assign storyboard package chunk numbers.";
-    if (!package->random_words(package->context, &seed, &step))
+    result->entropy = mm_native_entropy_words(words, &result->entropy_error);
+    if (result->entropy != MM_NATIVE_ENTROPY_OK)
         goto done;
     mm_native_open_options_init(&open);
     open.write = 1;
     file = mm_native_file_open_utf8(path, &open);
-    if (!file || mm_movie_rekey_portable_chunks(content, occupied, count, seed, step, numbers, write_rekey,
+    if (!file || mm_movie_rekey_portable_chunks(content, occupied, count, words[0], words[1], numbers, write_rekey,
                                                 file) != MM_CHUNK_OK)
         goto done;
     error = "Cannot locate packaged storyboard background.";
@@ -161,7 +163,7 @@ static const char *retarget_movie(MMPrivateArchive *inner, const BackgroundLink 
     return mm_private_archive_save(inner, MM_MOVIE_CREATOR) ? NULL : "Cannot finish portable storyboard movie.";
 }
 
-const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmmResult *written)
+const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MarcusStoryboardExportResult *result)
 {
     const MMPrivateArchiveProfile profile = marcus_archive_profile();
     const MarcusStoryboardPackaging *package = export->package;
@@ -174,9 +176,9 @@ const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmm
     MMVmmSource *source = NULL;
     const char *content, *thumbnails, *archive;
     char name[MM_VXP_STORYBOARD_NAME_CAPACITY];
-    MMU32 nonce, sequence;
+    MMU32 words[2];
     MMVxpResult zip;
-    *written = MM_VMM_OK;
+    memset(result, 0, sizeof(*result));
     if (!work)
         goto done;
     content = mm_vmm_work_reserve_file(work, "backgrounds.3cn", &status);
@@ -202,7 +204,7 @@ const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmm
     temporary = NULL;
     if (error)
         goto done;
-    error = rekey_backgrounds(export, content, links);
+    error = rekey_backgrounds(export, content, links, result);
     if (!error)
         error = retarget_movie(inner, links, export->boards->count);
     if (error)
@@ -219,9 +221,10 @@ const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmm
     mm_private_archive_close(temporary);
     temporary = NULL;
     error = "Cannot create a storyboard package identifier.";
-    if (!package->random_words(package->context, &nonce, &sequence))
+    result->entropy = mm_native_entropy_words(words, &result->entropy_error);
+    if (result->entropy != MM_NATIVE_ENTROPY_OK)
         goto done;
-    zip = mm_vxp_zip_write_storyboard(archive, content, thumbnails, nonce, sequence, name);
+    zip = mm_vxp_zip_write_storyboard(archive, content, thumbnails, words[0], words[1], name);
     if (zip != MM_VXP_OK)
     {
         error = mm_vxp_error(zip);
@@ -234,8 +237,8 @@ const char *marcus_storyboard_export(const MarcusStoryboardExport *export, MMVmm
     replacement.name_length = strlen(name);
     replacement.archive = source;
     replacement.archive_length = mm_vmm_source_length(source);
-    *written = mm_vmm_write_movie_candidate(export->inner_movie, export->candidate, export->destination,
-                                            export->dependencies, &replacement, export->write_checks);
+    result->written = mm_vmm_write_movie_candidate(export->inner_movie, export->candidate, export->destination,
+                                                   export->dependencies, &replacement, export->write_checks);
     error = NULL;
 done:
     mm_vmm_source_close(source);

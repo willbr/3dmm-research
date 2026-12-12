@@ -109,25 +109,6 @@ typedef struct MarcusArchiveMovieEdits
     const struct MMMovieSceneArchiveJournal *captions;
 } MarcusArchiveMovieEdits;
 
-enum
-{
-    MARCUS_MATERIALIZE_OK, MARCUS_MATERIALIZE_SCENE,
-    MARCUS_MATERIALIZE_SOURCE, MARCUS_MATERIALIZE_BOARD, MARCUS_MATERIALIZE_FRAME,
-    MARCUS_MATERIALIZE_LIBRARY, MARCUS_MATERIALIZE_TEXT_OPEN, MARCUS_MATERIALIZE_TEXT_NAME,
-    MARCUS_MATERIALIZE_INSERT, MARCUS_MATERIALIZE_REMOVE, MARCUS_MATERIALIZE_PASTE, MARCUS_MATERIALIZE_MEMORY, MARCUS_MATERIALIZE_ACTOR,
-    MARCUS_MATERIALIZE_ROLLCALL, MARCUS_MATERIALIZE_SCENE_SOUND, MARCUS_MATERIALIZE_CAPTIONS
-};
-typedef struct MarcusArchiveMovieResult
-{
-    int archive_status, edit_result, status, detail;
-    MMVmmResult vmm_status;
-    const char *board_error;
-    char *bundle_diagnostic;
-    int bundle_error_reported;
-    MarcusArchiveActorResult actor;
-    MarcusClipboardError paste;
-} MarcusArchiveMovieResult;
-
 typedef struct MarcusArchiveMovieSave
 {
     const char *source, *destination, *templates;
@@ -140,13 +121,19 @@ typedef struct MarcusArchiveMovieSave
     const struct MarcusStoryboardPackaging *storyboard;
 } MarcusArchiveMovieSave;
 
+typedef struct MarcusArchiveSaveError
+{
+    const char *message;
+    char *owned;
+} MarcusArchiveSaveError;
+
 /* The source is the native archive inside any input container, or an empty
  * string for an untitled movie. A storyboard bundle packages the retained
  * board archives and retargets a private editable inner movie. A pristine
  * inner movie is read-only. A bundle without supplied dependencies uses the
- * base library. Free a returned bundle_diagnostic with free(). A reported
- * bundle error with no diagnostic means formatting ran out of memory. */
-MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveMovieResult *);
+ * base library. Return one on success. On failure a null message denotes a
+ * memory error. Free error->owned with free() after using the message. */
+int marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveSaveError *error);
 
 #ifdef __cplusplus
 }

@@ -121,7 +121,7 @@ if(NOT WIN32)
   set_target_properties(engine-native-files-posix-test PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
   add_test(NAME engine-native-files-posix COMMAND engine-native-files-posix-test)
 endif()
-add_library(mm-file-identity STATIC src/file_identity.c src/file_diagnostics.c)
+add_library(mm-file-identity STATIC src/file_identity.c src/file_diagnostics.c src/native_entropy.c)
 target_link_libraries(mm-file-identity PUBLIC mm-native-files PRIVATE mm-engine-c89)
 set_target_properties(mm-file-identity PROPERTIES C_STANDARD 90 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE C)
 add_library(mm-file-font-host STATIC src/file_font_host.c src/file_font_locations.c)
@@ -1785,6 +1785,7 @@ if(ENGINE_C89_COMPILER)
     "${CMAKE_CURRENT_SOURCE_DIR}/src/iso_cache_publish.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/file_identity.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/file_diagnostics.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/native_entropy.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/wide.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/resource_cache.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/resource_manager.c"

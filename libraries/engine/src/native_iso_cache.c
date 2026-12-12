@@ -1,6 +1,5 @@
 /* Licensed under the MIT License. */
 #ifdef _WIN32
-#define _CRT_RAND_S
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #else
@@ -9,6 +8,7 @@
 #endif
 #include "mm/native_iso_cache.h"
 #include "mm/file_diagnostics.h"
+#include "mm/native_entropy.h"
 #include "mm/native_files.h"
 #include "mm/native_path.h"
 #include "mm/native_stdio.h"
@@ -197,33 +197,14 @@ static int cache_nonce(void *context, char hex[17])
     CacheFiles *cache = (CacheFiles *)context;
     MMU32 values[2];
     unsigned i, j;
-#ifdef _WIN32
-    int error = rand_s(&values[0]);
-    if (!error)
-        error = rand_s(&values[1]);
-    if (error)
-    {
-        record_failure(cache, MM_NATIVE_ISO_CACHE_NONCE_READ, error, NULL);
-        return 0;
-    }
-#else
-    FILE *random = fopen("/dev/urandom", "rb");
-    size_t bytes;
     int error;
-    if (!random)
+    const MMNativeEntropyResult result = mm_native_entropy_words(values, &error);
+    if (result != MM_NATIVE_ENTROPY_OK)
     {
-        record_failure(cache, MM_NATIVE_ISO_CACHE_NONCE_OPEN, errno, NULL);
+        record_failure(cache, result == MM_NATIVE_ENTROPY_OPEN ? MM_NATIVE_ISO_CACHE_NONCE_OPEN :
+                       MM_NATIVE_ISO_CACHE_NONCE_READ, error, NULL);
         return 0;
     }
-    bytes = fread(values, 1, sizeof(values), random);
-    error = ferror(random) ? errno : EIO;
-    fclose(random);
-    if (bytes != sizeof(values))
-    {
-        record_failure(cache, MM_NATIVE_ISO_CACHE_NONCE_READ, error, NULL);
-        return 0;
-    }
-#endif
     for (i = 0; i < 2; ++i)
         for (j = 8; j > 0; --j)
         {

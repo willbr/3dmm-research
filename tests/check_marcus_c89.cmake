@@ -20,6 +20,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/costume_dialog.c"
   "${SOURCE}/src/marcus/sound_dialog.c"
   "${SOURCE}/src/marcus/archive_file.c"
+  "${SOURCE}/src/marcus/archive_diagnostics.c"
   "${SOURCE}/src/marcus/browser_poster.c"
   "${SOURCE}/src/marcus/asset_preview.c"
   "${SOURCE}/src/marcus/waveform_core.c"

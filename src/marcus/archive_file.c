@@ -1,6 +1,8 @@
 #include "archive_file.h"
+#include "archive_diagnostics.h"
 #include "journal_owner.h"
 #include "player.h"
+#include "sound_edit_core.h"
 #include "storyboard_export.h"
 #include "storyboard_store.h"
 #include "mm/actor_archive.h"
@@ -884,113 +886,121 @@ static int store_scene_captions(MMPrivateArchive *file, const MMMovieSceneArchiv
     return MM_SCENE_ARCHIVE_TEXT_OK;
 }
 
-static int publish_movie_edits(MMPrivateArchive *file, int empty_movie, const char *templates,
-                               const MarcusArchiveMovieEdits *edits, const MarcusArchiveDrafts *drafts,
-                               const MMPrivateArchiveProfile *profile, MarcusArchiveMovieResult *out)
-{
-    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
-    ActorSources actor_sources;
-    MMMovieActorMembershipSource sources;
-    int result = mm_movie_scene_order_store(edits->order, edits->scenes, file, drafts->text,
-                                            empty_movie ? MM_MOVIE_RETAIL_SOURCE_ID : 1, &out->status);
-    if (result == MM_MOVIE_SCENES_SOURCE)
-        return MARCUS_MATERIALIZE_SOURCE;
-    if (result == MM_MOVIE_SCENES_MEMORY)
-        return MARCUS_MATERIALIZE_MEMORY;
-    if (result != MM_MOVIE_SCENES_STORED)
-        return MARCUS_MATERIALIZE_SCENE;
-    if (edits->sounds && edits->sounds->count)
-    {
-        out->status = store_scene_sounds(file, edits->sounds, edits->order, drafts);
-        if (out->status != MM_SOUND_ARCHIVE_OK)
-            return MARCUS_MATERIALIZE_SCENE_SOUND;
-    }
-    out->board_error = embed_boards(file, edits->boards, drafts);
-    if (out->board_error)
-        return MARCUS_MATERIALIZE_BOARD;
-    if (edits->captions && edits->captions->count)
-    {
-        out->status = store_scene_captions(file, edits->captions, edits->order, drafts);
-        if (out->status != MM_SCENE_ARCHIVE_TEXT_OK)
-            return MARCUS_MATERIALIZE_CAPTIONS;
-    }
-    out->status = mm_movie_range_journal_store(edits->ranges, &editor);
-    if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
-        return MARCUS_MATERIALIZE_FRAME;
-    actor_sources.templates = templates;
-    actor_sources.drafts = drafts;
-    actor_sources.profile = profile;
-    actor_sources.tracks = edits->tracks;
-    actor_sources.paste_error = &out->paste;
-    sources.context = &actor_sources;
-    sources.open = open_actor_source;
-    sources.paste = store_pasted_actor;
-    result = mm_movie_membership_journal_store(edits->members, edits->order, NULL, file, drafts->text, &sources,
-                                               &out->status, &out->detail);
-    switch (result)
-    {
-    case MM_MOVIE_ACTORS_STORED: break;
-    case MM_MOVIE_ACTORS_LIBRARY: return MARCUS_MATERIALIZE_LIBRARY;
-    case MM_MOVIE_ACTORS_DRAFT: return MARCUS_MATERIALIZE_TEXT_OPEN;
-    case MM_MOVIE_ACTORS_NAME: return MARCUS_MATERIALIZE_TEXT_NAME;
-    case MM_MOVIE_ACTORS_REMOVE: return MARCUS_MATERIALIZE_REMOVE;
-    case MM_MOVIE_ACTORS_PASTE: return MARCUS_MATERIALIZE_PASTE;
-    default: return MARCUS_MATERIALIZE_INSERT;
-    }
-    if (!place_edits(file, edits, drafts, &out->actor))
-        return MARCUS_MATERIALIZE_MEMORY;
-    if (out->actor.status != MM_ACTOR_EDIT_ARCHIVE_OK)
-        return MARCUS_MATERIALIZE_ACTOR;
-    out->status = mm_movie_camera_journal_store(edits->cameras, &editor);
-    if (out->status != MM_SCENE_ARCHIVE_EDIT_OK)
-        return MARCUS_MATERIALIZE_FRAME;
-    return mm_movie_archive_ensure_empty_rollcall(&editor) ? MARCUS_MATERIALIZE_OK : MARCUS_MATERIALIZE_ROLLCALL;
-}
-
 typedef struct MovieSave
 {
     const MarcusArchiveMovieSave *save;
-    MarcusArchiveMovieResult *out;
+    MarcusArchiveSaveError *error;
     const MMVmmDependencyList *dependencies;
     MMVmmWriteHooks bundle_checks;
+    int bundle_error_reported;
     int edited;
 } MovieSave;
 
-static void report_bundle_error(void *context, MMVxpResult status, MMZip *zip, MMU32 failed)
+static int save_failed(MarcusArchiveSaveError *error, const char *message)
 {
-    MarcusArchiveMovieResult *out = context;
-    free(out->bundle_diagnostic);
-    out->bundle_diagnostic = mm_vxp_package_error_message(status, zip, failed);
-    out->bundle_error_reported = 1;
+    error->message = message;
+    return 0;
+}
+
+static int edit_failed(MarcusArchiveSaveError *error, const char *message)
+{
+    return save_failed(error, message ? message : "Cannot write the movie save candidate.");
 }
 
 static int save_movie_edits(void *context, MMPrivateArchive *file)
 {
     const MovieSave *movie = context;
     const MarcusArchiveMovieSave *save = movie->save;
-    movie->out->edit_result = publish_movie_edits(file, !*save->source, save->templates, save->edits,
-                                                 save->drafts, save->profile, movie->out);
-    return movie->out->edit_result == MARCUS_MATERIALIZE_OK;
+    const MarcusArchiveMovieEdits *edits = save->edits;
+    const MarcusArchiveDrafts *drafts = save->drafts;
+    MarcusArchiveSaveError *error = movie->error;
+    const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
+    MarcusArchiveActorResult actor = {0};
+    MarcusClipboardError paste = {0};
+    ActorSources actor_sources;
+    MMMovieActorMembershipSource sources;
+    int status = 0, detail = 0;
+    const char *board_error;
+    int result = mm_movie_scene_order_store(edits->order, edits->scenes, file, drafts->text,
+                                            *save->source ? 1 : MM_MOVIE_RETAIL_SOURCE_ID, &status);
+    if (result == MM_MOVIE_SCENES_SOURCE)
+        return edit_failed(error, marcus_movie_source_error(status));
+    if (result == MM_MOVIE_SCENES_MEMORY)
+        return 0;
+    if (result != MM_MOVIE_SCENES_STORED)
+        return edit_failed(error, marcus_scene_archive_error(status));
+    if (edits->sounds && edits->sounds->count)
+    {
+        status = store_scene_sounds(file, edits->sounds, edits->order, drafts);
+        if (status != MM_SOUND_ARCHIVE_OK)
+            return edit_failed(error, marcus_sound_edit_error(status));
+    }
+    board_error = embed_boards(file, edits->boards, drafts);
+    if (board_error)
+        return save_failed(error, board_error);
+    if (edits->captions && edits->captions->count)
+    {
+        status = store_scene_captions(file, edits->captions, edits->order, drafts);
+        if (status != MM_SCENE_ARCHIVE_TEXT_OK)
+            return edit_failed(error, marcus_archive_caption_error(status));
+    }
+    status = mm_movie_range_journal_store(edits->ranges, &editor);
+    if (status != MM_SCENE_ARCHIVE_EDIT_OK)
+        return edit_failed(error, marcus_scene_frame_error(status));
+    actor_sources.templates = save->templates;
+    actor_sources.drafts = drafts;
+    actor_sources.profile = save->profile;
+    actor_sources.tracks = edits->tracks;
+    actor_sources.paste_error = &paste;
+    sources.context = &actor_sources;
+    sources.open = open_actor_source;
+    sources.paste = store_pasted_actor;
+    result = mm_movie_membership_journal_store(edits->members, edits->order, NULL, file, drafts->text, &sources,
+                                               &status, &detail);
+    switch (result)
+    {
+    case MM_MOVIE_ACTORS_STORED: break;
+    case MM_MOVIE_ACTORS_LIBRARY: return save_failed(error, "Cannot open the prop library.");
+    case MM_MOVIE_ACTORS_DRAFT: return save_failed(error, "Cannot open the 3D text template.");
+    case MM_MOVIE_ACTORS_NAME: return edit_failed(error, marcus_archive_text_name_error(status));
+    case MM_MOVIE_ACTORS_REMOVE: return save_failed(error, "Cannot remove an actor from the movie working copy.");
+    case MM_MOVIE_ACTORS_PASTE: return edit_failed(error, marcus_archive_clipboard_error(&paste));
+    default: return edit_failed(error, marcus_actor_author_error(status, detail));
+    }
+    if (!place_edits(file, edits, drafts, &actor))
+        return 0;
+    if (actor.status != MM_ACTOR_EDIT_ARCHIVE_OK)
+        return edit_failed(error, marcus_actor_appearance_error(&actor));
+    status = mm_movie_camera_journal_store(edits->cameras, &editor);
+    if (status != MM_SCENE_ARCHIVE_EDIT_OK)
+        return edit_failed(error, marcus_scene_frame_error(status));
+    if (!mm_movie_archive_ensure_empty_rollcall(&editor))
+        return save_failed(error, "Cannot write the movie's empty roll call.");
+    return 1;
 }
 
-static int write_movie_copy(void *context, const char *candidate, const char *inner)
+static void report_bundle_error(void *context, MMVxpResult status, MMZip *zip, MMU32 failed)
 {
-    const MovieSave *movie = context;
+    MovieSave *movie = context;
+    MarcusArchiveSaveError *error = movie->error;
+    free(error->owned);
+    error->owned = mm_vxp_package_error_message(status, zip, failed);
+    error->message = error->owned;
+    movie->bundle_error_reported = 1;
+}
+
+static int write_bundle(const MovieSave *movie, const char *bundle_movie, const char *candidate)
+{
     const MarcusArchiveMovieSave *save = movie->save;
-    const int bundle = save->format == MM_MOVIE_COPY_BUNDLE;
-    const char *bundle_movie = movie->edited ? inner : save->source;
-    if (movie->edited || !bundle)
-    {
-        movie->out->archive_status = mm_native_archive_write_copy_utf8(save->source, bundle ? inner : candidate,
-            save->profile, save->creator, context, movie->edited ? save_movie_edits : NULL);
-        if (movie->out->archive_status != MM_NATIVE_ARCHIVE_SAVE_OK)
-            return 0;
-    }
-    if (!bundle)
-        return 1;
+    MarcusArchiveSaveError *error = movie->error;
+    MMVmmResult status;
+    const char *preparation_error = NULL;
     if (save->edits->boards->count)
     {
         MarcusStoryboardExport request;
+        MarcusStoryboardExportResult result;
+        if (!save->storyboard)
+            return save_failed(error, "Cannot prepare storyboard export.");
         request.inner_movie = bundle_movie;
         request.candidate = candidate;
         request.destination = save->destination;
@@ -999,28 +1009,61 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
         request.dependencies = movie->dependencies;
         request.write_checks = &movie->bundle_checks;
         request.package = save->storyboard;
-        movie->out->board_error = save->storyboard ? marcus_storyboard_export(&request, &movie->out->vmm_status)
-                                                  : "Cannot prepare storyboard export.";
-        if (movie->out->board_error)
-            movie->out->edit_result = MARCUS_MATERIALIZE_BOARD;
+        preparation_error = marcus_storyboard_export(&request, &result);
+        if (result.entropy != MM_NATIVE_ENTROPY_OK)
+        {
+            error->owned = mm_native_entropy_error(result.entropy, result.entropy_error);
+            return save_failed(error, error->owned);
+        }
+        status = result.written;
     }
     else
-        movie->out->vmm_status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
-                                                             movie->dependencies, NULL, &movie->bundle_checks);
-    return movie->out->edit_result == MARCUS_MATERIALIZE_OK && movie->out->vmm_status == MM_VMM_OK;
+        status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
+                                              movie->dependencies, NULL, &movie->bundle_checks);
+    if (movie->bundle_error_reported)
+        return 0;
+    if (status != MM_VMM_OK)
+        return save_failed(error, mm_vmm_error(status));
+    if (preparation_error)
+        return save_failed(error, preparation_error);
+    return 1;
 }
 
-MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveMovieResult *out)
+static int write_movie_copy(void *context, const char *candidate, const char *inner)
+{
+    const MovieSave *movie = context;
+    const MarcusArchiveMovieSave *save = movie->save;
+    const int bundle = save->format == MM_MOVIE_COPY_BUNDLE;
+    if (movie->edited || !bundle)
+    {
+        const int status = mm_native_archive_write_copy_utf8(save->source, bundle ? inner : candidate,
+            save->profile, save->creator, context, movie->edited ? save_movie_edits : NULL);
+        switch (status)
+        {
+        case MM_NATIVE_ARCHIVE_SAVE_OK: break;
+        case MM_NATIVE_ARCHIVE_SAVE_MEMORY:
+        case MM_NATIVE_ARCHIVE_SAVE_EDIT: return 0;
+        case MM_NATIVE_ARCHIVE_SAVE_COPY:
+            return save_failed(movie->error, "Cannot copy the source movie into the save candidate.");
+        case MM_NATIVE_ARCHIVE_SAVE_OPEN:
+            return save_failed(movie->error, "Cannot open the movie save candidate.");
+        default: return save_failed(movie->error, "Cannot write the movie save candidate.");
+        }
+    }
+    return !bundle || write_bundle(movie, movie->edited ? inner : save->source, candidate);
+}
+
+int marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveSaveError *error)
 {
     const MarcusArchiveMovieEdits *edits = save->edits;
     MMVmmDependencyList *fallback = NULL;
     MMMoviePublishResult status;
-    MovieSave movie;
-    memset(out, 0, sizeof(*out));
+    MovieSave movie = {0};
+    memset(error, 0, sizeof(*error));
     movie.save = save;
-    movie.out = out;
+    movie.error = error;
     movie.dependencies = save->dependencies;
-    movie.bundle_checks.context = out;
+    movie.bundle_checks.context = &movie;
     movie.bundle_checks.package_error = report_bundle_error;
     if (save->format == MM_MOVIE_COPY_BUNDLE && !movie.dependencies)
     {
@@ -1028,8 +1071,7 @@ MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *sav
         if (!fallback || !mm_vmm_dependency_list_add_library(fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
         {
             mm_vmm_dependency_list_close(fallback);
-            out->edit_result = MARCUS_MATERIALIZE_MEMORY;
-            return MM_MOVIE_PUBLISH_WRITE_FAILED;
+            return 0;
         }
         movie.dependencies = fallback;
     }
@@ -1038,5 +1080,14 @@ MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *sav
         edits->tracks->count || edits->cameras->count || edits->sounds->count || edits->captions->count;
     status = mm_native_movie_publish_utf8(save->destination, &movie, write_movie_copy);
     mm_vmm_dependency_list_close(fallback);
-    return status;
+    switch (status)
+    {
+    case MM_MOVIE_PUBLISH_OK: return 1;
+    case MM_MOVIE_PUBLISH_WRITE_FAILED: return 0;
+    case MM_MOVIE_PUBLISH_STAGE_FAILED:
+        return save_failed(error, "Cannot reserve movie save staging in the destination directory.");
+    case MM_MOVIE_PUBLISH_REPLACE_FAILED:
+        return save_failed(error, "Cannot replace the destination movie.");
+    }
+    return save_failed(error, "Cannot write the movie copy.");
 }
