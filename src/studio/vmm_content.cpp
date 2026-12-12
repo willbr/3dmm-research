@@ -2,9 +2,12 @@
 #include "studio_vmm_content.h"
 #include "mm/file_identity.hpp"
 #include "mm/native_movie_save.h"
+#include "mm/vxp_diagnostics.h"
 #include "mm/vxp_installed.h"
 #include "mm/vxp_mount.h"
+#include <cstdlib>
 #include <exception>
+#include <memory>
 #include <stdexcept>
 
 namespace StudioV3dmm
@@ -20,32 +23,28 @@ void CheckArchive(MMVmmResult status)
 }
 } // namespace
 
+[[noreturn]] void ThrowDiagnostic(char *text)
+{
+    const std::unique_ptr<char, decltype(&std::free)> message(text, std::free);
+    if (!message)
+        throw std::bad_alloc();
+    throw std::runtime_error(message.get());
+}
+
 void CheckDependencies(MMVmmDependencyResult status, const MMVmmDependencyList &dependencies, std::size_t failed,
                        const V::PublicationChecks &checks, MMVmmResult opened, bool privateContent)
 {
     if (opened == MM_VMM_NO_MEMORY) throw std::bad_alloc();
     checks.Check(opened);
-    if (status == MM_VMM_LIBRARY_MISSING)
-    {
-        const auto *row = mm_vmm_dependency_list_at(&dependencies, failed);
-        const std::string name(row->name, row->name_length);
-        if (privateContent) throw std::runtime_error("This VMM requires an unavailable or disabled library: " + name);
-        throw std::runtime_error("This VMM needs an external expansion that is not installed or enabled: " +
-                                 name + ". Use Options > Expansions.");
-    }
-    if (status == MM_VMM_PACKAGE_NAME_MISMATCH)
-        throw std::runtime_error("Embedded VXP name does not match its VMM dependency");
-    if (status == MM_VMM_DEPENDENCIES_MEMORY) throw std::bad_alloc();
-    if (status != MM_VMM_DEPENDENCIES_OK) throw std::runtime_error("Cannot resolve VMM dependencies");
+    if (status != MM_VMM_DEPENDENCIES_OK)
+        ThrowDiagnostic(mm_vmm_dependency_error_message(status, &dependencies, failed, privateContent));
 }
 
 std::exception_ptr MountFileError(const char *location, MMVxpMountFileFailure failure) noexcept
 {
     try
     {
-        if (failure == MM_VXP_MOUNT_FILE_NAME)
-            throw std::runtime_error("VXP content path cannot be represented by the movie engine");
-        throw std::runtime_error(std::string("Cannot read size of VXP member: ") + location);
+        ThrowDiagnostic(mm_vxp_mount_file_error_message(location, failure));
     }
     catch (...) { return std::current_exception(); }
 }
@@ -65,13 +64,8 @@ MMMoviePackageFiles PackageFileAccess::Services(bool archivesFirst)
 void PackageFileAccess::CheckMount(int status) const
 {
     if (error) std::rethrow_exception(error);
-    if (status == MM_VFS_MEMORY)
-        throw std::bad_alloc();
-    if (status == MM_VFS_BUDGET)
-        throw std::runtime_error(native.require_native_name ? "Active VXP content exceeds its disk budget"
-                                             : "Applied portable content exceeds its disk budget");
     if (status != MM_VFS_OK)
-        throw std::runtime_error(std::string(mm_vfs_error(status)) + " in v3dmm");
+        ThrowDiagnostic(mm_vxp_mount_error_message(status, native.require_native_name));
 }
 
 void WriteMoviePackage(const char *movie, const char *destination, MMMoviePackageWrite *write, void *writer)

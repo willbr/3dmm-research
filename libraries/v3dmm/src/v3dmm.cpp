@@ -1,4 +1,6 @@
 // Licensed under the MIT License.
+#include "mm/vxp_diagnostics.h"
+#include <cstdlib>
 #include "mm/v3dmm.h"
 #include "mm/vmm_dependencies.h"
 #include "mm/vmm_file.h"
@@ -130,15 +132,10 @@ struct Zip
 
 std::string PackageDiagnostic(MMVxpResult status, MMZip *zip, MMU32 failed)
 {
-    std::string message = mm_vxp_error(status);
-    const auto length = zip ? mm_zip_name(zip, failed, nullptr, 0) : 0;
-    if (length > 1)
-    {
-        std::string name(length, '\0');
-        if (mm_zip_name(zip, failed, name.data(), length) == length)
-            message.append(": ").append(name.data(), length - 1);
-    }
-    return message;
+    const std::unique_ptr<char, decltype(&std::free)> message(mm_vxp_package_error_message(status, zip, failed), std::free);
+    if (!message)
+        throw std::bad_alloc();
+    return message.get();
 }
 
 struct PackageContents

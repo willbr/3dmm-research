@@ -7,6 +7,7 @@
 #include "mm/vxp_installed.h"
 #include "mm/vxp_mount.h"
 #include "studio_vmm_content.h"
+#include "mm/vxp_admission.h"
 #include "studio_vxp_store.h"
 #include <miniz.h>
 #include <algorithm>
@@ -1098,7 +1099,9 @@ void CatalogTests(const fs::path &root)
               !mm_vmm_package_catalog_at(entries, 0)->enabled);
         auto dependencies = V::CreateDependencies();
         MM::Content::Vfs files;
-        StudioV3dmm::MountInstalledDefaults(files, native.get(), *dependencies);
+        char *diagnostic = nullptr;
+        if (!mm_vxp_mount_installed_defaults(native.get(), files.Handle(), dependencies.get(), &diagnostic))
+            StudioV3dmm::ThrowDiagnostic(diagnostic);
         Check(mm_vmm_dependency_list_count(dependencies.get()) == 1);
         const auto &mounted = *mm_vmm_dependency_list_at(dependencies.get(), 0);
         Check(std::string(mounted.name) == "One" &&
@@ -1439,10 +1442,9 @@ void Tests(const fs::path &root)
         MM::Content::Vfs filesystem;
         const auto mountPackages = [&](const MMVmmDependencyList &dependencies, MMVxpLazyCatalog *catalog = nullptr,
                                        const char *directory = nullptr) {
-            StudioV3dmm::PrivateMovieAdmission admission(filesystem, catalog, directory);
-            const auto status = mm_vmm_admit_private_packages(admission.Handle(), &dependencies, work.get());
-            admission.Check();
-            Check(status == MM_VMM_OK);
+            MMVxpPrivateAdmission admission{filesystem.Handle(), catalog, directory, nullptr};
+            if (mm_vxp_admit_private_packages(&admission, &dependencies, work.get()) != MM_VMM_OK)
+                StudioV3dmm::ThrowDiagnostic(admission.diagnostic);
         };
         const auto resolve = [&](const char *name, const V::Range &source) {
             auto dependencies = V::CreateDependencies();

@@ -6783,8 +6783,14 @@ and error messages in C89. Studio uses the same C preference and directory
 diagnostics. The Marcus executable and its preview helpers link the VXP and
 VMM adapters independently of Studio's stock pack store.
 
-Next, move Marcus's installed VXP lookup and private VMM admission host
-out of the C++ VXP and VMM adapters.
+Marcus now uses the C89 VXP catalogue and VMM admission host for installed
+dependencies, private packages, and deferred defaults. Studio shares the
+native package diagnostics and keeps its typed writable path errors at the
+C++ interface. Marcus and its helpers link independently of Studio's VXP
+and VMM store.
+
+Next, move Marcus's remaining dependency creation and storyboard publication
+diagnostics to the native VMM services and retire its C++ V3DMM link.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

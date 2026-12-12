@@ -51611,3 +51611,21 @@ Marcus reused its retail ISO cache, and Studio passed its retail ISO workflow.
 The retail expansion checks matched eight Doraemon archives and 11,082
 Nickelodeon chunks. Studio and Marcus matched three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-marcus-managed-stock`.
+
+### Native VXP catalogue and private VMM admission
+
+The Marcus executable, preview helper, and regression harness link the
+native VXP/VMM library. The Windows link rules omit Studio's VXP/VMM
+store. Strict C89 compilation passed for Windows x86, Linux x64, and macOS
+arm64. The targeted Windows groups passed 57 tests on x64 and 30 on x86.
+
+The private VMM fixture covered validation order, rollback after a damaged
+embedded package, and catalogue reuse after an installed VXP was repaired.
+The Linux runtime checked deferred lookup, retry after malformed legacy
+JSON, and retention of prior mounts after failed private admission. Studio's
+writable admission fixture verified that a blocked workspace reports its
+filesystem path and error code.
+
+Marcus reused its retail ISO cache. Studio passed its retail ISO workflow,
+and Studio and Marcus matched three seeks and 240 playback positions on
+Text Acid. Evidence is in `tmp/c89-native-vxp-admission`.

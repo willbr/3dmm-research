@@ -3649,8 +3649,10 @@ The C89 admission code mounts declared archives from the VFS before
 selecting a scene or replaying a journal. Initial open, reload, retail
 content and generated drafts share the same C89 Preview archive
 installer. Generated draft dependencies use the shared movie content
-resolver. Marcus's C++ host supplies catalogue lookups and translates
-archive diagnostics for the player.
+resolver. `vxp_admission.c` opens the installed catalogue lazily for
+Marcus, mounts private VMM dependencies in authored order, and loads
+defaults for plain movies through the same catalogue. `vxp_diagnostics.c`
+formats the package and dependency failures used by both hosts.
 
 `movie_input.c` owns the browser and direct-open catalogue and selected
 files. A live extraction is reused by ZIP entry slot. The browser keeps
@@ -4050,8 +4052,9 @@ hosts and Studio's VXP catalogue. Stock callers require an absolute root,
 and the catalogue applies its own path admission. Marcus normalizes the
 managed root for generation inspection and supplies the selected catalogue
 path to VXP admission. Both hosts use the native preference and directory
-diagnostics. The Marcus player links the VXP and VMM adapters in
-`studio-v3dmm-store` without pulling in the Studio stock pack store.
+diagnostics. The Marcus player opens the installed catalogue through
+`mm-v3dmm-native`. Studio's C++ VXP and VMM store supplies the Studio
+installation and writable admission interfaces.
 The movie content resolver enumerates only VFS archive members and
 normalizes the source once before mounting. Marcus marks a lazy retail
 source ready after every mount succeeds and clears the timing and waveform

@@ -17,9 +17,8 @@ void WriteNamedMoviePackage(const MMFilenameValue *, const MMFilenameValue *, MM
 void CheckDependencies(MMVmmDependencyResult, const MMVmmDependencyList &, std::size_t failed,
                        const MM::V3dmm::PublicationChecks &, MMVmmResult opened, bool privateContent);
 
-void MountInstalledDefaults(MM::Content::Vfs &, MMVxpInstalledCatalog *, MMVmmDependencyList &);
-void PrepareMovieSource(MM::Content::Vfs &, MMVxpLazyCatalog &, const char *directory, MMVmmDependencyList &,
-                        std::string_view name, int bundled, int &defaultsLoaded);
+// Take ownership of a diagnostic from the native content services.
+[[noreturn]] void ThrowDiagnostic(char *);
 struct InstallAccess
 {
     const std::filesystem::path &root;
@@ -31,26 +30,6 @@ struct InstallAccess
     explicit InstallAccess(const std::filesystem::path &);
     MMVxpInstallServices Services();
     static void ReportFileError(void *, const char *, MMVxpMountFileFailure) noexcept;
-};
-
-class PrivateMovieAdmission
-{
-    std::filesystem::path root;
-    InstallAccess access;
-    std::exception_ptr catalogError;
-    MMVxpInstallServices install;
-    MMVxpCatalogLookup lookup;
-    MMVmmPrivateCatalog catalog;
-    MMVmmPrivateAdmission admission;
-
-    static void Failed(void *, const MMVmmDependencyList *, MMVmmDependencyResult, const MMVmmPrivateResult *) noexcept;
-
-  public:
-    PrivateMovieAdmission(MM::Content::Vfs &, MMVxpLazyCatalog *, const char *directory);
-    PrivateMovieAdmission(const PrivateMovieAdmission &) = delete;
-    PrivateMovieAdmission &operator=(const PrivateMovieAdmission &) = delete;
-    MMVmmPrivateAdmission *Handle() { return &admission; }
-    void Check() const;
 };
 
 struct WritableMovieAdmission
