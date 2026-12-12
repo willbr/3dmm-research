@@ -2458,14 +2458,7 @@ extern "C"
             const MarcusArchiveMovieEdits pending{&scenes.definitions, &scenes.order, player->boards.get(),
                 player->frameRanges.get(), player->members.get(), player->poses.get(), player->texts.get(),
                 player->tracks.get(), player->cameras.get(), player->sounds.get(), player->captions.get()};
-            MM::V3dmm::DependencyList fallback(nullptr, mm_vmm_dependency_list_close);
             const auto *dependencies = player->content ? &player->content->Dependencies() : nullptr;
-            if (format == MM_MOVIE_COPY_BUNDLE && !dependencies)
-            {
-                fallback = MM::V3dmm::CreateDependencies();
-                MM::V3dmm::AppendDependency(*fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY), {});
-                dependencies = fallback.get();
-            }
             const auto portable = format == MM_MOVIE_COPY_BUNDLE && player->boards.get()->count && player->content
                 ? player->content->files.Files("v3dmm", ".3cn") : std::vector<std::filesystem::path>{};
             MarcusSaveMovieCopy(source, destination, format, pending,

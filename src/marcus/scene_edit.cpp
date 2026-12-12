@@ -6,6 +6,7 @@
 #include "storyboard_export.h"
 #include <algorithm>
 #include <exception>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <random>
@@ -18,7 +19,6 @@
 #include "mm/text.h"
 #include "mm/text_resource.h"
 #include "mm/scene_reframe.h"
-#include "mm/v3dmm.h"
 
 namespace
 {
@@ -262,8 +262,6 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
         paths.push_back(name.c_str());
 
     const MarcusArchiveDrafts drafts{&profile, mm_native_text_host()};
-    MM::V3dmm::PublicationChecks checks;
-    const auto hooks = checks.Hooks();
     struct Entropy
     {
         std::optional<std::random_device> random;
@@ -282,11 +280,17 @@ void MarcusSaveMovieCopy(const std::filesystem::path &source, const std::filesys
             catch (...) { host.failure = std::current_exception(); return 0; }
         }};
     const MarcusArchiveMovieSave save{sourcePath.c_str(), destinationPath.c_str(), templatePath.c_str(), &pending,
-        &drafts, &profile, MM_MOVIE_CREATOR, format, dependencies, &hooks, storyboard ? &package : nullptr};
+        &drafts, &profile, MM_MOVIE_CREATOR, format, dependencies, storyboard ? &package : nullptr};
     MarcusArchiveMovieResult edit;
     const auto status = marcus_archive_save_movie(&save, &edit);
+    const std::unique_ptr<char, decltype(&std::free)> bundleDiagnostic(edit.bundle_diagnostic, std::free);
     if (entropy.failure) std::rethrow_exception(entropy.failure);
-    checks.Check(edit.vmm_status);
+    if (edit.bundle_error_reported)
+    {
+        if (!bundleDiagnostic) throw std::bad_alloc();
+        throw std::runtime_error(bundleDiagnostic.get());
+    }
+    Require(edit.vmm_status == MM_VMM_OK, mm_vmm_error(edit.vmm_status));
     switch (edit.edit_result)
     {
     case MARCUS_MATERIALIZE_OK: break;

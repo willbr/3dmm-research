@@ -1,7 +1,7 @@
 #ifndef MARCUS_CONTENT_H
 #define MARCUS_CONTENT_H
 #include "mm/content_vfs.hpp"
-#include "mm/v3dmm.h"
+#include "mm/vmm_dependencies.h"
 #include <memory>
 #include <string_view>
 struct MarcusFileLease;

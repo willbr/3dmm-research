@@ -6789,8 +6789,13 @@ native package diagnostics and keeps its typed writable path errors at the
 C++ interface. Marcus and its helpers link independently of Studio's VXP
 and VMM store.
 
-Next, move Marcus's remaining dependency creation and storyboard publication
-diagnostics to the native VMM services and retire its C++ V3DMM link.
+Marcus's C89 save service creates the base dependency for an untitled VMM
+and captures package diagnostics while the failing ZIP member is available.
+The executable and preview helpers link the native V3DMM library directly.
+Headless fixtures use the C++ library to construct and inspect test bundles.
+
+Next, move storyboard identifier generation and the remaining movie-save
+diagnostic handling into the C89 save service.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

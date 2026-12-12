@@ -16,6 +16,7 @@
 #include "mm/string_ops.h"
 #include "mm/text.h"
 #include "mm/text_resource.h"
+#include "mm/vxp_diagnostics.h"
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 #include <string.h>
@@ -950,8 +951,18 @@ typedef struct MovieSave
 {
     const MarcusArchiveMovieSave *save;
     MarcusArchiveMovieResult *out;
+    const MMVmmDependencyList *dependencies;
+    MMVmmWriteHooks bundle_checks;
     int edited;
 } MovieSave;
+
+static void report_bundle_error(void *context, MMVxpResult status, MMZip *zip, MMU32 failed)
+{
+    MarcusArchiveMovieResult *out = context;
+    free(out->bundle_diagnostic);
+    out->bundle_diagnostic = mm_vxp_package_error_message(status, zip, failed);
+    out->bundle_error_reported = 1;
+}
 
 static int save_movie_edits(void *context, MMPrivateArchive *file)
 {
@@ -985,8 +996,8 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
         request.destination = save->destination;
         request.boards = save->edits->boards;
         request.drafts = save->drafts;
-        request.dependencies = save->dependencies;
-        request.write_checks = save->bundle_checks;
+        request.dependencies = movie->dependencies;
+        request.write_checks = &movie->bundle_checks;
         request.package = save->storyboard;
         movie->out->board_error = save->storyboard ? marcus_storyboard_export(&request, &movie->out->vmm_status)
                                                   : "Cannot prepare storyboard export.";
@@ -995,19 +1006,37 @@ static int write_movie_copy(void *context, const char *candidate, const char *in
     }
     else
         movie->out->vmm_status = mm_vmm_write_movie_candidate(bundle_movie, candidate, save->destination,
-                                                             save->dependencies, NULL, save->bundle_checks);
+                                                             movie->dependencies, NULL, &movie->bundle_checks);
     return movie->out->edit_result == MARCUS_MATERIALIZE_OK && movie->out->vmm_status == MM_VMM_OK;
 }
 
 MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *save, MarcusArchiveMovieResult *out)
 {
     const MarcusArchiveMovieEdits *edits = save->edits;
+    MMVmmDependencyList *fallback = NULL;
+    MMMoviePublishResult status;
     MovieSave movie;
     memset(out, 0, sizeof(*out));
     movie.save = save;
     movie.out = out;
+    movie.dependencies = save->dependencies;
+    movie.bundle_checks.context = out;
+    movie.bundle_checks.package_error = report_bundle_error;
+    if (save->format == MM_MOVIE_COPY_BUNDLE && !movie.dependencies)
+    {
+        fallback = mm_vmm_dependency_list_create(mm_vmm_source_close);
+        if (!fallback || !mm_vmm_dependency_list_add_library(fallback, mm_vmm_library_name(MM_VMM_BASE_LIBRARY)))
+        {
+            mm_vmm_dependency_list_close(fallback);
+            out->edit_result = MARCUS_MATERIALIZE_MEMORY;
+            return MM_MOVIE_PUBLISH_WRITE_FAILED;
+        }
+        movie.dependencies = fallback;
+    }
     movie.edited = !*save->source || edits->order->ready || edits->scenes->count || edits->boards->count ||
         edits->ranges->count || edits->members->count || edits->poses->count || edits->texts->count ||
         edits->tracks->count || edits->cameras->count || edits->sounds->count || edits->captions->count;
-    return mm_native_movie_publish_utf8(save->destination, &movie, write_movie_copy);
+    status = mm_native_movie_publish_utf8(save->destination, &movie, write_movie_copy);
+    mm_vmm_dependency_list_close(fallback);
+    return status;
 }

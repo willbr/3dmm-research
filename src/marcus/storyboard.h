@@ -7,8 +7,9 @@
 #include "movie_input.h"
 #include "storyboard_store.h"
 #include "mm/archive_types.h"
-#include "mm/v3dmm.h"
 #include <array>
+#include <string>
+#include <vector>
 
 constexpr int MarcusBoardWidth = MARCUS_BOARD_WIDTH, MarcusBoardHeight = MARCUS_BOARD_HEIGHT;
 constexpr unsigned MarcusBoardColourCount = MARCUS_BOARD_SWATCH_COUNT;

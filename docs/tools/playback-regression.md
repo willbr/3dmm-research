@@ -51629,3 +51629,17 @@ filesystem path and error code.
 Marcus reused its retail ISO cache. Studio passed its retail ISO workflow,
 and Studio and Marcus matched three seeks and 240 playback positions on
 Text Acid. Evidence is in `tmp/c89-native-vxp-admission`.
+
+### Marcus native VMM publication
+
+The Windows link audit confirmed that Marcus, its preview helper, and its
+regression harness use the native V3DMM library. Strict C89 compilation
+passed for Windows x86, Linux x64, and macOS arm64. The targeted Windows
+groups passed 57 tests on x64 and 30 on x86.
+
+The headless storyboard fixture passed on Windows x64 and x86 with retail
+ISO assets. It checked that a newly authored VMM contains the base library,
+that replacing a saved copy and reopening it work, and that repeated
+embedded dependencies survive a copy byte for byte. Studio's retail ISO
+workflow passed. Studio and Marcus matched three seeks and 240 playback
+positions on Text Acid. Evidence is in `tmp/c89-marcus-native-publication`.

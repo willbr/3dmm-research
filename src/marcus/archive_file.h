@@ -122,6 +122,8 @@ typedef struct MarcusArchiveMovieResult
     int archive_status, edit_result, status, detail;
     MMVmmResult vmm_status;
     const char *board_error;
+    char *bundle_diagnostic;
+    int bundle_error_reported;
     MarcusArchiveActorResult actor;
     MarcusClipboardError paste;
 } MarcusArchiveMovieResult;
@@ -135,14 +137,15 @@ typedef struct MarcusArchiveMovieSave
     MMU32 creator;
     MMMovieCopyFormat format;
     const MMVmmDependencyList *dependencies;
-    const MMVmmWriteHooks *bundle_checks;
     const struct MarcusStoryboardPackaging *storyboard;
 } MarcusArchiveMovieSave;
 
 /* The source is the native archive inside any input container, or an empty
  * string for an untitled movie. A storyboard bundle packages the retained
  * board archives and retargets a private editable inner movie. A pristine
- * inner movie is read-only. */
+ * inner movie is read-only. A bundle without supplied dependencies uses the
+ * base library. Free a returned bundle_diagnostic with free(). A reported
+ * bundle error with no diagnostic means formatting ran out of memory. */
 MMMoviePublishResult marcus_archive_save_movie(const MarcusArchiveMovieSave *, MarcusArchiveMovieResult *);
 
 #ifdef __cplusplus

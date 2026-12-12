@@ -10,6 +10,7 @@
 #include "mm/archive.h"
 #include "mm/native_stage.h"
 #include "mm/preview_draft.h"
+#include "mm/v3dmm.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
