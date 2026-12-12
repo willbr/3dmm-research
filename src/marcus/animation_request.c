@@ -1,4 +1,6 @@
 #include "animation_request.h"
+#include "archive_file.h"
+#include "journal_owner.h"
 #include "mm/actor_archive.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/preview_frame.h"
@@ -15,6 +17,7 @@ int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, 
     MMMovieSceneRange range;
     MMActorAnimationRange written;
     MMPreviewTrackDraftArchive archive;
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     MMI32 previous_actor_last;
     int status;
 
@@ -28,12 +31,18 @@ int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, 
         return MARCUS_ANIMATION_SELECTION;
     track.actor = actor->number;
     previous_actor_last = actor->last;
-    if (host->cancel_previews(host->context) <= 0 || !marcus_stage_actor_track(host->files, &archive, &track.file))
+    if (host->cancel_previews(host->context) <= 0)
+        return MARCUS_TRACK_FAILED;
+    track.file = marcus_stage_actor_track(host->temporary_parent, &profile, &archive);
+    if (!track.file)
         return MARCUS_TRACK_FAILED;
     *write_status = mm_preview_frame_write_actor_animation(request->session, (MMU32)object, edit, &archive,
                                                            &written, host->diagnostic);
     if (*write_status <= 0)
-        return MARCUS_TRACK_WRITE;
+    {
+        status = MARCUS_TRACK_WRITE;
+        goto done;
+    }
 
     track.with_route = 1;
     track.last = written.actor_last;
@@ -45,6 +54,8 @@ int marcus_apply_animation_edit(const MarcusAnimationEdit *request, int object, 
                                         range.last == request->scene.last ? NULL : &range, host);
     if (status == MARCUS_TRACK_OK)
         mm_preview_session_seek_playback(request->session);
+done:
+    marcus_file_lease_release(track.file);
     return status;
 }
 

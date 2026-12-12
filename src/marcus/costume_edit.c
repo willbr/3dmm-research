@@ -1,4 +1,6 @@
 #include "costume_edit.h"
+#include "archive_file.h"
+#include "journal_owner.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
@@ -77,7 +79,9 @@ int marcus_apply_costume_edit(const MarcusCostumeEdit *request, int object, cons
     MMPreviewTrackDraftArchive archive;
     const MMMovieActorTrackEdit *prior;
     const MMPreviewActorInfo *actor;
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     size_t i;
+    int status;
 
     if (!marcus_costume_choice_view(entries, count, &input) || !marcus_actor_edit_scene(&request->scene, &track.scene))
         return MARCUS_TRACK_FAILED;
@@ -103,13 +107,15 @@ int marcus_apply_costume_edit(const MarcusCostumeEdit *request, int object, cons
 
     if (host->cancel_previews(host->context) <= 0)
         return MARCUS_TRACK_FAILED;
-    prior = mm_movie_track_journal_find(request->tracks, track.scene, track.actor);
+    prior = mm_movie_track_journal_find(host->tracks, track.scene, track.actor);
     track.with_route = prior && prior->with_route;
-    if (!marcus_stage_actor_track(host->files, &archive, &track.file))
+    track.file = marcus_stage_actor_track(host->temporary_parent, &profile, &archive);
+    if (!track.file)
         return MARCUS_TRACK_FAILED;
     *write_status = mm_preview_frame_write_actor_costumes(request->session, (MMU32)object, &edit, &archive,
                                                           track.with_route, host->diagnostic);
-    if (*write_status <= 0)
-        return MARCUS_TRACK_WRITE;
-    return marcus_publish_actor_track(request->sources, request->retail_source, &track, NULL, host);
+    status = *write_status > 0 ? marcus_publish_actor_track(request->sources, request->retail_source, &track, NULL, host)
+                               : MARCUS_TRACK_WRITE;
+    marcus_file_lease_release(track.file);
+    return status;
 }

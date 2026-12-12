@@ -13,7 +13,8 @@ struct MMPreviewSession;
 struct MMMovieSourceIds;
 struct MMMovieActorTrackJournal;
 struct MMMoviePoseJournal;
-struct MarcusEventFiles;
+struct MarcusTrackJournalOwner;
+struct MarcusPoseJournalOwner;
 struct MMPreviewFrameActorDiagnostics;
 
 typedef struct MarcusReframeRequest
@@ -27,21 +28,15 @@ typedef struct MarcusReframeRequest
     MMU32 camera;
 } MarcusReframeRequest;
 
-typedef struct MarcusReframeDraft
-{
-    struct MMMovieActorTrackJournal *tracks;
-    struct MMMoviePoseJournal *poses;
-} MarcusReframeDraft;
-
 typedef struct MarcusReframeHost
 {
     void *context;
     int (*cancel_previews)(void *);
-    /* The host owns the private journals until commit or return. */
-    int (*begin)(void *, MarcusReframeDraft *);
-    /* Installs the staged tracks and poses as one edit in the current session. */
-    int (*commit)(void *, MMU32 scene);
-    const struct MarcusEventFiles *files;
+    /* Install both journals as one edit and retain them on success. */
+    int (*commit)(void *, struct MarcusTrackJournalOwner *, struct MarcusPoseJournalOwner *);
+    const struct MMMovieActorTrackJournal *tracks;
+    const struct MMMoviePoseJournal *poses;
+    const char *temporary_parent;
     const struct MMPreviewFrameActorDiagnostics *diagnostics;
 } MarcusReframeHost;
 

@@ -1578,19 +1578,19 @@ struct SnapshotHost
     }
 };
 bool CommitActorEdits(MarcusPlayer &movie, const MarcusPlayer::ActorEdit &edit, MM::Error &error,
-                      const MarcusRangeJournalRef &ranges = {}, const MarcusPoseJournalRef &poses = {},
-                      const MarcusTrackJournalRef &tracks = {}, const MarcusTextJournalRef &texts = {})
+                      MarcusRangeJournalOwner *ranges, MarcusPoseJournalOwner *poses,
+                      MarcusTrackJournalOwner *tracks, MarcusTextJournalOwner *texts = nullptr)
 {
     EditHistory history(movie, &edit);
     auto journals = history.record->source;
     if (ranges)
-        journals.ranges = ranges.OwnerHandle();
+        journals.ranges = ranges;
     if (poses)
-        journals.poses = poses.OwnerHandle();
+        journals.poses = poses;
     if (tracks)
-        journals.tracks = tracks.OwnerHandle();
+        journals.tracks = tracks;
     if (texts)
-        journals.texts = texts.OwnerHandle();
+        journals.texts = texts;
     return SnapshotHost{movie, error, {}}.Edit(history, journals);
 }
 
@@ -1598,8 +1598,6 @@ struct CameraReframeHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    MarcusTrackJournalRef tracks;
-    MarcusPoseJournalRef poses;
     std::exception_ptr failure;
 
     template <class Effect> static int Run(void *p, Effect effect)
@@ -1609,27 +1607,19 @@ struct CameraReframeHost
         catch (...) { host.failure = std::current_exception(); return -1; }
     }
 
-    MarcusReframeHost Services(const MarcusEventFiles &files)
+    MarcusReframeHost Services()
     {
         return {this,
             [](void *p) {
                 return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); });
             },
-            [](void *p, MarcusReframeDraft *draft) {
-                return Run(p, [&](auto &h) {
-                    h.tracks = MarcusTrackJournalRef::Copy(h.movie.tracks.get());
-                    h.poses = MarcusPoseJournalRef::Copy(h.movie.poses.get());
-                    *draft = {h.tracks.Edit(), h.poses.Edit()};
-                    return 1;
-                });
-            },
-            [](void *p, MMU32) {
-                return Run(p, [&](auto &h) {
+            [](void *p, MarcusTrackJournalOwner *tracks, MarcusPoseJournalOwner *poses) {
+                return Run(p, [=](auto &h) {
                     return CommitActorEdits(h.movie, {0, MARCUS_SNAPSHOT_ACTOR_SCENE_TRACKS, 0, 0},
-                                            h.error, {}, h.poses, h.tracks);
+                                            h.error, nullptr, poses, tracks);
                 });
             },
-            &files, mm_preview_actor_diagnostics()};
+            movie.tracks.get(), movie.poses.get(), nullptr, mm_preview_actor_diagnostics()};
     }
 };
 
@@ -1637,8 +1627,6 @@ struct ActorTrackHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    MarcusTrackJournalRef tracks;
-    MarcusRangeJournalRef ranges;
     std::exception_ptr failure;
 
     ActorTrackHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -1650,26 +1638,17 @@ struct ActorTrackHost
         catch (...) { h.failure = std::current_exception(); return 0; }
     }
 
-    MarcusActorTrackHost Services(const MarcusEventFiles *files = nullptr)
+    MarcusActorTrackHost Services()
     {
         return {this,
             [](void *p) { return Run(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
-            [](void *p, int withRange, MarcusActorTrackDraft *draft) {
-                return Run(p, [&](auto &h) {
-                    h.tracks = MarcusTrackJournalRef::Copy(h.movie.tracks.get());
-                    if (withRange)
-                        h.ranges = MarcusRangeJournalRef::Copy(h.movie.frameRanges.get());
-                    *draft = {h.tracks.Edit(), h.ranges.Edit()};
-                    return true;
-                });
-            },
-            [](void *p, MMU32 scene, MMU32 actor) {
-                return Run(p, [&](auto &h) {
+            [](void *p, MMU32 scene, MMU32 actor, MarcusTrackJournalOwner *tracks, MarcusRangeJournalOwner *ranges) {
+                return Run(p, [=](auto &h) {
                     return CommitActorEdits(h.movie, {actor, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, scene, 1},
-                                            h.error, h.ranges, {}, h.tracks);
+                                            h.error, ranges, nullptr, tracks);
                 });
             },
-            files, mm_preview_actor_diagnostics()->timeline};
+            movie.tracks.get(), movie.frameRanges.get(), nullptr, mm_preview_actor_diagnostics()->timeline};
     }
 
     bool Check(int status)
@@ -2298,7 +2277,7 @@ struct TextEditHost : TextMountHost
             [](void *p, MMU32 actor) {
                 return Run<TextEditHost>(p, [&](auto &h) {
                     return CommitActorEdits(h.movie, {actor, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0},
-                                            h.error, {}, {}, {}, h.texts);
+                                            h.error, nullptr, nullptr, nullptr, h.texts.OwnerHandle());
                 });
             }};
     }
@@ -2565,10 +2544,8 @@ extern "C"
             const MarcusReframeRequest request{&player->Session(), &player->sourceIds,
                 player->sceneInfo.Data(), player->sceneInfo.size(), player->document,
                 frame.frame, player->retail_source, frame.current_camera};
-            CameraReframeHost host{*player, error, {}, {}, {}};
-            MarcusDraftStage stage;
-            const auto files = stage.Files();
-            const auto services = host.Services(files);
+            CameraReframeHost host{*player, error, {}};
+            const auto services = host.Services();
             const int status = marcus_reframe_scene(&request, work, &services);
             if (host.failure)
                 std::rethrow_exception(host.failure);
@@ -2698,11 +2675,9 @@ extern "C"
     {
         return Guard(player, [&](MM::Error &error) {
             const MarcusCostumeEdit request{ActorEditScene(*player), &player->Session(),
-                &player->objects, player->tracks.get(), &player->sourceIds, player->retail_source};
+                &player->objects, &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
-            MarcusDraftStage stage;
-            const auto files = stage.Files();
-            const auto services = host.Services(&files);
+            const auto services = host.Services();
             int writeStatus;
             const int status = marcus_apply_costume_edit(&request, object, choices, count, &services, &writeStatus);
             switch (status)
@@ -2762,9 +2737,7 @@ extern "C"
             const MarcusAnimationEdit request{ActorEditScene(*player), &player->Session(),
                                                &player->objects, &player->sourceIds, player->retail_source};
             ActorTrackHost host(*player, error);
-            MarcusDraftStage stage;
-            const auto files = stage.Files();
-            const auto services = host.Services(&files);
+            const auto services = host.Services();
             int writeStatus;
             const int status = marcus_apply_animation_edit(&request, object, edit, &services, &writeStatus);
             if (status == MARCUS_TRACK_WRITE)

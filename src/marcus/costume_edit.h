@@ -9,7 +9,6 @@
 extern "C" {
 #endif
 
-struct MMMovieActorTrackJournal;
 struct MMPreviewObjectRows;
 struct MMPreviewSession;
 
@@ -18,7 +17,6 @@ typedef struct MarcusCostumeEdit
     MarcusActorEditScene scene;
     struct MMPreviewSession *session;
     const struct MMPreviewObjectRows *objects;
-    const struct MMMovieActorTrackJournal *tracks;
     struct MMMovieSourceIds *sources;
     MMI32 retail_source;
 } MarcusCostumeEdit;
@@ -32,8 +30,8 @@ enum
 /* Counts and optionally reads one row. Each call validates the whole catalogue. */
 int marcus_costume_catalogue(const struct MMPreviewSession *, int object, int row, MarcusCostume *);
 int marcus_costume_choice_view(const MarcusCostume *, int count, MMPreviewCostumeEdits *);
-/* Callbacks are synchronous and may report failure without publishing a draft.
- * The host retains the working file and journal until the operation returns. */
+/* Callbacks are synchronous. The controller retains the working file and
+ * draft journal through publication. */
 int marcus_apply_costume_edit(const MarcusCostumeEdit *, int object, const MarcusCostume *, int count,
                               const MarcusActorTrackHost *, int *write_status);
 

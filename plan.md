@@ -6821,8 +6821,12 @@ The C89 caption and sound controllers own their working archive leases.
 C89 clones the scene archive journal for publication, and installed edits
 retain their files through playback, save, and undo.
 
-Next, move working archive leases for action, route, costume, and camera
-reframe edits into their C89 controllers.
+Marcus's C89 actor-track controllers now own the working archives and
+private journals for action, route, costume, actor sound, and camera
+reframe edits. The player installs the completed journals as one snapshot.
+
+Next, move 3D text working archive ownership for insertion, live editing,
+and isolated preview into C89.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -1,4 +1,5 @@
 #include "player.h"
+#include "actor_track_edit.h"
 #include "animation_timeline.h"
 #include "archive_file.h"
 #include "caption_sample.h"
@@ -17,6 +18,7 @@
 #include "mm/movie_undo.h"
 #include "mm/native_path.h"
 #include "mm/native_stage.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include "caption_catalog.h"
@@ -2237,6 +2239,95 @@ failed:
     return ok;
 }
 
+typedef struct ActorTrackPublication
+{
+    MarcusTrackJournalOwner *tracks;
+    MarcusRangeJournalOwner *ranges;
+    int calls, accept;
+} ActorTrackPublication;
+
+static int install_actor_track(void *context, MMU32 scene, MMU32 actor,
+                               MarcusTrackJournalOwner *tracks, MarcusRangeJournalOwner *ranges)
+{
+    ActorTrackPublication *publication = context;
+    ++publication->calls;
+    if (!publication->accept || scene != 42 || actor != 73)
+        return 0;
+    marcus_track_owner_retain(tracks);
+    marcus_range_owner_retain(ranges);
+    publication->tracks = tracks;
+    publication->ranges = ranges;
+    return 1;
+}
+
+static int check_actor_track_lifetime(MarcusPlayer *player)
+{
+    int status, error, scanning, ok = 0;
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    MMNativeStage *workspace = mm_native_stage_open(NULL, "track-lease-test-", NULL, &status);
+    MMPreviewTrackDraftArchive archive = {0};
+    MarcusFileLease *candidate = NULL;
+    MMPrivateArchive *file = NULL;
+    MMMovieSourceIds sources = {0};
+    const MMMovieSceneRange original_range = {42, 1, 5}, extended_range = {42, 1, 9};
+    MarcusTrackJournalOwner *tracks = marcus_track_owner_create(NULL);
+    MarcusRangeJournalOwner *ranges = marcus_range_owner_create(NULL);
+    MMMovieActorTrackEdit edit = {0};
+    ActorTrackPublication publication = {0};
+    MarcusActorTrackHost host = {0};
+    const MMMovieActorTrackEdit *installed;
+    const MMMovieSceneRange *range;
+    const char *directory;
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK && tracks && ranges && mm_movie_source_ids_init(&sources, NULL));
+    CHECK(mm_movie_range_journal_set(marcus_range_owner_draft(ranges), &original_range));
+    directory = mm_native_stage_directory(workspace);
+    candidate = marcus_stage_actor_track("", &profile, &archive);
+    CHECK(!candidate && !archive.path);
+    candidate = marcus_stage_actor_track(directory, &profile, &archive);
+    CHECK(candidate && archive.profile == &profile);
+    file = mm_native_private_archive_open_utf8(archive.path, MM_PRIVATE_ARCHIVE_CREATE, archive.profile);
+    CHECK(file && mm_private_archive_save(file, archive.creator));
+    mm_private_archive_close(file);
+    file = NULL;
+    edit.scene = 42;
+    edit.actor = 73;
+    edit.file = candidate;
+    edit.last = extended_range.last;
+    host.context = &publication;
+    host.commit = install_actor_track;
+    host.tracks = marcus_track_owner_read(tracks);
+    host.ranges = marcus_range_owner_read(ranges);
+    CHECK(marcus_publish_actor_track(&sources, 1, &edit, &extended_range, &host) == MARCUS_TRACK_FAILED);
+    CHECK(publication.calls == 1 && !publication.tracks && !publication.ranges);
+    publication.accept = 1;
+    CHECK(marcus_publish_actor_track(&sources, 1, &edit, &extended_range, &host) == MARCUS_TRACK_OK);
+    CHECK(publication.calls == 2 && publication.tracks && publication.ranges);
+    CHECK(!mm_movie_track_journal_find(host.tracks, edit.scene, edit.actor));
+    range = mm_movie_range_journal_find(host.ranges, edit.scene);
+    CHECK(range && range->last == original_range.last);
+    range = mm_movie_range_journal_find(marcus_range_owner_read(publication.ranges), edit.scene);
+    CHECK(range && range->last == extended_range.last);
+    installed = mm_movie_track_journal_find(marcus_track_owner_read(publication.tracks), edit.scene, edit.actor);
+    CHECK(installed && installed->file == candidate && installed->last == edit.last);
+    marcus_file_lease_release(candidate);
+    candidate = NULL;
+    CHECK(mm_native_path_is_regular_utf8(marcus_file_lease_path(installed->file), &error) == 1);
+    marcus_track_owner_release(publication.tracks);
+    publication.tracks = NULL;
+    CHECK(mm_native_directory_is_empty_utf8(directory, &error, &scanning) == 1);
+    ok = 1;
+failed:
+    mm_private_archive_close(file);
+    marcus_file_lease_release(candidate);
+    marcus_track_owner_release(publication.tracks);
+    marcus_range_owner_release(publication.ranges);
+    marcus_track_owner_release(tracks);
+    marcus_range_owner_release(ranges);
+    mm_movie_source_ids_clear(&sources, NULL);
+    mm_native_stage_close(workspace);
+    return ok;
+}
+
 static int check_caption_target(MarcusPlayer *player)
 {
     MarcusScene movies[2] = {{0}};
@@ -2484,6 +2575,7 @@ int main(int argc, char **argv)
     CHECK(check_caption_list_admission(player));
     CHECK(check_caption_catalog(player));
     CHECK(check_caption_archive_lifetime(player));
+    CHECK(check_actor_track_lifetime(player));
     CHECK(check_caption_target(player));
     CHECK(check_playback_scene(player));
     CHECK(!marcus_info(player, &info));

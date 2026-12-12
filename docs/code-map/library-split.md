@@ -3257,9 +3257,10 @@ Marcus action, cel, and path edits validate the selected actor in C89. The
 controller retains the native route, events, and actor lifetime, then uses
 the shared animation range rule to extend the scene when needed. C89
 writes the track through the frame binding and stages it with the range.
-The live snapshot transaction evaluates the edit and publishes one undo
-record. Playback resets after publication. Costume and actor sound edits
-also use C89 track publication.
+The C89 controller holds the file lease and clones the track and range
+journals for publication. The live snapshot transaction evaluates the edit
+and publishes one undo record. Playback resets after publication. Costume
+and actor sound edits use the same C89 staging and publication functions.
 The timing helper reads the events and effective range. Save and clipboard
 copy include the actor's pending pose and text appearance. Undo restores
 the previous track and range.
@@ -3275,11 +3276,11 @@ document, scene, and frame. The C89 controller reads the native fixed
 camera and applies the reframe transform to the selected scene's live
 routes and events. The transform keeps earlier frames and reframes future
 entrances. The frame binding writes each track to a leased private
-archive. The controller stages those tracks and clears the shape baked into
-them while retaining independent translation. Preview evaluates the
-replacements before exchanging them together. The journal keeps actor
-identity and provides one undo record for the whole scene. Playback resets
-after the edit commits.
+archive. The controller owns the staged tracks and private track and pose
+journals. It clears the shapes baked into the tracks while retaining
+independent translation. Preview evaluates the replacements before
+installing both journals. The edit keeps actor identities, provides one
+undo record for the whole scene, and resets playback after commit.
 
 The C89 diagnostics map reframe, caption, and 3D text results to player
 messages. The player reports memory failures and preserves diagnostics from

@@ -51732,3 +51732,17 @@ architectures. Strict C89 compilation passed for Windows x86, Linux x64,
 and macOS arm64. Studio passed its retail ISO workflow and matched Marcus
 on three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-marcus-scene-archive`.
+
+### Marcus C89 actor track archives
+
+The focused lease test passed on Windows x64 and x86 and in the Linux
+runtime. It verified that a rejected edit preserves the original journals,
+that a retry installs the edited track and range, and that the archive
+survives until the last track journal releases it.
+
+The targeted Windows groups passed 63 tests on x64 and 36 on x86. The
+headless action, route, costume, sound, and camera reframe fixtures passed
+on both architectures with retail assets. Strict C89 compilation passed
+for Windows x86, Linux x64, and macOS arm64. Studio passed its retail ISO
+workflow and matched Marcus on three seeks and 240 playback positions on
+Text Acid. Evidence is in `tmp/c89-marcus-actor-track`.

@@ -2,12 +2,12 @@
 #include "archive_file.h"
 #include "sound_catalog.h"
 #include "mm/chunk_loading.h"
-#include "mm/movie_data.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_source_ids.h"
 #include "mm/native_files.h"
 #include "mm/preview_draft.h"
+#include "mm/preview_frame.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/preview_session.h"
 #include "mm/sound_resource.h"
@@ -133,20 +133,19 @@ static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundE
     MMMovieSoundArchiveEdit edit = plan->values;
     MMPreviewActorSoundDraft draft;
     MMMovieActorTrackEdit track = {0};
-    MarcusFileLease *candidate;
+    MMPreviewTrackDraftArchive archive;
     int status, result = MARCUS_SOUND_EDIT_FAILED;
 
-    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, host->scene_files.archive.temporary_parent,
-                           NULL, NULL, &candidate) != MM_VMM_OK)
+    track.file = marcus_stage_actor_track(host->scene_files.archive.temporary_parent, &profile, &archive);
+    if (!track.file)
         return result;
     edit.cue = &plan->cue;
-    status = mm_preview_store_actor_sound_draft(marcus_file_lease_path(candidate), &profile, MM_MOVIE_CREATOR,
+    status = mm_preview_store_actor_sound_draft(archive.path, archive.profile, archive.creator,
                                                 live->session, plan->scene, &edit, &plan->selected_actor_sound,
                                                 plan->occurrence, &draft);
     *message = marcus_sound_edit_error(status);
     if (*message)
         goto done;
-    track.file = candidate;
     track.scene = plan->scene;
     track.actor = draft.actor;
     track.with_route = draft.with_route != 0;
@@ -159,7 +158,7 @@ static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundE
     else if (status == MARCUS_TRACK_OK && host->archive.refresh_playback(host->archive.context))
         result = MARCUS_SOUND_EDIT_APPLIED;
 done:
-    marcus_file_lease_release(candidate);
+    marcus_file_lease_release(track.file);
     return result;
 }
 
