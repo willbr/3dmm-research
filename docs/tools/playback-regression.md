@@ -51717,3 +51717,18 @@ generated mounts keep their original lease when the stored path matches
 and that undo avoids reopening the movie for the same path. Studio passed
 its retail ISO workflow and matched Marcus on three seeks and 240 playback
 positions on Text Acid. Evidence is in `tmp/c89-marcus-movie-path`.
+
+### Marcus caption and sound edit archive leases
+
+The headless caption lease fixture passed on Windows x64 and x86 and in
+the Linux runtime. It verified cleanup when an edit fails after staging,
+preservation of the candidate through a rejected publication, and file
+retention until the installed journal closes.
+
+The targeted Windows groups passed 63 tests on x64 and 36 on x86. The
+headless playback and sound-edit fixtures exercised caption preview,
+native save and reopen, carried sound cues, actor sounds, and undo on both
+architectures. Strict C89 compilation passed for Windows x86, Linux x64,
+and macOS arm64. Studio passed its retail ISO workflow and matched Marcus
+on three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-marcus-scene-archive`.

@@ -6817,8 +6817,12 @@ Marcus compares leased movie paths in C89 during generated-source mounting
 and snapshot restoration. Matching uses the stored components and
 recognizes repeated native separators.
 
-Next, move the working archive lease for caption and scene sound edits into
-their C89 controllers.
+The C89 caption and sound controllers own their working archive leases.
+C89 clones the scene archive journal for publication, and installed edits
+retain their files through playback, save, and undo.
+
+Next, move working archive leases for action, route, costume, and camera
+reframe edits into their C89 controllers.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

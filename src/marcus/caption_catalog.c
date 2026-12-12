@@ -199,24 +199,13 @@ void marcus_caption_live_select(const MarcusCaptionLive *live, MMCaptionScene *c
 }
 
 static int prepare_caption_draft(const MarcusCaptionList *, int index, const MarcusCaptionOptions *, const char *text,
-                                 const MarcusSceneArchiveSource *, const MarcusCaptionArchiveHost *, MMPreviewOwnedCaption *,
+                                 const MarcusSceneArchiveSource *, const MarcusCaptionLiveHost *, MMPreviewOwnedCaption *,
                                  int *detail);
-
-static MarcusCaptionArchiveHost caption_archive_host(const MarcusCaptionLiveHost *live)
-{
-    MarcusCaptionArchiveHost host;
-    host.archive = live->files;
-    host.encoding = mm_native_text_host();
-    host.bad_string = live->bad_string;
-    host.creator = MM_MOVIE_CREATOR;
-    return host;
-}
 
 int marcus_caption_live_draft(const MarcusCaptionLive *live, const MarcusCaptionList *list, int index,
                               const MarcusCaptionOptions *options, const char *text, const MarcusCaptionLiveHost *host,
                               int *layout_status, int *detail)
 {
-    MarcusCaptionArchiveHost archive;
     MMPreviewOwnedCaption draft = {0};
     MarcusSceneArchiveSource source;
     int status;
@@ -226,9 +215,8 @@ int marcus_caption_live_draft(const MarcusCaptionLive *live, const MarcusCaption
     if (!marcus_caption_catalog_current(list, live->document, live->scenes, live->selected) ||
         !marcus_caption_catalog_valid_edit(list, index, options, text, 0))
         return MARCUS_CAPTION_CATALOG_INPUT;
-    archive = caption_archive_host(host);
     source = marcus_scene_archive_source(live->archives, live->added, list->scene);
-    status = prepare_caption_draft(list, index, options, text, &source, &archive, &draft, detail);
+    status = prepare_caption_draft(list, index, options, text, &source, host, &draft, detail);
     if (status == MARCUS_CAPTION_CATALOG_OK)
         *layout_status = marcus_caption_install_draft(host->draft_scene, &draft, host->fonts);
     mm_preview_owned_caption_dispose(&draft);
@@ -244,9 +232,9 @@ int marcus_caption_live_edit(const MarcusCaptionLive *live, const MarcusCaptionL
                              const MarcusCaptionOptions *options, const char *text, const MarcusCaptionLiveHost *host,
                              int *detail)
 {
-    MarcusCaptionArchiveHost archive;
     MMMovieSceneArchiveEdit edit = {0};
     MarcusSceneArchiveSource source;
+    MarcusFileLease *candidate;
     int status;
 
     *detail = 0;
@@ -256,19 +244,26 @@ int marcus_caption_live_edit(const MarcusCaptionLive *live, const MarcusCaptionL
         return MARCUS_CAPTION_CATALOG_INPUT;
     if (!host->cancel_previews(host->context))
         return MARCUS_CAPTION_CATALOG_CANCELLED;
-    archive = caption_archive_host(host);
     edit.scene = list->scene;
     source = marcus_scene_archive_source(live->archives, live->added, edit.scene);
-    status = marcus_caption_catalog_save(list, index, options, text, &source, &archive,
-                                        &edit.chunk, &edit.file, detail);
+    status = marcus_caption_catalog_save(list, index, options, text, &source, &host->files,
+                                        &edit.chunk, &candidate, detail);
     if (status != MARCUS_CAPTION_CATALOG_OK)
         return status;
+    edit.file = candidate;
     if (!mm_movie_source_ids_take(live->sources, live->retail_source, &edit.source))
-        return MARCUS_CAPTION_CATALOG_SOURCE;
-    status = marcus_publish_scene_archive(&edit, &host->archive);
-    if (status == MARCUS_SCENE_EDIT_MEMORY)
-        return MARCUS_CAPTION_CATALOG_MEMORY;
-    return status == MARCUS_SCENE_EDIT_OK ? MARCUS_CAPTION_CATALOG_OK : MARCUS_CAPTION_CATALOG_FAILED;
+        status = MARCUS_CAPTION_CATALOG_SOURCE;
+    else
+    {
+        switch (marcus_publish_scene_archive(live->archives, &edit, &host->archive))
+        {
+        case MARCUS_SCENE_EDIT_OK: status = MARCUS_CAPTION_CATALOG_OK; break;
+        case MARCUS_SCENE_EDIT_MEMORY: status = MARCUS_CAPTION_CATALOG_MEMORY; break;
+        default: status = MARCUS_CAPTION_CATALOG_FAILED; break;
+        }
+    }
+    marcus_file_lease_release(candidate);
+    return status;
 }
 
 static void caption_input(MMCaptionEditInput *out, const MarcusCaptionOptions *value, const char *text)
@@ -295,8 +290,9 @@ static void caption_input(MMCaptionEditInput *out, const MarcusCaptionOptions *v
 
 static int prepare_caption_draft(const MarcusCaptionList *list, int index, const MarcusCaptionOptions *options,
                                  const char *text, const MarcusSceneArchiveSource *archive_source,
-                                 const MarcusCaptionArchiveHost *host, MMPreviewOwnedCaption *out, int *detail)
+                                 const MarcusCaptionLiveHost *host, MMPreviewOwnedCaption *out, int *detail)
 {
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     const MarcusCaptionEntry *entry = marcus_caption_catalog_entry(list, index);
     const unsigned short order = 1;
     MMMovieArchiveEditor editor = {0};
@@ -307,8 +303,8 @@ static int prepare_caption_draft(const MarcusCaptionList *list, int index, const
     caption_input(&value, options, text);
     if (entry)
     {
-        const char *path = marcus_scene_archive_path(archive_source, &host->archive);
-        file = path && *path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.drafts.profile) : NULL;
+        const char *path = marcus_scene_archive_path(archive_source, &host->files);
+        file = path && *path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, &profile) : NULL;
         if (!file)
             return MARCUS_CAPTION_CATALOG_OPEN;
         editor = mm_private_archive_editor(file);
@@ -317,13 +313,13 @@ static int prepare_caption_draft(const MarcusCaptionList *list, int index, const
     }
     else
     {
-        editor.text_unit = host->archive.drafts.profile->unit;
-        editor.system = host->archive.drafts.profile->encoding;
+        editor.text_unit = profile.unit;
+        editor.system = profile.encoding;
         editor.big_endian = *(const unsigned char *)&order == 0;
-        archive = mm_rich_text_file_archive(&editor, NULL, host->archive.drafts.profile->swapped_unicode_encoding);
+        archive = mm_rich_text_file_archive(&editor, NULL, profile.swapped_unicode_encoding);
     }
     source.archive = &archive;
-    source.encoding = host->encoding;
+    source.encoding = mm_native_text_host();
     source.first = list->first_frame;
     source.last = list->last_frame;
     source.original = entry ? &entry->chunk : NULL;
@@ -335,8 +331,9 @@ static int prepare_caption_draft(const MarcusCaptionList *list, int index, const
     return *detail == MM_CAPTION_EDIT_OK ? MARCUS_CAPTION_CATALOG_OK : MARCUS_CAPTION_CATALOG_EDIT;
 }
 
-static int caption_draft_scene(MMPrivateArchive *file, const MarcusSceneArchiveSource *source, const MarcusCaptionArchiveHost *host,
-                               const MarcusCaptionList *list, MMU32 *number, int *detail)
+static int caption_draft_scene(MMPrivateArchive *file, const MarcusSceneArchiveSource *source,
+                              const MarcusSceneArchiveFiles *files, const MMPrivateArchiveProfile *profile,
+                              const MarcusCaptionList *list, MMU32 *number, int *detail)
 {
     const MMMovieArchiveEditor editor = mm_private_archive_editor(file);
     MMSceneState scene;
@@ -353,12 +350,12 @@ static int caption_draft_scene(MMPrivateArchive *file, const MarcusSceneArchiveS
     scene.lastFrame = list->last_frame;
     if (!mm_scene_archive_create(&editor, &scene, number))
         return MARCUS_CAPTION_CATALOG_SAVE;
-    path = marcus_scene_archive_path(source, &host->archive);
+    path = marcus_scene_archive_path(source, files);
     if (!path)
         return MARCUS_CAPTION_CATALOG_OPEN;
     if (!*path)
         return MARCUS_CAPTION_CATALOG_OK;
-    base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.drafts.profile);
+    base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, profile);
     if (!base)
         return MARCUS_CAPTION_CATALOG_OPEN;
     *detail = mm_scene_caption_copy(base, list->scene, file, *number);
@@ -367,16 +364,17 @@ static int caption_draft_scene(MMPrivateArchive *file, const MarcusSceneArchiveS
 }
 
 int marcus_caption_catalog_save(const MarcusCaptionList *list, int index, const MarcusCaptionOptions *options,
-                                const char *text, const MarcusSceneArchiveSource *source, const MarcusCaptionArchiveHost *host,
-                                MMU32 *draft_scene, void **draft_file, int *detail)
+                                const char *text, const MarcusSceneArchiveSource *source, const MarcusSceneArchiveFiles *files,
+                                MMU32 *draft_scene, MarcusFileLease **draft_file, int *detail)
 {
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     const MarcusCaptionEntry *entry = marcus_caption_catalog_entry(list, index);
     MMCaptionEditInput value, before;
     MMCaptionEditPlan plan;
     MMSceneArchiveText original;
     MMCaptionArchiveChange change;
     MMPrivateArchive *file;
-    void *candidate = NULL;
+    MarcusFileLease *candidate;
     MMU32 number;
     int edit, scene, status;
     if (!marcus_caption_catalog_valid_edit(list, index, options, text, 1))
@@ -395,10 +393,10 @@ int marcus_caption_catalog_save(const MarcusCaptionList *list, int index, const 
             return MARCUS_CAPTION_CATALOG_EDIT;
         }
     }
-    file = marcus_scene_archive_stage(source, &host->archive, &candidate);
+    file = marcus_scene_archive_stage(source, files, &profile, &candidate);
     if (!file)
         return MARCUS_CAPTION_CATALOG_OPEN;
-    status = caption_draft_scene(file, source, host, list, &number, detail);
+    status = caption_draft_scene(file, source, files, &profile, list, &number, detail);
     if (status != MARCUS_CAPTION_CATALOG_OK)
         goto done;
     if (entry)
@@ -419,7 +417,7 @@ int marcus_caption_catalog_save(const MarcusCaptionList *list, int index, const 
     change.last = list->last_frame;
     change.original = entry ? &original : NULL;
     change.plan = text ? &plan : NULL;
-    change.encoding = host->encoding;
+    change.encoding = mm_native_text_host();
     scene = mm_caption_edit_private_archive(file, &change, &edit);
     if (edit != MM_CAPTION_EDIT_OK)
     {
@@ -432,14 +430,16 @@ int marcus_caption_catalog_save(const MarcusCaptionList *list, int index, const 
         status = MARCUS_CAPTION_CATALOG_ARCHIVE;
     }
     else
-        status = mm_private_archive_save(file, host->creator) ? MARCUS_CAPTION_CATALOG_OK : MARCUS_CAPTION_CATALOG_SAVE;
+        status = mm_private_archive_save(file, MM_MOVIE_CREATOR) ? MARCUS_CAPTION_CATALOG_OK : MARCUS_CAPTION_CATALOG_SAVE;
+done:
+    mm_private_archive_close(file);
     if (status == MARCUS_CAPTION_CATALOG_OK)
     {
         *draft_scene = number;
         *draft_file = candidate;
     }
-done:
-    mm_private_archive_close(file);
+    else
+        marcus_file_lease_release(candidate);
     return status;
 }
 
@@ -602,20 +602,21 @@ static int load_catalog(MarcusCaptionList *list, MMPrivateArchive *file, MMU32 a
 }
 
 static int load_live_catalog(MarcusCaptionList *list, const MarcusSceneArchiveSource *source, const MMPreviewSession *session,
-                             const MarcusCaptionArchiveHost *host, int *detail)
+                             const MarcusSceneArchiveFiles *files, int *detail)
 {
-    const char *path = marcus_scene_archive_path(source, &host->archive);
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    const char *path = marcus_scene_archive_path(source, files);
     MMPrivateArchive *file;
     int status;
     if (!path)
         return MARCUS_CAPTION_CATALOG_OPEN;
     if (!*path)
         return MARCUS_CAPTION_CATALOG_OK;
-    file = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, host->archive.drafts.profile);
+    file = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, &profile);
     if (!file)
         return MARCUS_CAPTION_CATALOG_OPEN;
     status = load_catalog(list, file, source->mounted ? source->mounted->chunk : list->scene,
-                          host->encoding, host->archive.drafts.profile->encoding,
+                          mm_native_text_host(), profile.encoding,
                           session, detail);
     mm_private_archive_close(file);
     return status;
@@ -625,7 +626,6 @@ int marcus_caption_live_catalog(const MarcusCaptionLive *live, const MMPreviewSe
                                 const MarcusCaptionLiveHost *host,
                                 MarcusCaptionList **out, int *detail)
 {
-    MarcusCaptionArchiveHost archive;
     const MarcusScene *rows = (const MarcusScene *)live->scenes->storage.buffers[0].data;
     const MMPreviewLiveStatus *frame = &session->live.status;
     MarcusCaptionList *list;
@@ -644,9 +644,8 @@ int marcus_caption_live_catalog(const MarcusCaptionLive *live, const MMPreviewSe
                                          frame->first, frame->last, frame->frame);
     if (!list)
         return MARCUS_CAPTION_CATALOG_MEMORY;
-    archive = caption_archive_host(host);
     source = marcus_scene_archive_source(live->archives, live->added, list->scene);
-    status = load_live_catalog(list, &source, session, &archive, detail);
+    status = load_live_catalog(list, &source, session, &host->files, detail);
     if (status == MARCUS_CAPTION_CATALOG_OK)
         *out = list;
     else

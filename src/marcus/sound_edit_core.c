@@ -2,6 +2,7 @@
 #include "archive_file.h"
 #include "sound_catalog.h"
 #include "mm/chunk_loading.h"
+#include "mm/movie_data.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound.h"
 #include "mm/movie_source_ids.h"
@@ -128,34 +129,38 @@ static int plan_sound_edit(const MarcusSoundEditLive *live, const MarcusSoundCha
 static int apply_actor_sound(const MarcusSoundEditLive *live, const MarcusSoundEditPlan *plan,
                              const MarcusSoundEditHost *host, const char **message)
 {
-    const MarcusSceneArchiveFiles *files = &host->scene_files.archive;
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     MMMovieSoundArchiveEdit edit = plan->values;
     MMPreviewActorSoundDraft draft;
     MMMovieActorTrackEdit track = {0};
-    const char *path;
-    int status;
+    MarcusFileLease *candidate;
+    int status, result = MARCUS_SOUND_EDIT_FAILED;
 
+    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, host->scene_files.archive.temporary_parent,
+                           NULL, NULL, &candidate) != MM_VMM_OK)
+        return result;
     edit.cue = &plan->cue;
-    path = marcus_event_file_stage(&files->drafts, NULL, &track.file);
-    if (!path || !track.file)
-        return MARCUS_SOUND_EDIT_FAILED;
-    status = mm_preview_store_actor_sound_draft(path, files->drafts.profile, 0x534f4320UL, live->session, plan->scene,
-                                                &edit, &plan->selected_actor_sound, plan->occurrence, &draft);
+    status = mm_preview_store_actor_sound_draft(marcus_file_lease_path(candidate), &profile, MM_MOVIE_CREATOR,
+                                                live->session, plan->scene, &edit, &plan->selected_actor_sound,
+                                                plan->occurrence, &draft);
     *message = marcus_sound_edit_error(status);
     if (*message)
-        return MARCUS_SOUND_EDIT_FAILED;
+        goto done;
+    track.file = candidate;
     track.scene = plan->scene;
     track.actor = draft.actor;
     track.with_route = draft.with_route != 0;
     track.last = draft.last;
     status = marcus_publish_actor_track(live->sources, live->retail_source, &track, NULL, &host->track);
     if (status == MARCUS_TRACK_MEMORY)
-        return MARCUS_SOUND_EDIT_MEMORY;
-    if (status == MARCUS_TRACK_SOURCE)
+        result = MARCUS_SOUND_EDIT_MEMORY;
+    else if (status == MARCUS_TRACK_SOURCE)
         *message = "No actor track source IDs are available.";
-    if (status != MARCUS_TRACK_OK || !host->archive.refresh_playback(host->archive.context))
-        return MARCUS_SOUND_EDIT_FAILED;
-    return MARCUS_SOUND_EDIT_APPLIED;
+    else if (status == MARCUS_TRACK_OK && host->archive.refresh_playback(host->archive.context))
+        result = MARCUS_SOUND_EDIT_APPLIED;
+done:
+    marcus_file_lease_release(candidate);
+    return result;
 }
 
 static const char *write_scene_sound(const MarcusSceneArchiveSource *, const MarcusSceneSoundFiles *,
@@ -178,7 +183,8 @@ static int apply_scene_sound(const MarcusSoundEditLive *live, const MarcusSoundC
     *message = write_scene_sound(&source, &host->scene_files, &edit, plan, change);
     if (*message)
         return MARCUS_SOUND_EDIT_FAILED;
-    status = marcus_publish_scene_archive(&edit, &host->archive);
+    status = marcus_publish_scene_archive(live->archives, &edit, &host->archive);
+    marcus_file_lease_release(edit.file);
     if (status == MARCUS_SCENE_EDIT_MEMORY)
         return MARCUS_SOUND_EDIT_MEMORY;
     return status == MARCUS_SCENE_EDIT_OK ? MARCUS_SOUND_EDIT_APPLIED : MARCUS_SOUND_EDIT_FAILED;
@@ -430,10 +436,11 @@ const char *marcus_sound_edit_error(int status)
 static const char *write_scene_sound(const MarcusSceneArchiveSource *source, const MarcusSceneSoundFiles *host,
     MMMovieSceneArchiveEdit *draft, const MarcusSoundEditPlan *plan, const MarcusSoundChange *change)
 {
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     const MarcusSceneArchiveFiles *files = &host->archive;
     const MMMovieSceneArchiveEdit *prior = source->mounted;
-    void *candidate = NULL;
-    MMPrivateArchive *file = marcus_scene_archive_stage(source, files, &candidate);
+    MarcusFileLease *candidate;
+    MMPrivateArchive *file = marcus_scene_archive_stage(source, files, &profile, &candidate);
     MMPrivateArchive *base = NULL;
     const char *error = NULL;
     MMU32 added = 0;
@@ -443,20 +450,20 @@ static const char *write_scene_sound(const MarcusSceneArchiveSource *source, con
     {
         const char *path = marcus_scene_archive_path(source, files);
         if (path && *path)
-            base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->drafts.profile);
+            base = mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, &profile);
         if (!path || (*path && !base))
             error = "Cannot open the authored scene for editing.";
     }
     if (!error && change->asset)
     {
         const char *path = host->library_path;
-        MMPrivateArchive *library = path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, files->drafts.profile) : NULL;
+        MMPrivateArchive *library = path ? mm_native_private_archive_open_utf8(path, MM_PRIVATE_ARCHIVE_READ, &profile) : NULL;
         if (!library || !mm_private_archive_copy(library, file, MM_SOUND_TYPE, change->asset->chunk, 0, &added))
             error = "Cannot copy the selected built-in sound.";
         mm_private_archive_close(library);
     }
     else if (!error && change->path)
-        error = import_sound(file, change->path, files->drafts.profile, plan->values.style, &added);
+        error = import_sound(file, change->path, &profile, plan->values.style, &added);
     if (!error)
     {
         MMMovieSoundArchiveEdit edit = plan->values;
@@ -469,10 +476,12 @@ static const char *write_scene_sound(const MarcusSceneArchiveSource *source, con
     }
     if (!error && !mm_private_archive_save(file, MM_SOUND_CREATOR))
         error = "Cannot save sound edits.";
-    if (!error)
-        draft->file = candidate;
     mm_private_archive_close(file);
     mm_private_archive_close(base);
+    if (error)
+        marcus_file_lease_release(candidate);
+    else
+        draft->file = candidate;
     return error;
 }
 

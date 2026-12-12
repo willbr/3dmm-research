@@ -3291,15 +3291,16 @@ across a cut. C reads that row directly from the native seek schedule and
 resolves it in the originating scene's effective actor events. Identical
 cues retain event order, and edits preserve the remaining animation
 bindings and any pending route. The C archive binding writes the track
-draft. The host supplies its file lease and publishes the journal through
-the live edit transaction. Timing, save, clipboard copy, and undo use the
-resulting draft.
+draft, and the sound controller owns its file lease through publication.
+Timing, save, clipboard copy, and undo use the resulting journal.
 
 Marcus sound editing uses one C89 controller for imports, changes and
 removals. It resolves a carried cue back to its authored scene and directs
 actor cues to the track journal, retaining their animation binding. Scene
-cues use the scene archive journal. The selected journal publishes one undo
-record, then C89 refreshes playback and finds the added cue in the sheet.
+cues use the scene archive journal shared with caption edits. C89 clones
+that journal and retains the staged file while the host applies the live
+snapshot. The selected journal publishes one undo record, then C89 refreshes
+playback and finds the added cue in the sheet.
 
 The C89 audition controller builds a cue from the sound sheet or retail
 catalogue, or prepares and mounts a private sound archive for a file.
@@ -4644,7 +4645,8 @@ validates each family against the caption format, and publishes the sorted
 list with bundled spelling winning an ASCII case-insensitive tie.
 The live caption controller chooses the native text provider and working
 archive creator. It uses the archive profile's character unit for family
-names. The host supplies the file lease and diagnostic callback.
+names and owns the working file until the journal retains it. The host
+supplies the diagnostic callback and applies the resulting live snapshot.
 `font_files.c` walks the host's installed-font search roots through the
 native directory service. It filters extensions, skips child links, and
 visits each directory's files in native lexical order before descending

@@ -33,22 +33,22 @@ const char *marcus_scene_archive_path(const MarcusSceneArchiveSource *source, co
 }
 
 MMPrivateArchive *marcus_scene_archive_stage(const MarcusSceneArchiveSource *source, const MarcusSceneArchiveFiles *files,
-    void **candidate)
+    const MMPrivateArchiveProfile *profile, MarcusFileLease **candidate)
 {
-    void *staged = NULL;
-    const char *path;
+    const char *copy = source->mounted ? marcus_file_lease_path(source->mounted->file) : NULL;
+    MarcusFileLease *staged;
     MMPrivateArchive *archive;
 
-    const char *copy = source->mounted ? marcus_file_lease_path(source->mounted->file) : NULL;
     if (source->mounted && !copy)
         return NULL;
-    path = marcus_event_file_stage(&files->drafts, copy, &staged);
-    if (!path || !staged)
+    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, files->temporary_parent, NULL, copy, &staged) != MM_VMM_OK)
         return NULL;
-    archive = mm_native_private_archive_open_utf8(path,
-        source->mounted ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, files->drafts.profile);
+    archive = mm_native_private_archive_open_utf8(marcus_file_lease_path(staged),
+        source->mounted ? MM_PRIVATE_ARCHIVE_EDIT : MM_PRIVATE_ARCHIVE_CREATE, profile);
     if (archive)
         *candidate = staged;
+    else
+        marcus_file_lease_release(staged);
     return archive;
 }
 
@@ -232,16 +232,19 @@ int marcus_scene_apply_board(const MarcusSceneEditRequest *request, const Marcus
     return host->publish(host->context, selected, frame, 1, 1) ? MARCUS_SCENE_EDIT_OK : MARCUS_SCENE_EDIT_FAILED;
 }
 
-int marcus_publish_scene_archive(const MMMovieSceneArchiveEdit *edit, const MarcusSceneArchiveHost *host)
+int marcus_publish_scene_archive(const MMMovieSceneArchiveJournal *source, const MMMovieSceneArchiveEdit *edit,
+                                 const MarcusSceneArchiveHost *host)
 {
-    MMMovieSceneArchiveJournal *draft = host->begin(host->context);
+    MarcusSceneArchiveOwner *draft = marcus_scene_archive_owner_create(source);
+    int status = MARCUS_SCENE_EDIT_FAILED;
     if (!draft)
-        return MARCUS_SCENE_EDIT_FAILED;
-    if (!mm_movie_scene_archive_journal_set(draft, edit))
         return MARCUS_SCENE_EDIT_MEMORY;
-    if (!host->publish(host->context) || !host->refresh_playback(host->context))
-        return MARCUS_SCENE_EDIT_FAILED;
-    return MARCUS_SCENE_EDIT_OK;
+    if (!mm_movie_scene_archive_journal_set(marcus_scene_archive_owner_draft(draft), edit))
+        status = MARCUS_SCENE_EDIT_MEMORY;
+    else if (host->publish(host->context, draft) && host->refresh_playback(host->context))
+        status = MARCUS_SCENE_EDIT_OK;
+    marcus_scene_archive_owner_release(draft);
+    return status;
 }
 
 int marcus_scene_rows_rebuild(MarcusSceneRows *rows, const MarcusSceneRows *base,

@@ -15,6 +15,8 @@
 #include "mm/file_font_host.h"
 #include "mm/movie_scene.h"
 #include "mm/movie_undo.h"
+#include "mm/native_path.h"
+#include "mm/native_stage.h"
 #include "mm/preview_objects.h"
 #include "mm/preview_session.h"
 #include "caption_catalog.h"
@@ -2106,13 +2108,12 @@ static int check_caption_catalog(MarcusPlayer *player)
     MarcusCaptionOptions defaults;
     MarcusCaptionList active = {0};
     MarcusCaptionEntry entry = {0};
-    MarcusCaptionArchiveHost host = {0};
+    MarcusSceneArchiveFiles files = {"", ""};
     MarcusSceneArchiveSource source = {0};
     MMMovieSceneArchiveEdit mounted = {0};
-    MarcusFileLease *pending = NULL;
     int released = 0;
     MMU32 draft = 77;
-    void *draft_file = NULL;
+    MarcusFileLease *draft_file = NULL;
     char text[] = "Original";
     int detail, ok = 0;
     CHECK(list && marcus_caption_count(list) == 0);
@@ -2136,32 +2137,103 @@ static int check_caption_catalog(MarcusPlayer *player)
     entry.text = text;
     active.entries = &entry;
     active.count = 1;
-    host.archive.drafts.temporary_parent = "";
-    host.archive.drafts.pending = &pending;
-    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &host, &draft, &draft_file, &detail) ==
+    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &files, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_NO_CHANGE);
-    CHECK(marcus_caption_catalog_save(&active, -1, &defaults, "", &source, &host, &draft, &draft_file, &detail) ==
+    CHECK(marcus_caption_catalog_save(&active, -1, &defaults, "", &source, &files, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_EDIT);
-    CHECK(detail == MM_CAPTION_EDIT_TEXT_LIMIT && !pending);
-    CHECK(marcus_caption_catalog_save(&active, -1, NULL, NULL, &source, &host, &draft, &draft_file, &detail) ==
+    CHECK(detail == MM_CAPTION_EDIT_TEXT_LIMIT && !draft_file);
+    CHECK(marcus_caption_catalog_save(&active, -1, NULL, NULL, &source, &files, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_INPUT);
     memset(defaults.font, 'x', sizeof(defaults.font));
-    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &host, &draft, &draft_file, &detail) ==
+    CHECK(marcus_caption_catalog_save(&active, 0, &defaults, text, &source, &files, &draft, &draft_file, &detail) ==
           MARCUS_CAPTION_CATALOG_INPUT);
-    CHECK(!pending && !marcus_caption_catalog_valid_edit(&active, 0, NULL, NULL, 0));
-    CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &source, &host, &draft, &draft_file, &detail) ==
-          MARCUS_CAPTION_CATALOG_OPEN && !pending && draft == 77 && !draft_file);
+    CHECK(!draft_file && !marcus_caption_catalog_valid_edit(&active, 0, NULL, NULL, 0));
+    CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &source, &files, &draft, &draft_file, &detail) ==
+          MARCUS_CAPTION_CATALOG_OPEN && draft == 77 && !draft_file);
     mounted.file = marcus_file_lease_create_path(&released, count_edit_file_release, "staged-caption.3mm");
     CHECK(mounted.file);
     source.mounted = &mounted;
-    CHECK(!strcmp(marcus_scene_archive_path(&source, &host.archive), "staged-caption.3mm"));
-    CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &source, &host, &draft, &draft_file, &detail) ==
-          MARCUS_CAPTION_CATALOG_OPEN && !pending && !released && draft == 77 && !draft_file);
+    CHECK(!strcmp(marcus_scene_archive_path(&source, &files), "staged-caption.3mm"));
+    CHECK(marcus_caption_catalog_save(&active, 0, NULL, NULL, &source, &files, &draft, &draft_file, &detail) ==
+          MARCUS_CAPTION_CATALOG_OPEN && !released && draft == 77 && !draft_file);
     ok = 1;
 failed:
-    marcus_file_lease_release(pending);
+    marcus_file_lease_release(draft_file);
     marcus_file_lease_release(mounted.file);
     marcus_captions_destroy(list);
+    return ok;
+}
+
+typedef struct CaptionPublication
+{
+    MarcusSceneArchiveOwner *journal;
+    int accept, refreshed;
+} CaptionPublication;
+
+static int publish_caption_archive(void *context, MarcusSceneArchiveOwner *draft)
+{
+    CaptionPublication *publication = context;
+    if (!publication->accept)
+        return 0;
+    marcus_scene_archive_owner_retain(draft);
+    publication->journal = draft;
+    return 1;
+}
+
+static int refresh_caption_archive(void *context)
+{
+    CaptionPublication *publication = context;
+    ++publication->refreshed;
+    return 1;
+}
+
+static int check_caption_archive_lifetime(MarcusPlayer *player)
+{
+    int status, detail, error, scanning, ok = 0;
+    MMNativeStage *workspace = mm_native_stage_open(NULL, "caption-lease-test-", NULL, &status);
+    MarcusCaptionList *list = marcus_caption_catalog_create(1, 42, 1, 5, 1);
+    MarcusCaptionList stale;
+    MarcusCaptionEntry missing = {0};
+    MarcusSceneArchiveSource source = {0};
+    MarcusSceneArchiveFiles files = {0};
+    MarcusFileLease *candidate = NULL;
+    MMMovieSceneArchiveEdit edit = {0};
+    CaptionPublication publication = {0};
+    MarcusSceneArchiveHost host = {NULL, publish_caption_archive, refresh_caption_archive};
+    const MMMovieSceneArchiveEdit *published;
+    CHECK(workspace && status == MM_NATIVE_STAGE_OK && list);
+    files.temporary_parent = mm_native_stage_directory(workspace);
+    stale = *list;
+    stale.entries = &missing;
+    stale.count = 1;
+    edit.chunk = 77;
+    CHECK(marcus_caption_catalog_save(&stale, 0, NULL, NULL, &source, &files, &edit.chunk, &candidate, &detail) ==
+          MARCUS_CAPTION_CATALOG_ARCHIVE && detail == MM_SCENE_ARCHIVE_TEXT_CHANGED && edit.chunk == 77 && !candidate);
+    CHECK(mm_native_directory_is_empty_utf8(files.temporary_parent, &error, &scanning) == 1);
+    CHECK(marcus_caption_catalog_save(list, -1, &list->defaults, "Lease", &source, &files,
+                                     &edit.chunk, &candidate, &detail) == MARCUS_CAPTION_CATALOG_OK && candidate);
+    edit.file = candidate;
+    edit.scene = list->scene;
+    edit.source = 42;
+    host.context = &publication;
+    CHECK(marcus_publish_scene_archive(NULL, &edit, &host) == MARCUS_SCENE_EDIT_FAILED &&
+          !publication.journal && !publication.refreshed);
+    publication.accept = 1;
+    CHECK(marcus_publish_scene_archive(NULL, &edit, &host) == MARCUS_SCENE_EDIT_OK && publication.refreshed == 1);
+    published = mm_movie_scene_archive_journal_find(marcus_scene_archive_owner_read(publication.journal), edit.scene);
+    CHECK(published && published->file == candidate && published->chunk == edit.chunk);
+    marcus_file_lease_release(candidate);
+    candidate = NULL;
+    CHECK(mm_native_path_is_regular_utf8(marcus_file_lease_path(published->file), &error) == 1);
+    marcus_scene_archive_owner_release(publication.journal);
+    publication.journal = NULL;
+    CHECK(mm_native_directory_is_empty_utf8(files.temporary_parent, &error, &scanning) == 1);
+    ok = 1;
+failed:
+    marcus_file_lease_release(candidate);
+    marcus_scene_archive_owner_release(publication.journal);
+    marcus_captions_destroy(list);
+    mm_native_stage_close(workspace);
     return ok;
 }
 
@@ -2411,6 +2483,7 @@ int main(int argc, char **argv)
     }
     CHECK(check_caption_list_admission(player));
     CHECK(check_caption_catalog(player));
+    CHECK(check_caption_archive_lifetime(player));
     CHECK(check_caption_target(player));
     CHECK(check_playback_scene(player));
     CHECK(!marcus_info(player, &info));

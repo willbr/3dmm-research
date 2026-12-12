@@ -54,8 +54,8 @@ typedef struct MarcusSoundEditHost
     MarcusSceneArchiveHost archive;
 } MarcusSoundEditHost;
 
-/* Draft effects borrow their inputs for the call. The host retains the
- * candidate archive until publication succeeds or the draft is discarded. */
+/* Draft effects borrow their inputs for the call. The controller owns the
+ * candidate through publication, and the published journal retains it. */
 int marcus_apply_sound_edit(const MarcusSoundEditLive *, const MarcusSoundChange *, const MarcusSoundEditHost *,
                             int *added_row, const char **message);
 

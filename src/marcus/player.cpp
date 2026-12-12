@@ -1696,9 +1696,7 @@ struct SceneArchiveEditHost
     MarcusPlayer &movie;
     MM::Error &error;
     bool caption;
-    MarcusSceneArchiveRef draft;
     std::exception_ptr failure;
-    MarcusDraftStage stage;
 
     SceneArchiveEditHost(MarcusPlayer &owner, MM::Error &diagnostic, bool captions)
         : movie(owner), error(diagnostic), caption(captions) {}
@@ -1710,27 +1708,20 @@ struct SceneArchiveEditHost
         catch (...) { h.failure = std::current_exception(); return decltype(effect(h)){}; }
     }
 
-    MarcusSceneArchiveFiles Files()
+    MarcusSceneArchiveFiles Files() const
     {
-        return {marcus_file_lease_movie_paths(movie.ContentFile())->path, stage.Files()};
+        return {marcus_file_lease_movie_paths(movie.ContentFile())->path, nullptr};
     }
 
     MarcusSceneArchiveHost Services()
     {
         return {this,
-            [](void *p) {
-                return Run(p, [](auto &h) -> MMMovieSceneArchiveJournal * {
-                    const auto &journal = h.caption ? h.movie.captions : h.movie.sounds;
-                    h.draft = MarcusSceneArchiveRef::Copy(journal.get());
-                    return h.draft.Edit();
-                });
-            },
-            [](void *p) {
-                return Run(p, [](auto &h) -> int {
+            [](void *p, MarcusSceneArchiveOwner *draft) {
+                return Run(p, [draft](auto &h) -> int {
                     EditHistory history(h.movie);
                     auto journals = history.record->source;
                     auto &archive = h.caption ? journals.captions : journals.sounds;
-                    archive = h.draft.OwnerHandle();
+                    archive = draft;
                     return SnapshotHost{h.movie, h.error, {}}.Edit(history, journals);
                 });
             },

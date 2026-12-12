@@ -84,19 +84,12 @@ const MarcusCaptionStop *marcus_caption_query_positions(const struct MMCaptionSc
 int marcus_caption_catalog_valid_edit(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
                                       const char *text, int allow_delete);
 
-typedef struct MarcusCaptionArchiveHost
-{
-    MarcusSceneArchiveFiles archive;
-    const MMTextHost *encoding;
-    void (*bad_string)(void *);
-    MMU32 creator;
-} MarcusCaptionArchiveHost;
-
 /* Validate the edit, then update a private scene containing only captions.
- * Publish the staged file and scene only after the archive has been saved. */
+ * Return the owned lease and scene after the archive has been saved and
+ * closed. Failure leaves the file and scene outputs unchanged. */
 int marcus_caption_catalog_save(const MarcusCaptionList *, int index, const MarcusCaptionOptions *,
-                                const char *text, const MarcusSceneArchiveSource *, const MarcusCaptionArchiveHost *,
-                                MMU32 *draft_scene, void **draft_file, int *detail);
+                                const char *text, const MarcusSceneArchiveSource *, const MarcusSceneArchiveFiles *,
+                                MMU32 *draft_scene, MarcusFileLease **draft_file, int *detail);
 
 typedef struct MarcusCaptionLive
 {

@@ -85,8 +85,7 @@ int marcus_scene_apply_board(const MarcusSceneEditRequest *, const MarcusBoardWi
 typedef struct MarcusSceneArchiveHost
 {
     void *context;
-    MMMovieSceneArchiveJournal *(*begin)(void *);
-    int (*publish)(void *);
+    int (*publish)(void *, MarcusSceneArchiveOwner *);
     int (*refresh_playback)(void *);
 } MarcusSceneArchiveHost;
 
@@ -101,21 +100,23 @@ struct MMPrivateArchiveProfile;
 typedef struct MarcusSceneArchiveFiles
 {
     const char *authored_movie;
-    MarcusEventFiles drafts;
+    const char *temporary_parent;
 } MarcusSceneArchiveFiles;
 
 MarcusSceneArchiveSource marcus_scene_archive_source(const MMMovieSceneArchiveJournal *,
     const MMMovieSceneDefinitions *, MMU32 scene);
 /* Empty means the scene has no archive. Null means its lease has no path. */
 const char *marcus_scene_archive_path(const MarcusSceneArchiveSource *, const MarcusSceneArchiveFiles *);
-/* Open a copy of a mounted edit or a fresh candidate. Return the borrowed
- * candidate token only once the archive opens. */
+/* Open a copy of a mounted edit or a fresh candidate. On success the
+ * caller owns both the archive and the lease. Failure leaves the output
+ * untouched. Close the archive before releasing the lease. */
 struct MMPrivateArchive *marcus_scene_archive_stage(const MarcusSceneArchiveSource *,
-    const MarcusSceneArchiveFiles *, void **candidate);
+    const MarcusSceneArchiveFiles *, const struct MMPrivateArchiveProfile *, MarcusFileLease **candidate);
 
-/* The draft scope retains the file and staged journal until the synchronous
- * snapshot transaction succeeds or the draft is discarded. */
-int marcus_publish_scene_archive(const MMMovieSceneArchiveEdit *, const MarcusSceneArchiveHost *);
+/* Clone the current journal and retain the staged file through publication.
+ * The callback borrows the draft and retains it if it installs the edit. */
+int marcus_publish_scene_archive(const MMMovieSceneArchiveJournal *, const MMMovieSceneArchiveEdit *,
+                                 const MarcusSceneArchiveHost *);
 
 /* Publish the document order with archive labels and current range overrides.
  * The destination and base must be distinct owners. */
