@@ -61,6 +61,7 @@ enum
     MARCUS_TEXT_EDIT_TEMPLATE = -8
 };
 
+const char *marcus_text_edit_error(int status, int name_status);
 const MMMaterialAppearance *marcus_text_request_appearance(const MarcusTextMaterial *, MMI32 retail,
                                                             MMMaterialAppearance *, MMTag *preset);
 int marcus_store_text_material(struct MMPreviewSession *, const struct MarcusEventFiles *, const char *path,

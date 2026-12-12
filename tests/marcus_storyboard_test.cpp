@@ -910,11 +910,13 @@ int main(int argc, char **argv)
         auto invalidWork = work;
         const auto beforeCopy = marcus_document(player.get());
         invalidWork.projection.orthographic = 1;
-        check(!marcus_copy_to_camera(player.get(), &invalidWork) && marcus_document(player.get()) == beforeCopy,
+        check(!marcus_copy_to_camera(player.get(), &invalidWork) && marcus_document(player.get()) == beforeCopy &&
+              std::string(marcus_error(player.get())) == "Use the current perspective work view.",
               "Reject an orthographic work view without changing the document");
         invalidWork = work;
         invalidWork.projection.transform[9] += 100000.0f;
         check(!marcus_copy_to_camera(player.get(), &invalidWork) && marcus_document(player.get()) == beforeCopy &&
+              std::string(marcus_error(player.get())) == "The camera transform would move an object out of range." &&
               marcus_object_bounds(player.get(), 0, &after) && std::equal(after.corners, after.corners + 24, before[0].corners),
             "Reject an out-of-range camera transform without changing the scene");
         check(marcus_copy_to_camera(player.get(), &work), "Copy from Fly to the fixed black-background camera");

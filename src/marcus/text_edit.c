@@ -1,5 +1,5 @@
 #include "text_edit.h"
-#include "archive_file.h"
+#include "archive_diagnostics.h"
 #include "mm/font_resource.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
@@ -9,6 +9,21 @@
 #include <string.h>
 
 static const MarcusTextStatus text_ready = {MM_TEXT_NAME_OK, 1, MM_PREVIEW_DRAFT_OK};
+
+const char *marcus_text_edit_error(int status, int name_status)
+{
+    switch (status)
+    {
+    case MARCUS_TEXT_EDIT_NAME: return marcus_archive_text_name_error(name_status);
+    case MARCUS_TEXT_EDIT_SHAPE: return "Choose a valid 3D text shape.";
+    case MARCUS_TEXT_EDIT_FONT_SOURCE: return "Choose an original 3D font or keep this text's current font.";
+    case MARCUS_TEXT_EDIT_FONT: return "The selected 3D font is unavailable.";
+    case MARCUS_TEXT_EDIT_MATERIAL: return "Material lighting or texture placement is out of range.";
+    case MARCUS_TEXT_EDIT_SOURCE: return "No text source IDs are available.";
+    case MARCUS_TEXT_EDIT_TEMPLATE: return "Cannot create the 3D text template.";
+    default: return NULL;
+    }
+}
 
 static MMPreviewMaterialSource text_source(int object, const MMTag *preset)
 {

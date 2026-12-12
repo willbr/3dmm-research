@@ -2,7 +2,6 @@
 #define MARCUS_OBJECT_CLIPBOARD_H
 
 #include "actor_membership.h"
-#include "archive_file.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,18 +12,13 @@ struct MarcusFileLease;
 typedef struct MarcusActorCopyRequest
 {
     MarcusActorEditScene scene;
+    const char *content_directory;
+    const struct MarcusFileLease *archive;
     const struct MMMovieActorMembershipJournal *members;
     const struct MMMoviePoseJournal *poses;
     const struct MMMovieTextJournal *texts;
     const struct MMMovieActorTrackJournal *tracks;
 } MarcusActorCopyRequest;
-
-typedef struct MarcusActorCopyHost
-{
-    void *context;
-    int (*object)(void *, int index, MarcusObject *);
-    int (*archive)(void *, const MarcusArchiveActorCopy *);
-} MarcusActorCopyHost;
 
 typedef struct MarcusActorPasteRequest
 {
@@ -40,23 +34,23 @@ typedef struct MarcusActorPasteHost
     MarcusActorEditHost edit;
     void *context;
     int (*cancel_previews)(void *);
-    const struct MarcusEventFiles *files;
-    const struct MarcusFileLease *track;
 } MarcusActorPasteHost;
 
 enum
 {
     MARCUS_ACTOR_CLIPBOARD_FAILED, MARCUS_ACTOR_CLIPBOARD_OK,
-    MARCUS_ACTOR_CLIPBOARD_SELECTION = -1, MARCUS_ACTOR_CLIPBOARD_DESTINATION = -2,
-    MARCUS_ACTOR_CLIPBOARD_IDS = -3, MARCUS_ACTOR_CLIPBOARD_SOURCES = -4,
-    MARCUS_ACTOR_CLIPBOARD_MEMORY = -5, MARCUS_ACTOR_CLIPBOARD_ARCHIVE = -6
+    MARCUS_ACTOR_CLIPBOARD_MEMORY = -1
 };
 
-/* Callbacks are synchronous, report success with a positive result, and do
- * not unwind through this code. The host owns drafts and temporary leases. */
-int marcus_actor_clipboard_copy(const MarcusActorCopyRequest *, int object, const MarcusActorCopyHost *);
-int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *, const MarcusArchiveClipboard *, int *object,
-                                const MarcusActorPasteHost *, MarcusClipboardError *);
+/* The object reader reports success with a positive result. A failed copy
+ * returns a borrowed diagnostic or null for a memory error. */
+MarcusObjectClipboard *marcus_actor_clipboard_copy(const MarcusActorCopyRequest *, int object, void *context,
+    int (*read_object)(void *, int, MarcusObject *), const char **diagnostic);
+
+/* The clipboard remains reusable. The controller owns the staged file
+ * through publication. On failure it can report a borrowed diagnostic. */
+int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *, const MarcusObjectClipboard *, int *object,
+                                const MarcusActorPasteHost *, const char **diagnostic);
 
 #ifdef __cplusplus
 }

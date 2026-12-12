@@ -51687,3 +51687,19 @@ a worker retained the staged archive after the content owner closed.
 Studio passed its retail ISO workflow and matched Marcus on three seeks
 and 240 playback positions on Text Acid. Evidence is in
 `tmp/c89-marcus-content-owner`.
+
+### Marcus native actor clipboard and edit diagnostics
+
+The targeted Windows groups passed 61 tests on x64 and 34 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64.
+
+Headless insertion, costume, and sound-edit fixtures passed on Windows
+x64 and x86 using retail assets. They covered repeated paste, copied
+actor tracks and appearance, copied actor sound bindings, undo, save and
+reopen, and release of temporary edit workspaces. The storyboard fixture
+verified rejected camera transforms, undo, and save and reopen. The
+playback fixture covered caption and audio behavior.
+
+Studio passed its retail ISO workflow. Studio and Marcus matched three
+seeks and 240 playback positions on Text Acid. Evidence is in
+`tmp/c89-marcus-clipboard`.

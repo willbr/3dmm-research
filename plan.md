@@ -6809,8 +6809,12 @@ and retains its VFS, archive leases, dependencies, and deferred VXP
 catalogue in C89. The Marcus runtime links the native content library
 directly.
 
-Next, move actor clipboard staging and the remaining scene edit diagnostics
-from `scene_edit.cpp` into C89.
+Marcus now owns the actor clipboard and its copy and paste workspaces in
+C89. Caption, 3D text, and camera reframe diagnostics come from C89. The
+player uses those results to report failures through its existing interface.
+
+Next, move the remaining movie path comparison into C89 and use it for
+source mounting and snapshot restoration.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

@@ -15,6 +15,8 @@ const char *marcus_actor_appearance_error(const MarcusArchiveActorResult *);
 const char *marcus_archive_clipboard_error(const MarcusClipboardError *);
 const char *marcus_archive_actor_copy_error(const MarcusArchiveCopyResult *);
 const char *marcus_archive_caption_error(int status);
+const char *marcus_caption_catalog_error(int status, int detail);
+const char *marcus_reframe_error(int status);
 const char *marcus_archive_text_name_error(int status);
 
 #ifdef __cplusplus

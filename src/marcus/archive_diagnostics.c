@@ -1,8 +1,11 @@
 #include "archive_diagnostics.h"
+#include "camera_reframe.h"
+#include "caption_catalog.h"
 #include "mm/actor_archive.h"
 #include "mm/caption_edit.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/scene_data.h"
+#include "mm/scene_reframe.h"
 #include "mm/text.h"
 
 #define MESSAGE_COUNT(table) (sizeof(table) / sizeof(*(table)))
@@ -136,6 +139,54 @@ static const char *const captions[] = {
 };
 CHECK_MESSAGES(captions, MM_SCENE_ARCHIVE_TEXT_WRITE_START);
 
+static const char *const caption_edits[] = {
+    NULL,
+    "The 2D text width and height must be between 1 and 4096 pixels.",
+    "The 2D text position or frame range is out of range.",
+    "Choose a visible frame range within the scene.",
+    "2D font size must be between 4 and 255 pixels.",
+    "Choose left, center or right alignment.",
+    "Cannot allocate the 2D text formatting.",
+    "Cannot retain the 2D text formatting.",
+    "Cannot retain the first characters' formatting.",
+    NULL,
+    "Enter text for the new box within the length limit.",
+    "Cannot allocate the 2D text properties.",
+    "This font name cannot be represented in a native 3DMM text box.",
+    "Enter a font family of 1 to 255 characters in UTF-8.",
+    "The 2D text is too long to edit.",
+    "Cannot read the 2D text.",
+    "Cannot decode the 2D text encoding.",
+    "Enter valid UTF-8 within the 2D text length limit.",
+    "Cannot apply the 2D text formatting.",
+    "Cannot copy the selected 2D text box.",
+    "Cannot allocate a new 2D text box.",
+    "Cannot save the native 2D text.",
+    "Cannot save the native 2D text box.",
+    "Cannot read the authored text box.",
+    "Cannot prepare the 2D text preview.",
+    "Cannot allocate the 2D text preview."
+};
+CHECK_MESSAGES(caption_edits, MM_CAPTION_EDIT_PREVIEW_MEMORY);
+
+static const char *const reframes[] = {
+    NULL,
+    "The work and movie cameras need valid perspective lenses.",
+    "The camera transform would move an object out of range.",
+    "This scene has no objects to transform.",
+    "Cannot allocate the reframed object tracks.",
+    "Cannot read an object for the camera transform.",
+    "Cannot copy an object and retain its content.",
+    "Cannot read an object track for the camera transform.",
+    "Invalid object entrance for the camera transform.",
+    "Invalid object position on its track.",
+    "Invalid object subroute.",
+    "Cannot insert the reframed animation events.",
+    "Cannot write the reframed object track.",
+    "Cannot link the reframed object."
+};
+CHECK_MESSAGES(reframes, MM_SCENE_REFRAME_LINK);
+
 static const char *edit_error(const char *const *messages, size_t count, int status)
 {
     if (status < 0 || (size_t)status >= count)
@@ -223,4 +274,42 @@ const char *marcus_archive_actor_copy_error(const MarcusArchiveCopyResult *error
 const char *marcus_archive_caption_error(int status)
 {
     return edit_error(captions, MESSAGE_COUNT(captions), status);
+}
+
+const char *marcus_caption_catalog_error(int status, int detail)
+{
+    switch (status)
+    {
+    case MARCUS_CAPTION_CATALOG_OK:
+    case MARCUS_CAPTION_CATALOG_NO_CHANGE:
+    case MARCUS_CAPTION_CATALOG_CANCELLED:
+    case MARCUS_CAPTION_CATALOG_FAILED:
+    case MARCUS_CAPTION_CATALOG_MEMORY: return NULL;
+    case MARCUS_CAPTION_CATALOG_ARCHIVE: return marcus_archive_caption_error(detail);
+    case MARCUS_CAPTION_CATALOG_EDIT: return edit_error(caption_edits, MESSAGE_COUNT(caption_edits), detail);
+    case MARCUS_CAPTION_CATALOG_NO_SCENE: return "Open a scene before editing 2D text.";
+    case MARCUS_CAPTION_CATALOG_RANGE: return "The scene has too many frames for the 2D text editor.";
+    case MARCUS_CAPTION_CATALOG_INPUT: return "Choose a valid 2D text box.";
+    case MARCUS_CAPTION_CATALOG_STALE: return "Reopen the 2D text editor for the current scene.";
+    case MARCUS_CAPTION_CATALOG_SOURCE: return "No caption source IDs are available.";
+    case MARCUS_CAPTION_CATALOG_OPEN: return "Cannot open the movie's 2D text.";
+    case MARCUS_CAPTION_CATALOG_SAVE: return "Cannot save the 2D text working copy.";
+    case MARCUS_CAPTION_CATALOG_UTF8: return "Cannot encode the 2D text as UTF-8.";
+    case MARCUS_CAPTION_CATALOG_TEXT_LIMIT: return "This 2D text cannot fit in the editor.";
+    case MARCUS_CAPTION_CATALOG_FONT_LIMIT: return "The 2D text font name is too long.";
+    default: return "Cannot read a native 2D text box.";
+    }
+}
+
+const char *marcus_reframe_error(int status)
+{
+    switch (status)
+    {
+    case MARCUS_REFRAME_FAILED:
+    case MARCUS_REFRAME_MEMORY: return NULL;
+    case MARCUS_REFRAME_VIEW: return "Use the current perspective work view.";
+    case MARCUS_REFRAME_CAMERA: return "This scene does not have a perspective movie camera.";
+    case MARCUS_REFRAME_SOURCE: return "No actor track source IDs are available.";
+    default: return edit_error(reframes, MESSAGE_COUNT(reframes), status);
+    }
 }

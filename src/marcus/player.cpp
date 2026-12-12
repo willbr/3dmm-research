@@ -34,6 +34,7 @@
 #include "actor_membership.h"
 #include "actor_placement.h"
 #include "actor_track_edit.h"
+#include "archive_diagnostics.h"
 #include "object_clipboard.h"
 #include "costume_edit.h"
 #include "text_edit.h"
@@ -47,10 +48,9 @@
 #include "frame_previews.h"
 #include "scene_render_snapshot.h"
 #include "timing_analysis.h"
-#include "scene_edit.h"
 #include "sound_catalog.h"
 #include "sound_edit_core.h"
-#include "caption_edit.h"
+#include "caption_catalog.h"
 #include "caption_playback.h"
 #include "live_document.h"
 #include "live_edits.h"
@@ -1788,7 +1788,10 @@ struct CaptionEditHost
     bool Result(int status, int detail) const
     {
         edit.Check();
-        return MarcusCheckCaptionCatalog(status, detail);
+        if (status == MARCUS_CAPTION_CATALOG_MEMORY) throw std::bad_alloc();
+        if (const auto *message = marcus_caption_catalog_error(status, detail))
+            edit.error.message = message;
+        return status == MARCUS_CAPTION_CATALOG_OK || status == MARCUS_CAPTION_CATALOG_NO_CHANGE;
     }
 };
 
@@ -2094,21 +2097,10 @@ static bool CheckTextDetails(const MarcusTextStatus &status, MM::Error &error)
 
 static bool CheckTextEdit(int status, int nameStatus, MM::Error &error)
 {
-    switch (status)
-    {
-    case MARCUS_TEXT_EDIT_OK: return true;
-    case MARCUS_TEXT_EDIT_NAME: MarcusCheckTextName(nameStatus); break;
-    case MARCUS_TEXT_EDIT_SHAPE: error.message = "Choose a valid 3D text shape."; break;
-    case MARCUS_TEXT_EDIT_FONT_SOURCE:
-        error.message = "Choose an original 3D font or keep this text's current font.";
-        break;
-    case MARCUS_TEXT_EDIT_FONT: error.message = "The selected 3D font is unavailable."; break;
-    case MARCUS_TEXT_EDIT_MATERIAL: error.message = "Material lighting or texture placement is out of range."; break;
-    case MARCUS_TEXT_EDIT_SOURCE: error.message = "No text source IDs are available."; break;
-    case MARCUS_TEXT_EDIT_MEMORY: throw std::bad_alloc();
-    case MARCUS_TEXT_EDIT_TEMPLATE: error.message = "Cannot create the 3D text template."; break;
-    }
-    return false;
+    if (status == MARCUS_TEXT_EDIT_MEMORY) throw std::bad_alloc();
+    if (const auto *message = marcus_text_edit_error(status, nameStatus))
+        error.message = message;
+    return status == MARCUS_TEXT_EDIT_OK;
 }
 
 struct TextMountHost
@@ -2233,46 +2225,17 @@ struct ActorMembershipHost
     }
 };
 
-struct ActorCopyHost
-{
-    MarcusPlayer &movie;
-    std::unique_ptr<MarcusObjectClipboard> copy;
-    std::exception_ptr failure;
-
-    MarcusActorCopyHost Services()
-    {
-        return {this,
-            [](void *p, int index, MarcusObject *object) {
-                return marcus_object(&static_cast<ActorCopyHost *>(p)->movie, index, object);
-            },
-            [](void *p, const MarcusArchiveActorCopy *source) -> int {
-                auto &host = *static_cast<ActorCopyHost *>(p);
-                try
-                {
-                    const auto templates = (std::filesystem::u8path(host.movie.timingContent) / "tmpls.3cn").u8string();
-                    auto request = *source;
-                    request.movie = marcus_file_lease_movie_paths(host.movie.ContentFile())->path;
-                    request.templates = templates.c_str();
-                    host.copy = MarcusCopyObject(request);
-                    return bool(host.copy);
-                }
-                catch (...) { host.failure = std::current_exception(); return 0; }
-            }};
-    }
-};
-
 struct ActorPasteHost
 {
     ActorMembershipHost edit;
 
-    MarcusActorPasteHost Services(const MarcusEventFiles &files, const MarcusObjectClipboard *clipboard)
+    MarcusActorPasteHost Services()
     {
         return {edit.Services(), this,
             [](void *p) {
                 auto &h = static_cast<ActorPasteHost *>(p)->edit;
                 return h.Run([&] { return CancelPropPreviews(&h.movie, h.error); });
-            },
-            &files, clipboard ? clipboard->file.get() : nullptr};
+            }};
     }
 };
 
@@ -2584,23 +2547,21 @@ extern "C"
     int marcus_add_actor(MarcusPlayer *player, unsigned long chunk) { return InsertTemplate(player, chunk, true); }
     MarcusObjectClipboard *marcus_copy_object(MarcusPlayer *player, int object)
     {
-        std::unique_ptr<MarcusObjectClipboard> copy;
+        MarcusObjectClipboard *copy = nullptr;
         Guard(player, [&](MM::Error &error) {
-            ActorCopyHost host{*player, {}, {}};
-            const MarcusActorCopyRequest request{ActorEditScene(*player),
-                 player->members.get(), player->poses.get(), player->texts.get(), player->tracks.get()};
-            const auto services = host.Services();
-            const int status = marcus_actor_clipboard_copy(&request, object, &services);
-            if (host.failure)
-                std::rethrow_exception(host.failure);
-            if (status == MARCUS_ACTOR_CLIPBOARD_SELECTION)
-                error.message = "Select an object to copy.";
-            copy = std::move(host.copy);
-            return status == MARCUS_ACTOR_CLIPBOARD_OK;
+            const MarcusActorCopyRequest request{ActorEditScene(*player), player->timingContent.c_str(),
+                player->ContentFile(), player->members.get(), player->poses.get(), player->texts.get(), player->tracks.get()};
+            const char *diagnostic;
+            copy = marcus_actor_clipboard_copy(&request, object, player, [](void *p, int index, MarcusObject *selected) {
+                return marcus_object(static_cast<MarcusPlayer *>(p), index, selected);
+            }, &diagnostic);
+            if (copy) return true;
+            if (!diagnostic) throw std::bad_alloc();
+            error.message = diagnostic;
+            return false;
         });
-        return copy.release();
+        return copy;
     }
-    void marcus_object_clipboard_destroy(MarcusObjectClipboard *clipboard) { delete clipboard; }
     int marcus_paste_object(MarcusPlayer *player, const MarcusObjectClipboard *clipboard)
     {
         int object = -1;
@@ -2608,25 +2569,13 @@ extern "C"
             const MarcusActorPasteRequest request{ActorEditScene(*player), &player->edit_ids,
                                                    &player->sourceIds, &player->retail_source};
             ActorPasteHost host{{*player, error}};
-            MarcusDraftStage stage;
-            const auto files = stage.Files();
-            const auto services = host.Services(files, clipboard);
-            MarcusClipboardError archiveError{};
-            const int status = marcus_actor_clipboard_paste(&request, clipboard ? clipboard->track.get() : nullptr,
-                                                            &object, &services, &archiveError);
+            const auto services = host.Services();
+            const char *diagnostic;
+            const int status = marcus_actor_clipboard_paste(&request, clipboard, &object, &services, &diagnostic);
             host.edit.Check();
-            switch (status)
-            {
-            case MARCUS_ACTOR_CLIPBOARD_OK: return true;
-            case MARCUS_ACTOR_CLIPBOARD_DESTINATION:
-                error.message = "Copy an object and open a destination scene first.";
-                break;
-            case MARCUS_ACTOR_CLIPBOARD_IDS: error.message = "No object IDs are available."; break;
-            case MARCUS_ACTOR_CLIPBOARD_SOURCES: error.message = "No pasted actor source IDs are available."; break;
-            case MARCUS_ACTOR_CLIPBOARD_MEMORY: throw std::bad_alloc();
-            case MARCUS_ACTOR_CLIPBOARD_ARCHIVE: MarcusCheckClipboard(archiveError); break;
-            }
-            return false;
+            if (status == MARCUS_ACTOR_CLIPBOARD_MEMORY) throw std::bad_alloc();
+            if (diagnostic) error.message = diagnostic;
+            return status == MARCUS_ACTOR_CLIPBOARD_OK;
         });
         return object;
     }
@@ -2644,16 +2593,10 @@ extern "C"
             const int status = marcus_reframe_scene(&request, work, &services);
             if (host.failure)
                 std::rethrow_exception(host.failure);
-            if (status >= 0)
-            {
-                MarcusCheckReframe(status);
-                return true;
-            }
             if (status == MARCUS_REFRAME_MEMORY) throw std::bad_alloc();
-            if (status == MARCUS_REFRAME_VIEW) error.message = "Use the current perspective work view.";
-            if (status == MARCUS_REFRAME_CAMERA) error.message = "This scene does not have a perspective movie camera.";
-            if (status == MARCUS_REFRAME_SOURCE) error.message = "No actor track source IDs are available.";
-            return false;
+            if (const auto *message = marcus_reframe_error(status))
+                error.message = message;
+            return status == MM_SCENE_REFRAME_OK;
         });
     }
     MarcusCaptionList *marcus_captions(MarcusPlayer *player)
@@ -2867,7 +2810,10 @@ extern "C"
             const int status = marcus_actor_insert_text(&request, options, &result, &services, &nameStatus, &draftStatus);
             host.Check();
             if (status == MARCUS_ACTOR_INSERT_TEXT_NAME)
-                MarcusCheckTextName(nameStatus);
+            {
+                error.message = marcus_archive_text_name_error(nameStatus);
+                return false;
+            }
             return CheckAssetCatalogue(catalogue.status, error) && MM::PreviewDiagnostics::CheckTextDraftResult(draftStatus, error) &&
                 CheckActorInsert(status, true, error);
         });

@@ -138,7 +138,10 @@ int main(int argc, char **argv)
         using Clipboard = std::unique_ptr<MarcusObjectClipboard, decltype(&marcus_object_clipboard_destroy)>;
         const auto copyRevision = marcus_document(player.get());
         Clipboard invalidCopy(marcus_copy_object(player.get(), -1), marcus_object_clipboard_destroy);
-        require(!invalidCopy && marcus_paste_object(player.get(), nullptr) < 0 &&
+        require(!invalidCopy && std::string(marcus_error(player.get())) == "Select an object to copy.",
+            "Report the missing clipboard selection");
+        require(marcus_paste_object(player.get(), nullptr) < 0 &&
+            std::string(marcus_error(player.get())) == "Copy an object and open a destination scene first." &&
             marcus_document(player.get()) == copyRevision && marcus_info(player.get(), &after) && after.object_count == 1,
             "Rejected clipboard operations preserve the live document");
         Clipboard actorCopy(marcus_copy_object(player.get(), actorIndex), marcus_object_clipboard_destroy);

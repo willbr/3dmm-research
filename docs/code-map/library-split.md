@@ -3242,6 +3242,11 @@ writer remaps references into the destination archive and registers the
 roll-call entry. The ASM worker renders materialized scenes that contain
 pasted actors.
 
+The C89 clipboard owns the copied archive lease and track data. Each paste
+stages a separate file and lends it to the membership journal, which
+retains it through publication and undo. Either operation can report an
+archive diagnostic through the existing player interface.
+
 Marcus reads costume rows through the shared C89 Preview catalogue. Its
 isolated renderer borrows the typed choices. The C89 edit checks one
 available costume per body part and discards choices already applied. The
@@ -3275,6 +3280,10 @@ them while retaining independent translation. Preview evaluates the
 replacements before exchanging them together. The journal keeps actor
 identity and provides one undo record for the whole scene. Playback resets
 after the edit commits.
+
+The C89 diagnostics map reframe, caption, and 3D text results to player
+messages. The player reports memory failures and preserves diagnostics from
+its preview callbacks.
 
 Marcus edits and removes actor sound cues in the C89 actor track journal.
 The schedule keeps the authored row for each cue, including those carried
