@@ -6338,6 +6338,14 @@ patching its descriptor. Material serialization passes the destination block
 services through to texture writes, so MTRL, TMAP and TXXF use the same file
 owner. Native adapters supply resolved resources and BRender material data.
 
+Marcus stages 3D text insertion and live replacement archives in C89.
+Insertion and clipboard paste prepare private membership drafts, and styled
+insertion and replacement prepare private text journal drafts. The player
+installs the completed journals through the snapshot interface. The journals
+retain their working files. The isolated text preview controller hands a
+finished archive lease to the worker, which uses it for template loads and
+keeps it alive across camera-only requests.
+
 Preview reads immutable movie and content archives through the same native C
 file provider that serves private drafts. Archive holds the reader's file
 reference, and sibling caches and payload blocks retain their own references.

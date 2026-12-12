@@ -5,7 +5,7 @@
 #include <exception>
 
 extern "C" int marcus_text_preview_prepare(MarcusPlayer *player, int object, const MarcusText *text,
-                                            MarcusTextPreviewDraft *draft, char *error, size_t capacity)
+                                            MarcusFileLease **draft, char *error, size_t capacity)
 try
 {
     auto file = MarcusPrepareTextPreview(player, object, *text);
@@ -14,8 +14,7 @@ try
         SDL_strlcpy(error, marcus_error(player), capacity);
         return 0;
     }
-    const auto path = marcus_file_lease_path(file.get());
-    *draft = {path, file.release(), marcus_file_lease_release};
+    *draft = file.release();
     return 1;
 }
 catch (const std::exception &e) { SDL_strlcpy(error, e.what(), capacity); return -1; }

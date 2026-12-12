@@ -16,10 +16,10 @@ int marcus_archive_input_open_profile(MMNativeArchiveInput *, const char *path, 
 char *marcus_archive_child_path(const char *directory, const char *leaf);
 struct MMTextAuthorName;
 struct MMTextDescriptor;
-/* The draft scope retains the staged file. Publish the path and optional
- * lease only after the native template is saved. */
-int marcus_archive_stage_text(const MarcusEventFiles *, const struct MMTextAuthorName *,
-                               const struct MMTextDescriptor *, const char **path, void **lease);
+struct MarcusFileLease;
+/* Return an owned lease after saving the native template. */
+struct MarcusFileLease *marcus_archive_stage_text(const char *temporary_parent, const MMPrivateArchiveProfile *,
+    const struct MMTextAuthorName *, const struct MMTextDescriptor *);
 /* Read a counted archive name into a bounded UTF-8 buffer. Return the bytes
  * written. Sound assets retain their historical byte truncation. */
 size_t marcus_archive_name_utf8(MMArchiveReader *, MMU32 position, const MMPrivateArchiveProfile *,
@@ -52,7 +52,6 @@ struct MMMovieRangeJournal;
 struct MMMovieActorMembershipJournal;
 struct MMMovieCameraJournal;
 struct MarcusBoardStore;
-struct MarcusFileLease;
 struct MMVfs;
 enum { MARCUS_ARCHIVE_TEXT_OPEN = -1 };
 

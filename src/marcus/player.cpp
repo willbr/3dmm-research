@@ -2095,16 +2095,16 @@ MarcusFileRef MarcusPrepareTextPreview(MarcusPlayer *player, int object, const M
     MarcusFileRef result{nullptr, marcus_file_lease_release};
     Guard(player, [&](MM::Error &error) {
         TextMountHost host(*player, error);
-        MarcusDraftStage stage;
-        const auto files = stage.Files();
         const auto mount = host.Mount();
         MarcusTextStatus detail;
+        MarcusFileLease *file = nullptr;
         const int status = marcus_prepare_text_preview(&player->Session(), object, &text,
-                                                        &player->retail_source, &mount, &files, &detail);
+                                                        &player->retail_source, &mount, &file, &detail);
+        MarcusFileRef draft{file, marcus_file_lease_release};
         host.Check();
         if (!CheckTextDetails(detail, error) || !CheckTextEdit(status, detail.name, error))
             return false;
-        result.reset(stage.Take());
+        result = std::move(draft);
         return true;
     });
     return result;
@@ -2138,8 +2138,6 @@ struct ActorMembershipHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    MarcusMembershipJournalRef members;
-    MarcusTextJournalRef texts;
     std::exception_ptr failure;
 
     ActorMembershipHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -2152,26 +2150,16 @@ struct ActorMembershipHost
 
     MarcusActorEditHost Services()
     {
-        return {this,
+        return {this, movie.members.get(), movie.texts.get(),
             [](void *p) {
                 auto &h = *static_cast<ActorMembershipHost *>(p);
                 return h.Run([&] { return EnsureRetailContent(h.movie, h.error); });
             },
-            [](void *p, int withText, MarcusActorEditDraft *draft) {
+            [](void *p, const MMPreviewLiveProp *actor, MarcusMembershipJournalOwner *members,
+               MarcusTextJournalOwner *texts, int *object) {
                 auto &h = *static_cast<ActorMembershipHost *>(p);
                 return h.Run([&] {
-                    h.members = MarcusMembershipJournalRef::Copy(h.movie.members.get());
-                    if (withText)
-                        h.texts = MarcusTextJournalRef::Copy(h.movie.texts.get());
-                    *draft = {h.members.Edit(), h.texts.Edit(), nullptr};
-                    return 1;
-                });
-            },
-            [](void *p, const MMPreviewLiveProp *actor, int *object) {
-                auto &h = *static_cast<ActorMembershipHost *>(p);
-                return h.Run([&] {
-                    return PublishActorMembership(&h.movie, *actor, h.members.OwnerHandle(), h.texts.OwnerHandle(),
-                                                  *object, h.error);
+                    return PublishActorMembership(&h.movie, *actor, members, texts, *object, h.error);
                 });
             }};
     }
@@ -2238,8 +2226,7 @@ static MarcusActorInsertRequest ActorInsertRequest(MarcusPlayer &movie)
             &movie.retail_source, movie.assets, movie.timingContent.c_str()};
 }
 
-static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, MarcusAssetCatalogAccess &catalogue,
-                                                const MarcusEventFiles *files = nullptr)
+static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, MarcusAssetCatalogAccess &catalogue)
 {
     return {host.Services(), &catalogue,
         [](void *p, float point[3]) {
@@ -2249,35 +2236,22 @@ static MarcusActorInsertHost ActorInsertServices(ActorMembershipHost &host, Marc
         [](void *p) {
             auto &h = *static_cast<ActorMembershipHost *>(p);
             mm_preview_frame_reuse_placement(&h.movie.Session());
-        },
-        files};
+        }};
 }
 
 struct TextEditHost : TextMountHost
 {
     using TextMountHost::TextMountHost;
-    MarcusTextJournalRef texts;
-    MarcusDraftStage stage;
     MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
 
-    MarcusTextEditHost Services(const MarcusEventFiles &files)
+    MarcusTextEditHost Services()
     {
         return {this, Mount(), &catalogue,
             [](void *p) { return Run<TextEditHost>(p, [](auto &h) { return CancelPropPreviews(&h.movie, h.error); }); },
-            &files,
-            [](void *p) -> MMMovieTextJournal * {
-                MMMovieTextJournal *draft = nullptr;
-                Run<TextEditHost>(p, [&](auto &h) {
-                    h.texts = MarcusTextJournalRef::Copy(h.movie.texts.get());
-                    draft = h.texts.Edit();
-                    return true;
-                });
-                return draft;
-            },
-            [](void *p, MMU32 actor) {
+            [](void *p, MMU32 actor, MarcusTextJournalOwner *texts) {
                 return Run<TextEditHost>(p, [&](auto &h) {
                     return CommitActorEdits(h.movie, {actor, MARCUS_SNAPSHOT_ACTOR_APPEARANCE, 0, 0},
-                                            h.error, nullptr, nullptr, nullptr, h.texts.OwnerHandle());
+                                            h.error, nullptr, nullptr, nullptr, texts);
                 });
             }};
     }
@@ -2755,9 +2729,7 @@ extern "C"
             ActorMembershipHost host(*player, error);
             const auto request = ActorInsertRequest(*player);
             MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
-            MarcusDraftStage stage;
-            const auto files = stage.Files();
-            const auto services = ActorInsertServices(host, catalogue, &files);
+            const auto services = ActorInsertServices(host, catalogue);
             int nameStatus = MM_TEXT_NAME_OK, draftStatus;
             const int status = marcus_actor_insert_text(&request, options, &result, &services, &nameStatus, &draftStatus);
             host.Check();
@@ -2787,8 +2759,7 @@ extern "C"
                 &player->Session(), &player->sourceIds, &player->retail_source,
                 &player->assets[MARCUS_ASSET_FONT], player->timingContent.c_str()};
             TextEditHost host(*player, error);
-            const auto files = host.stage.Files();
-            const auto services = host.Services(files);
+            const auto services = host.Services();
             MarcusTextStatus detail;
             const int status = marcus_replace_live_text(&request, index, text, &services, &detail);
             host.Check();

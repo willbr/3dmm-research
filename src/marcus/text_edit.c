@@ -1,6 +1,8 @@
 #include "text_edit.h"
 #include "archive_diagnostics.h"
+#include "journal_owner.h"
 #include "mm/font_resource.h"
+#include "mm/movie_data.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_source_ids.h"
 #include "mm/preview_draft.h"
@@ -38,20 +40,22 @@ static MMPreviewMaterialSource text_source(int object, const MMTag *preset)
     return source;
 }
 
-static MMPreviewTextDraft text_draft(struct MMPreviewSession *session, const MarcusEventFiles *files, const char *path)
+static MMPreviewTextDraft text_draft(struct MMPreviewSession *session, const MMPrivateArchiveProfile *profile,
+                                     const MarcusFileLease *file)
 {
     MMPreviewTextDraft draft;
     draft.session = session;
-    draft.path = path;
-    draft.profile = files->profile;
-    draft.creator = 0x534f4320UL;
+    draft.path = marcus_file_lease_path(file);
+    draft.profile = profile;
+    draft.creator = MM_MOVIE_CREATOR;
     return draft;
 }
 
-int marcus_store_text_material(struct MMPreviewSession *session, const MarcusEventFiles *files, const char *path,
+int marcus_store_text_material(struct MMPreviewSession *session, const MMPrivateArchiveProfile *profile,
+                                const MarcusFileLease *file,
                                 int object, const MMMaterialAppearance *appearance, const MMTag *preset)
 {
-    const MMPreviewTextDraft draft = text_draft(session, files, path);
+    const MMPreviewTextDraft draft = text_draft(session, profile, file);
     const MMPreviewMaterialSource source = text_source(object, preset);
     return mm_preview_store_text_material(&draft, &source, appearance);
 }
@@ -193,6 +197,7 @@ static int resolve_font(const MarcusTextEdit *request, const MarcusText *options
 int marcus_replace_live_text(const MarcusTextEdit *request, int object, const MarcusText *options,
                              const MarcusTextEditHost *host, MarcusTextStatus *detail)
 {
+    const MMPrivateArchiveProfile *profile = &host->catalogue->profile;
     const MMMovieActorTextEdit *previous;
     const MMPreviewMaterialSource source = text_source(object, NULL);
     char utf8[MM_STRING_UTF8_MAX];
@@ -200,10 +205,10 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     MMMovieTextDescription before, after;
     MMMaterialAppearance current, requested;
     const MMMaterialAppearance *appearance;
-    const char *path;
     MMTextDescriptor descriptor = {0};
     MMTag preset = {0};
-    MMMovieTextJournal *draft;
+    MarcusFileLease *file;
+    MarcusTextJournalOwner *draft = NULL;
     int status, flags;
 
     *detail = text_ready;
@@ -253,32 +258,39 @@ int marcus_replace_live_text(const MarcusTextEdit *request, int object, const Ma
     descriptor.font.type = MM_FONT_TYPE;
     descriptor.font.sid = after.font_source;
     descriptor.font.number = after.font;
-    if (!marcus_archive_stage_text(host->files, &edit.name, &descriptor, &path, &edit.file))
+    file = marcus_archive_stage_text(NULL, profile, &edit.name, &descriptor);
+    if (!file)
         return MARCUS_TEXT_EDIT_TEMPLATE;
+    edit.file = file;
+    status = MARCUS_TEXT_EDIT_FAILED;
     if (edit.custom_material)
     {
-        detail->draft = marcus_store_text_material(request->session, host->files, path, object, appearance,
+        detail->draft = marcus_store_text_material(request->session, profile, file, object, appearance,
                                                    preset.type ? &preset : NULL);
         if (detail->draft != MM_PREVIEW_DRAFT_OK)
-            return MARCUS_TEXT_EDIT_FAILED;
+            goto done;
     }
-    draft = host->begin(host->context);
-    if (!draft)
-        return MARCUS_TEXT_EDIT_FAILED;
-    if (!mm_movie_text_journal_set(draft, &edit))
-        return MARCUS_TEXT_EDIT_MEMORY;
-    return host->publish(host->context, edit.actor) > 0 ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
+    draft = marcus_text_owner_create(request->texts);
+    if (!draft || !mm_movie_text_journal_set(marcus_text_owner_draft(draft), &edit))
+        status = MARCUS_TEXT_EDIT_MEMORY;
+    else if (host->publish(host->context, edit.actor, draft) > 0)
+        status = MARCUS_TEXT_EDIT_OK;
+done:
+    marcus_text_owner_release(draft);
+    marcus_file_lease_release(file);
+    return status;
 }
 
 int marcus_prepare_text_preview(struct MMPreviewSession *session, int object, const MarcusText *options,
                                 const MMI32 *retail_source, const MarcusTextMount *mount,
-                                const MarcusEventFiles *files, MarcusTextStatus *detail)
+                                MarcusFileLease **result, MarcusTextStatus *detail)
 {
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     MMTextAuthorName name;
     MMTextDescriptor descriptor = {0};
     MMMaterialAppearance requested;
     const MMMaterialAppearance *appearance;
-    const char *path;
+    MarcusFileLease *file;
     MMTag preset = {0};
     MMPreviewMaterialSource source;
     MMPreviewTextDraft draft;
@@ -300,11 +312,18 @@ int marcus_prepare_text_preview(struct MMPreviewSession *session, int object, co
     status = font_key(options, retail, &descriptor.font.sid, &descriptor.font.number);
     if (status != MARCUS_TEXT_EDIT_OK)
         return status;
-    if (!marcus_archive_stage_text(files, &name, &descriptor, &path, NULL))
+    file = marcus_archive_stage_text(NULL, &profile, &name, &descriptor);
+    if (!file)
         return MARCUS_TEXT_EDIT_TEMPLATE;
     appearance = marcus_text_request_appearance(&options->appearance, retail, &requested, &preset);
     source = text_source(object, preset.type ? &preset : NULL);
-    draft = text_draft(session, files, path);
+    draft = text_draft(session, &profile, file);
     detail->draft = mm_preview_store_text_preview(&draft, &source, appearance, descriptor.font.sid, descriptor.font.number);
-    return detail->draft == MM_PREVIEW_DRAFT_OK ? MARCUS_TEXT_EDIT_OK : MARCUS_TEXT_EDIT_FAILED;
+    if (detail->draft != MM_PREVIEW_DRAFT_OK)
+    {
+        marcus_file_lease_release(file);
+        return MARCUS_TEXT_EDIT_FAILED;
+    }
+    *result = file;
+    return MARCUS_TEXT_EDIT_OK;
 }

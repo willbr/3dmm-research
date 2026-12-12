@@ -1,5 +1,6 @@
 #include "actor_membership.h"
 #include "archive_file.h"
+#include "journal_owner.h"
 #include "text_edit.h"
 #include "mm/preview_draft.h"
 #include "mm/archive_reader.h"
@@ -19,46 +20,55 @@ int marcus_actor_edit_scene(const MarcusActorEditScene *scene, MMU32 *number)
     return 1;
 }
 
-int marcus_actor_edit_publish(MMArchiveMovieIds *ids, const MMPreviewLiveProp *actor, int *object,
+int marcus_actor_edit_publish(MMArchiveMovieIds *ids, const MMPreviewLiveProp *actor, MarcusMembershipJournalOwner *members,
+                              MarcusTextJournalOwner *texts, int *object,
                               const MarcusActorEditHost *host)
 {
     int selected = -1;
-    if (host->publish(host->context, actor, &selected) <= 0)
+    if (host->publish(host->context, actor, members, texts, &selected) <= 0)
         return 0;
     mm_archive_movie_ids_note_actor(ids, actor->number, actor->actor_id);
     *object = selected;
     return 1;
 }
 
-static int stage_actor(const MMPreviewLiveProp *actor, const char *name, const MMTextAuthorName *styled,
-                       void *text_file, const MarcusActorEditHost *host)
+static int publish_insertion(MMArchiveMovieIds *ids, const MMPreviewLiveProp *actor, const char *name,
+                             const MMTextAuthorName *styled, MarcusFileLease *file, int *object,
+                             const MarcusActorEditHost *host)
 {
-    MarcusActorEditDraft draft;
+    MarcusMembershipJournalOwner *members = marcus_membership_owner_create(host->members);
+    MarcusTextJournalOwner *texts = NULL;
     MMMovieActorTextEdit text;
+    int status = MARCUS_ACTOR_INSERT_MEMORY;
 
-    if (host->begin(host->context, styled != NULL, &draft) <= 0)
-        return MARCUS_ACTOR_INSERT_FAILED;
-    if (text_file)
-        draft.file = text_file;
-    if (!mm_movie_membership_journal_add_source(draft.members, actor, name, draft.file))
-        return MARCUS_ACTOR_INSERT_MEMORY;
+    if (!members || !mm_movie_membership_journal_add_source(marcus_membership_owner_draft(members), actor, name, file))
+        goto done;
     if (styled)
     {
+        texts = marcus_text_owner_create(host->texts);
+        if (!texts)
+            goto done;
         text.scene = actor->scene;
         text.actor = actor->number;
         text.source = actor->source;
-        text.file = draft.file;
+        text.file = file;
         text.name = *styled;
         text.retail_font = 1;
         text.custom_material = 1;
-        if (!mm_movie_text_journal_set(draft.texts, &text))
-            return MARCUS_ACTOR_INSERT_MEMORY;
+        if (!mm_movie_text_journal_set(marcus_text_owner_draft(texts), &text))
+            goto done;
     }
-    return MARCUS_ACTOR_INSERT_OK;
+    status = marcus_actor_edit_publish(ids, actor, members, texts, object, host)
+        ? MARCUS_ACTOR_INSERT_OK : MARCUS_ACTOR_INSERT_FAILED;
+done:
+    marcus_text_owner_release(texts);
+    marcus_membership_owner_release(members);
+    return status;
 }
 
 static int insert_actor(const MarcusActorInsertRequest *req, MMPreviewLiveProp *actor, const char *name,
-                        const MMTextAuthorName *styled, void *text_file, int *object, const MarcusActorInsertHost *host)
+                        const MMTextAuthorName *styled, MarcusFileLease *file, int *object,
+                        const MarcusActorInsertHost *host)
 {
     void *context = host->edit.context;
     int status = MARCUS_ACTOR_INSERT_POINT_RANGE;
@@ -71,9 +81,7 @@ static int insert_actor(const MarcusActorInsertRequest *req, MMPreviewLiveProp *
     {
         actor->first = req->scene.frame;
         actor->last = req->scene.last;
-        status = stage_actor(actor, name, styled, text_file, &host->edit);
-        if (status == MARCUS_ACTOR_INSERT_OK && !marcus_actor_edit_publish(req->ids, actor, object, &host->edit))
-            status = MARCUS_ACTOR_INSERT_FAILED;
+        status = publish_insertion(req->ids, actor, name, styled, file, object, &host->edit);
     }
     if (status != MARCUS_ACTOR_INSERT_OK)
         host->reuse_point(context);
@@ -111,6 +119,7 @@ int marcus_actor_insert_template(const MarcusActorInsertRequest *req, unsigned l
 int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusText *options, int *object,
                              const MarcusActorInsertHost *host, int *name_status, int *draft_status)
 {
+    const MMPrivateArchiveProfile *profile = &host->catalogue->profile;
     MMPreviewLiveProp actor = {0};
     MMTextDescriptor descriptor = {0};
     MMTextAuthorName name;
@@ -118,8 +127,7 @@ int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusTe
     MMMaterialAppearance requested;
     const MMMaterialAppearance *appearance;
     MMTag preset = {0};
-    const char *path;
-    void *file;
+    MarcusFileLease *file;
     int status;
 
     *draft_status = MM_PREVIEW_DRAFT_OK;
@@ -141,19 +149,29 @@ int marcus_actor_insert_text(const MarcusActorInsertRequest *req, const MarcusTe
     descriptor.font.type = MM_FONT_TYPE;
     descriptor.font.sid = *req->retail_source;
     descriptor.font.number = (MMU32)font->chunk;
-    if (!marcus_archive_stage_text(host->text_files, &name, &descriptor, &path, &file))
+    file = marcus_archive_stage_text(NULL, profile, &name, &descriptor);
+    if (!file)
         return MARCUS_ACTOR_INSERT_TEXT_TEMPLATE;
     appearance = marcus_text_request_appearance(&options->appearance, *req->retail_source, &requested, &preset);
     if (appearance)
     {
         if (!mm_material_appearance_valid(appearance))
-            return MARCUS_ACTOR_INSERT_TEXT_MATERIAL;
-        *draft_status = marcus_store_text_material(req->session, host->text_files, path, -1, appearance,
+        {
+            status = MARCUS_ACTOR_INSERT_TEXT_MATERIAL;
+            goto done;
+        }
+        *draft_status = marcus_store_text_material(req->session, profile, file, -1, appearance,
                                                    preset.type ? &preset : NULL);
         if (*draft_status != MM_PREVIEW_DRAFT_OK)
-            return MARCUS_ACTOR_INSERT_FAILED;
+        {
+            status = MARCUS_ACTOR_INSERT_FAILED;
+            goto done;
+        }
     }
-    return insert_actor(req, &actor, name.utf8, appearance ? &name : NULL, file, object, host);
+    status = insert_actor(req, &actor, name.utf8, appearance ? &name : NULL, file, object, host);
+done:
+    marcus_file_lease_release(file);
+    return status;
 }
 
 int marcus_add_text(MarcusPlayer *player, const char *text, unsigned long font, int shape)

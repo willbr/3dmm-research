@@ -2,9 +2,11 @@
 #include "player.h"
 #include "actor_membership.h"
 #include "archive_file.h"
+#include "journal_owner.h"
 #include "mm/archive_reader.h"
 #include "mm/chunk_copy.h"
 #include "mm/movie_scene_journal.h"
+#include "mm/movie_source_ids.h"
 #include "storyboard.h"
 #include "preview_process.h"
 #include "preview_worker.h"
@@ -28,26 +30,18 @@ static bool CheckInsertionRollback()
 {
     struct Probe
     {
-        MMMovieActorMembershipJournal members{};
         int cursor = 0, published = 0;
         float point = 32701.f;
         bool accept = false;
-        ~Probe() { mm_movie_membership_journal_dispose(&members); }
     } probe;
-    if (!mm_movie_membership_journal_init(&probe.members, nullptr, nullptr))
-        return false;
     MarcusAssetCatalogAccess catalogue{};
     const MarcusActorInsertHost host{
-        {&probe, [](void *) { return 1; },
-         [](void *p, int, MarcusActorEditDraft *draft) {
+        {&probe, nullptr, nullptr, [](void *) { return 1; },
+         [](void *p, const MMPreviewLiveProp *actor, MarcusMembershipJournalOwner *members,
+            MarcusTextJournalOwner *, int *object) {
              auto &probe = *static_cast<Probe *>(p);
-             mm_movie_membership_journal_dispose(&probe.members);
-             *draft = {&probe.members, nullptr, nullptr};
-             return mm_movie_membership_journal_init(&probe.members, nullptr, nullptr);
-         },
-         [](void *p, const MMPreviewLiveProp *actor, int *object) {
-             auto &probe = *static_cast<Probe *>(p);
-             const auto member = mm_movie_membership_journal_find(&probe.members, actor->scene, actor->number);
+             const auto member = mm_movie_membership_journal_find(marcus_membership_owner_read(members),
+                                                                   actor->scene, actor->number);
              ++probe.published;
              *object = 3;
              return probe.accept && member && member->actor.scene == 9 && member->actor.number == 11 &&
@@ -61,7 +55,7 @@ static bool CheckInsertionRollback()
             point[1] = point[2] = 0.f;
             return 1;
         },
-        [](void *p) { --static_cast<Probe *>(p)->cursor; }, nullptr};
+        [](void *p) { --static_cast<Probe *>(p)->cursor; }};
     char content[] = "fixture";
     MarcusProp asset{"Prop", 32};
     MarcusAssetCatalog catalogues[MARCUS_ASSET_KIND_COUNT]{};
@@ -82,6 +76,74 @@ static bool CheckInsertionRollback()
     probe.accept = true;
     return marcus_actor_insert_template(&request, asset.chunk, 0, &object, &host) == MARCUS_ACTOR_INSERT_OK &&
         probe.cursor == 1 && probe.published == 2 && object == 3 && ids.next_actor_chunk == 12 && ids.next_actor_id == 20;
+}
+
+static bool CheckTextInsertionLease()
+{
+    struct Probe
+    {
+        MMMovieSourceIds sources{};
+        MarcusMembershipJournalOwner *saved = nullptr;
+        char *path = nullptr;
+        bool accept = false;
+        ~Probe()
+        {
+            SDL_free(path);
+            marcus_membership_owner_release(saved);
+            mm_movie_source_ids_clear(&sources, nullptr);
+        }
+    } probe;
+    if (!mm_movie_source_ids_init(&probe.sources, nullptr))
+        return false;
+    MarcusAssetCatalogAccess catalogue{marcus_archive_profile(), MM_ARCHIVE_READ_OK};
+    const MarcusActorInsertHost host{
+        {&probe, nullptr, nullptr, [](void *) { return 1; },
+         [](void *p, const MMPreviewLiveProp *actor, MarcusMembershipJournalOwner *members,
+            MarcusTextJournalOwner *, int *object) {
+             auto &probe = *static_cast<Probe *>(p);
+             const auto entry = mm_movie_membership_journal_find(marcus_membership_owner_read(members),
+                                                                  actor->scene, actor->number);
+             SDL_free(probe.path);
+             const auto path = entry ? marcus_file_lease_path(entry->draft.source.file) : nullptr;
+             probe.path = path ? SDL_strdup(path) : nullptr;
+             if (!probe.accept || !probe.path)
+                 return 0;
+             marcus_membership_owner_retain(members);
+             probe.saved = members;
+             *object = 0;
+             return 1;
+         }},
+        &catalogue,
+        [](void *, float point[3]) { point[0] = point[1] = point[2] = 0.f; return 1; },
+        [](void *) {}};
+    char content[] = "fixture";
+    MarcusProp font{"Font", 32};
+    MarcusAssetCatalog catalogues[MARCUS_ASSET_KIND_COUNT]{};
+    catalogues[MARCUS_ASSET_FONT] = {&font, content, 1};
+    MarcusText options{};
+    std::strcpy(options.text, "Lease test");
+    options.font = font.chunk;
+    MarcusScene scene{};
+    scene.chunk = 9;
+    MMArchiveMovieIds ids{0, 11, 19, 0, 0};
+    const MMI32 retail = 2;
+    const MarcusActorInsertRequest request{{&scene, 1, 0, 4, 2, 6}, &ids, &probe.sources, nullptr,
+        &retail, catalogues, content};
+    int object = -1, name, draft;
+    if (marcus_actor_insert_text(&request, &options, &object, &host, &name, &draft) != MARCUS_ACTOR_INSERT_FAILED ||
+        object != -1 || !probe.path || std::filesystem::exists(std::filesystem::u8path(probe.path).parent_path()))
+        return false;
+    probe.accept = true;
+    if (marcus_actor_insert_text(&request, &options, &object, &host, &name, &draft) != MARCUS_ACTOR_INSERT_OK ||
+        object != 0 || !probe.saved)
+        return false;
+    auto archive = mm_native_private_archive_open_utf8(probe.path, MM_PRIVATE_ARCHIVE_READ, &catalogue.profile);
+    if (!archive)
+        return false;
+    mm_private_archive_close(archive);
+    marcus_membership_owner_release(probe.saved);
+    probe.saved = nullptr;
+    return !std::filesystem::exists(std::filesystem::u8path(probe.path).parent_path());
 }
 
 static bool CheckTextReadBoundary()
@@ -110,6 +172,7 @@ int main(int argc, char **argv)
     try
     {
         require(CheckInsertionRollback(), "Retry after placement or publication failure with the same point and actor IDs");
+        require(CheckTextInsertionLease(), "Retain the 3D text archive only while an accepted journal owns it");
         require(CheckTextReadBoundary(), "Keep complete UTF-8 characters at the 200-byte text boundary");
         require(marcus_add_scene(player.get(), 11, argv[1], argv[2]), "Create black scene");
         MarcusInfo before = {}, after = {};

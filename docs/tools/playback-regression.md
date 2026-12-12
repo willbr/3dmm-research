@@ -51746,3 +51746,19 @@ on both architectures with retail assets. Strict C89 compilation passed
 for Windows x86, Linux x64, and macOS arm64. Studio passed its retail ISO
 workflow and matched Marcus on three seeks and 240 playback positions on
 Text Acid. Evidence is in `tmp/c89-marcus-actor-track`.
+
+### Marcus C89 3D text archives
+
+The headless insertion check passed on Windows x64 and x86. A rejected
+publication removed its workspace, and an accepted membership journal
+kept the archive readable until the journal released it. The focused Linux
+runtime check covered cleanup after a template write failure and archive
+retention by the text journal.
+
+The targeted Windows groups passed 63 tests on x64 and 36 on x86. The
+retail-asset fixtures also passed on both architectures, including live
+text replacement, native save and reopen, undo, and isolated preview
+cancellation and reuse. Strict C89 compilation passed for Windows x86,
+Linux x64, and macOS arm64. Studio passed its retail ISO workflow and
+matched Marcus on three seeks and 240 playback positions on Text Acid.
+Evidence is in `tmp/c89-marcus-text-archive`.

@@ -1,4 +1,5 @@
 #include "text_preview_host.h"
+#include "journal_owner.h"
 #include "preview_commands.h"
 #include "preview_process.h"
 #include <stdlib.h>
@@ -7,7 +8,7 @@
 typedef struct MarcusTextPreviewSource
 {
     SDL_AtomicInt references;
-    MarcusTextPreviewDraft draft;
+    MarcusFileLease *file;
     char *resources;
 } MarcusTextPreviewSource;
 
@@ -40,7 +41,7 @@ static void release_source(MarcusTextPreviewSource *source)
 {
     if (source && SDL_AtomicDecRef(&source->references))
     {
-        source->draft.release(source->draft.lease);
+        marcus_file_lease_release(source->file);
         SDL_free(source->resources);
         free(source);
     }
@@ -70,7 +71,7 @@ static const char *open_session(MarcusTextPreviewSession *session, MarcusTextPre
     if (!executable)
         return "Cannot locate the text preview helper.";
     args[0] = executable;
-    args[1] = source->draft.path;
+    args[1] = marcus_file_lease_path(source->file);
     args[2] = source->resources;
     args[3] = "--text-live";
     args[4] = NULL;
@@ -111,7 +112,7 @@ static char *format_request(const MarcusTextPreviewRequest *request, int load)
     const MarcusThumbnailView *view = &request->view;
     char *command = NULL, *path = NULL;
     int status;
-    if (load && !(path = quote_path(request->source->draft.path)))
+    if (load && !(path = quote_path(marcus_file_lease_path(request->source->file))))
         return NULL;
     status = SDL_asprintf(&command, "%s%s%s%.6g %.6g %.6g %lu %lu\n", load ? "load " : "view ",
                           path ? path : "", load ? " " : "", (double)view->yaw, (double)view->pitch,
@@ -292,7 +293,7 @@ int text_preview_start_sized(MarcusTextPreview *preview, MarcusPlayer *player, i
         SDL_strlcpy(preview->error, "Cannot allocate the text preview request.", sizeof(preview->error));
         return 0;
     }
-    status = marcus_text_preview_prepare(player, object, text, &source->draft, error, sizeof(error));
+    status = marcus_text_preview_prepare(player, object, text, &source->file, error, sizeof(error));
     if (status <= 0)
     {
         SDL_free(source->resources);

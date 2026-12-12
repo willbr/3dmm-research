@@ -6825,8 +6825,14 @@ Marcus's C89 actor-track controllers now own the working archives and
 private journals for action, route, costume, actor sound, and camera
 reframe edits. The player installs the completed journals as one snapshot.
 
-Next, move 3D text working archive ownership for insertion, live editing,
-and isolated preview into C89.
+Marcus stages and releases 3D text working archives in C89 for insertion,
+live editing, and isolated preview. The C controllers prepare membership
+and text journal drafts for snapshot publication. The preview worker keeps
+its archive lease across camera-only updates and releases it when the last
+request or session releases the template.
+
+Next, move the temporary archive for built-in sound audition into the C89
+sound controller and retire the C++ staging helper used for that path.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

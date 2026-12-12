@@ -10,6 +10,7 @@
 #include "mm/chunk_ops.h"
 #include "mm/collections.h"
 #include "mm/file_diagnostics.h"
+#include "mm/movie_data.h"
 #include "mm/movie_scene_journal.h"
 #include "mm/movie_sound_archive.h"
 #include "mm/movie_title.h"
@@ -86,28 +87,24 @@ char *marcus_archive_child_path(const char *directory, const char *leaf)
     return SDL_asprintf(&path, "%s%s%s", directory, separator, leaf) >= 0 ? path : NULL;
 }
 
-int marcus_archive_stage_text(const MarcusEventFiles *files, const MMTextAuthorName *name,
-                               const MMTextDescriptor *text, const char **path, void **lease)
+MarcusFileLease *marcus_archive_stage_text(const char *temporary_parent, const MMPrivateArchiveProfile *profile,
+                                           const MMTextAuthorName *name, const MMTextDescriptor *text)
 {
-    void *staged = NULL;
-    const char *candidate = marcus_event_file_stage(files, NULL, lease ? &staged : NULL);
+    MarcusFileLease *file;
     MMPrivateArchive *archive;
-    int saved;
 
-    if (!candidate || (lease && !staged))
-        return 0;
-    archive = mm_native_private_archive_open_utf8(candidate, MM_PRIVATE_ARCHIVE_CREATE, files->profile);
-    if (!archive)
-        return 0;
-    saved = mm_private_archive_store_text_draft(archive, name, text, 0x534f4320UL);
-    mm_private_archive_close(archive);
-    if (saved)
+    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, temporary_parent, NULL, NULL, &file) != MM_VMM_OK)
+        return NULL;
+    archive = mm_native_private_archive_open_utf8(marcus_file_lease_path(file), MM_PRIVATE_ARCHIVE_CREATE, profile);
+    if (archive)
     {
-        *path = candidate;
-        if (lease)
-            *lease = staged;
+        const int saved = mm_private_archive_store_text_draft(archive, name, text, MM_MOVIE_CREATOR);
+        mm_private_archive_close(archive);
+        if (saved)
+            return file;
     }
-    return saved;
+    marcus_file_lease_release(file);
+    return NULL;
 }
 
 MMPrivateArchive *marcus_archive_open_draft(const MarcusArchiveDrafts *drafts, const void *file)

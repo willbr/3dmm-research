@@ -8,17 +8,12 @@
 extern "C" {
 #endif
 
-typedef struct MarcusTextPreviewDraft
-{
-    const char *path;
-    void *lease;
-    void (*release)(void *);
-} MarcusTextPreviewDraft;
+struct MarcusFileLease;
 
 /* Prepare on the player thread. On success the caller owns the lease and
  * its UTF-8 path. On failure the host writes a diagnostic and returns 0
  * for rejected edits or -1 for an exception. Release can run on the worker. */
-int marcus_text_preview_prepare(MarcusPlayer *, int object, const MarcusText *, MarcusTextPreviewDraft *,
+int marcus_text_preview_prepare(MarcusPlayer *, int object, const MarcusText *, struct MarcusFileLease **,
                                  char *error, size_t capacity);
 
 #ifdef __cplusplus

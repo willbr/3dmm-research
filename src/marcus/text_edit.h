@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-struct MarcusEventFiles;
+struct MarcusFileLease;
 struct MMMovieTextDescription;
 struct MMPreviewSession;
 struct MMPreviewObjectRows;
@@ -48,9 +48,7 @@ typedef struct MarcusTextEditHost
     MarcusTextMount mount;
     MarcusAssetCatalogAccess *catalogue;
     int (*cancel_previews)(void *);
-    const struct MarcusEventFiles *files;
-    struct MMMovieTextJournal *(*begin)(void *);
-    int (*publish)(void *, MMU32 actor);
+    int (*publish)(void *, MMU32 actor, struct MarcusTextJournalOwner *);
 } MarcusTextEditHost;
 
 enum
@@ -64,16 +62,16 @@ enum
 const char *marcus_text_edit_error(int status, int name_status);
 const MMMaterialAppearance *marcus_text_request_appearance(const MarcusTextMaterial *, MMI32 retail,
                                                             MMMaterialAppearance *, MMTag *preset);
-int marcus_store_text_material(struct MMPreviewSession *, const struct MarcusEventFiles *, const char *path,
+int marcus_store_text_material(struct MMPreviewSession *, const MMPrivateArchiveProfile *, const struct MarcusFileLease *,
                                 int object, const MMMaterialAppearance *, const MMTag *preset);
-/* Synchronous effects borrow the edit. The host owns the private archive
- * lease and journal until publication. */
+/* Publication borrows the completed journal for the duration of the call. */
 int marcus_replace_live_text(const MarcusTextEdit *, int object, const MarcusText *,
                              const MarcusTextEditHost *, MarcusTextStatus *);
 
-/* Complete the isolated template before the caller leases it to the worker. */
+/* Transfer the finished isolated archive to the caller on success. Failure
+ * leaves the output unchanged. */
 int marcus_prepare_text_preview(struct MMPreviewSession *, int object, const MarcusText *, const MMI32 *retail_source,
-                                const MarcusTextMount *, const struct MarcusEventFiles *, MarcusTextStatus *);
+                                const MarcusTextMount *, struct MarcusFileLease **, MarcusTextStatus *);
 
 #ifdef __cplusplus
 }

@@ -109,7 +109,7 @@ int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *request, const M
     const MMPrivateArchiveProfile profile = marcus_archive_profile();
     const MarcusActorEditScene *scene = &request->scene;
     MMMovieActorMembership member = {0};
-    MarcusActorEditDraft draft;
+    MarcusMembershipJournalOwner *members = NULL;
     MarcusClipboardError error = {0};
     ActorPasteSources sources;
     MarcusFileLease *file;
@@ -141,14 +141,15 @@ int marcus_actor_clipboard_paste(const MarcusActorPasteRequest *request, const M
             *diagnostic = marcus_archive_clipboard_error(&error);
         goto done;
     }
-    if (host->edit.begin(host->edit.context, 0, &draft) <= 0)
-        goto done;
-    if (!mm_movie_membership_journal_add_paste(draft.members, &member.actor, member.draft.source.name,
+    members = marcus_membership_owner_create(host->edit.members);
+    if (!members || !mm_movie_membership_journal_add_paste(marcus_membership_owner_draft(members),
+                                               &member.actor, member.draft.source.name,
                                                member.draft.source.browser_flags, file))
         result = MARCUS_ACTOR_CLIPBOARD_MEMORY;
-    else if (marcus_actor_edit_publish(request->ids, &member.actor, object, &host->edit))
+    else if (marcus_actor_edit_publish(request->ids, &member.actor, members, NULL, object, &host->edit))
         result = MARCUS_ACTOR_CLIPBOARD_OK;
 done:
+    marcus_membership_owner_release(members);
     marcus_file_lease_release(file);
     return result;
 }

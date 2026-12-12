@@ -13,7 +13,8 @@ struct MMArchiveMovieIds;
 struct MMMovieSourceIds;
 struct MMMovieActorMembershipJournal;
 struct MMMovieTextJournal;
-struct MarcusEventFiles;
+struct MarcusMembershipJournalOwner;
+struct MarcusTextJournalOwner;
 struct MMPreviewSession;
 
 typedef struct MarcusActorEditScene
@@ -23,25 +24,21 @@ typedef struct MarcusActorEditScene
     MMI32 selected, frame, first, last;
 } MarcusActorEditScene;
 
-typedef struct MarcusActorEditDraft
-{
-    struct MMMovieActorMembershipJournal *members;
-    struct MMMovieTextJournal *texts;
-    void *file;
-} MarcusActorEditDraft;
-
-/* The host owns the draft and its temporary lease through publication.
- * Callbacks are synchronous and return positive on success. */
+/* Publication borrows completed journals for the duration of the call.
+ * Callbacks return positive on success. */
 typedef struct MarcusActorEditHost
 {
     void *context;
+    const struct MMMovieActorMembershipJournal *members;
+    const struct MMMovieTextJournal *texts;
     int (*mount_retail)(void *);
-    int (*begin)(void *, int with_text, MarcusActorEditDraft *);
-    int (*publish)(void *, const MMPreviewLiveProp *, int *object);
+    int (*publish)(void *, const MMPreviewLiveProp *, struct MarcusMembershipJournalOwner *,
+        struct MarcusTextJournalOwner *, int *object);
 } MarcusActorEditHost;
 
 int marcus_actor_edit_scene(const MarcusActorEditScene *, MMU32 *number);
-int marcus_actor_edit_publish(struct MMArchiveMovieIds *, const MMPreviewLiveProp *, int *, const MarcusActorEditHost *);
+int marcus_actor_edit_publish(struct MMArchiveMovieIds *, const MMPreviewLiveProp *, struct MarcusMembershipJournalOwner *,
+                              struct MarcusTextJournalOwner *, int *, const MarcusActorEditHost *);
 
 typedef struct MarcusActorInsertRequest
 {
@@ -60,7 +57,6 @@ typedef struct MarcusActorInsertHost
     MarcusAssetCatalogAccess *catalogue;
     int (*next_point)(void *, float point[3]);
     void (*reuse_point)(void *);
-    const struct MarcusEventFiles *text_files;
 } MarcusActorInsertHost;
 
 enum
