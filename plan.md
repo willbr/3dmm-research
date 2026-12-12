@@ -6831,8 +6831,13 @@ and text journal drafts for snapshot publication. The preview worker keeps
 its archive lease across camera-only updates and releases it when the last
 request or session releases the template.
 
-Next, move the temporary archive for built-in sound audition into the C89
-sound controller and retire the C++ staging helper used for that path.
+Marcus stages and releases imported WAV and MIDI audition archives in C89.
+The document source registry retains installed archives. Microphone recording,
+its private WAV file, and waveform reads also run in C89 over the shared SDL
+recorder and decoder. Both paths use the native working-file lease API.
+
+Next, move the persistent background and model preview cache into C89,
+including cache keys, packet reads and writes, and eviction.
 
 Retire each temporary backend path when both hosts use its C89
 replacement and the relevant regression and format checks pass.

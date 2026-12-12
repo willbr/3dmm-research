@@ -8360,6 +8360,14 @@ chunk-title format, chunk copier and CHN2 directory writer. Sound preparation,
 library import and cue edits save the working archive directly. The host
 supplies historical title conversion and prepares WAV/MP3 data for import.
 
+Marcus's C89 audition controller stages imported WAV and MIDI in a private
+archive and hands the file to the document source registry for mounted
+playback. The controller releases its lease on every exit. Retail-library
+audition uses the mounted retail source directly. The C89 microphone
+controller owns the active SDL recorder and the completed take's WAV lease.
+It borrows the path for waveform generation and sound import. A successful
+restart or destruction releases the completed take.
+
 `movie_sound.c` owns sound tag resolution/saving, scene/movie child lookup and
 adoption, first-free IDs, cross-movie graph copying, physical MIDI/WAV import
 dispatch, failure cleanup, close-time GC marking and unused-sound discovery.

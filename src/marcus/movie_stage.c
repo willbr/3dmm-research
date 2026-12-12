@@ -67,15 +67,3 @@ MMVmmResult marcus_stage_lease(int kind, const char *parent, const char *leaf, c
     *out = lease;
     return MM_VMM_OK;
 }
-
-const char *marcus_event_file_stage(const MarcusEventFiles *files, const char *source, void **file)
-{
-    MarcusFileLease *lease;
-    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, files->temporary_parent, NULL, source, &lease) != MM_VMM_OK)
-        return NULL;
-    marcus_file_lease_release(*files->pending);
-    *files->pending = lease;
-    if (file)
-        *file = lease;
-    return marcus_file_lease_path(lease);
-}

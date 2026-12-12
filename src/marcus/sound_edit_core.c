@@ -246,6 +246,7 @@ static MMPreviewCue preview_cue(MMI32 source, MMU32 number, int style, long volu
 int marcus_sound_asset_cue(MarcusSoundCatalog *catalog, int index, long volume, const MMI32 *retail_source,
                            MMPreviewCue *cue, const MarcusSoundPreviewHost *host)
 {
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
     const MarcusSoundAsset *asset;
     MMU32 number;
     int style;
@@ -253,7 +254,7 @@ int marcus_sound_asset_cue(MarcusSoundCatalog *catalog, int index, long volume, 
 
     if (!preview_volume_valid(volume))
         return MARCUS_SOUND_PREVIEW_FAILED;
-    status = marcus_sound_catalog_load(catalog, host->directory, host->drafts.profile);
+    status = marcus_sound_catalog_load(catalog, host->directory, &profile);
     if (status != MARCUS_SOUND_CATALOG_OK)
         return status == MARCUS_SOUND_CATALOG_MEMORY ? MARCUS_SOUND_PREVIEW_CATALOG_MEMORY : MARCUS_SOUND_PREVIEW_CATALOG_OPEN;
     asset = marcus_sound_catalog_asset(catalog, index);
@@ -295,26 +296,31 @@ static const char *write_sound_preview(const char *candidate, const MMPrivateArc
 int marcus_sound_preview_file(const char *path, int style, long volume, MMMovieSourceIds *sources, MMI32 retail_source,
                                const MarcusSoundPreviewHost *host, const char **message)
 {
-    void *file = NULL;
-    const char *candidate;
+    const MMPrivateArchiveProfile profile = marcus_archive_profile();
+    MarcusFileLease *file;
     MMI32 source;
     MMPreviewCue cue;
+    int status = MARCUS_SOUND_PREVIEW_FAILED;
 
     *message = NULL;
     if (!path || !preview_volume_valid(volume))
         return MARCUS_SOUND_PREVIEW_FAILED;
-    candidate = marcus_event_file_stage(&host->drafts, NULL, &file);
-    if (!candidate || !file)
+    if (marcus_stage_lease(MARCUS_WORKING_MOVIE, NULL, NULL, NULL, &file) != MM_VMM_OK)
         return MARCUS_SOUND_PREVIEW_FAILED;
-    *message = write_sound_preview(candidate, host->drafts.profile, path, style);
+    *message = write_sound_preview(marcus_file_lease_path(file), &profile, path, style);
     if (*message)
-        return MARCUS_SOUND_PREVIEW_FAILED;
+        goto done;
     if (!mm_movie_source_ids_take(sources, retail_source, &source))
-        return MARCUS_SOUND_PREVIEW_SOURCE;
-    if (!host->mount_file(host->context, source, file))
-        return MARCUS_SOUND_PREVIEW_FAILED;
-    cue = preview_cue(source, 0, style, volume);
-    return host->play(host->context, &cue) ? MARCUS_SOUND_PREVIEW_OK : MARCUS_SOUND_PREVIEW_FAILED;
+        status = MARCUS_SOUND_PREVIEW_SOURCE;
+    else if (host->mount_file(host->context, source, file))
+    {
+        cue = preview_cue(source, 0, style, volume);
+        if (host->play(host->context, &cue))
+            status = MARCUS_SOUND_PREVIEW_OK;
+    }
+done:
+    marcus_file_lease_release(file);
+    return status;
 }
 
 static int read_audio(void *context, MMU32 offset, void *bytes, size_t count)

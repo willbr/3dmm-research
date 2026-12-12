@@ -3,6 +3,8 @@
 #include "playback.h"
 #include "storyboard.h"
 #include "sound_recording.h"
+#include "sound_edit_core.h"
+#include "mm/movie_source_ids.h"
 #include "mm/preview.h"
 #include "mm/preview_scene_sound.h"
 #include "mm/sound_resource.h"
@@ -40,6 +42,56 @@ void AuditionDiagnostics()
     error = {};
     cue.silent = 1;
     Require(playback.Audition(cue, error) && !error, "The rejected audition consumed its audio diagnostic");
+}
+
+void CheckAuditionLease(const std::string &wave, const std::string &midi)
+{
+    struct Probe
+    {
+        MMMovieSourceIds sources{};
+        MarcusFileRef mounted{nullptr, marcus_file_lease_release};
+        char *path = nullptr;
+        MMI32 source = 0;
+        int plays = 0;
+        bool accept = false;
+        ~Probe()
+        {
+            SDL_free(path);
+            mm_movie_source_ids_clear(&sources, nullptr);
+        }
+    } probe;
+    Require(mm_movie_source_ids_init(&probe.sources, nullptr), "Initialize audition source IDs");
+    const MarcusSoundPreviewHost host{&probe, nullptr, nullptr,
+        [](void *context, MMI32 source, MarcusFileLease *file) {
+            auto &probe = *static_cast<Probe *>(context);
+            SDL_PathInfo info;
+            SDL_free(probe.path);
+            probe.path = SDL_strdup(marcus_file_lease_path(file));
+            if (!probe.path || !SDL_GetPathInfo(probe.path, &info) || info.type != SDL_PATHTYPE_FILE || !probe.accept)
+                return 0;
+            probe.source = source;
+            probe.mounted.reset(static_cast<MarcusFileLease *>(marcus_file_lease_pin(file)));
+            return 1;
+        }, [](void *context, const MMPreviewCue *cue) {
+            auto &probe = *static_cast<Probe *>(context);
+            SDL_PathInfo info;
+            ++probe.plays;
+            return cue->source == probe.source && cue->type == MM_SOUND_TYPE && cue->number == 0 &&
+                cue->style == MARCUS_SOUND_MUSIC && cue->volume == 65536 && SDL_GetPathInfo(probe.path, &info) ? 1 : 0;
+        }};
+    const char *message;
+    Require(marcus_sound_preview_file(wave.c_str(), MARCUS_SOUND_EFFECT, 65536, &probe.sources, 2, &host, &message) ==
+                MARCUS_SOUND_PREVIEW_FAILED && !message && !probe.plays && probe.path &&
+                !std::filesystem::exists(std::filesystem::u8path(probe.path).parent_path()),
+            "Rejected audition mount releases the staged WAV workspace");
+    probe.accept = true;
+    Require(marcus_sound_preview_file(midi.c_str(), MARCUS_SOUND_MUSIC, 65536, &probe.sources, 2, &host, &message) ==
+                MARCUS_SOUND_PREVIEW_OK && !message && probe.plays == 1 && probe.mounted &&
+                std::filesystem::is_regular_file(std::filesystem::u8path(probe.path)),
+            "Installed audition source retains the staged MIDI archive through playback");
+    probe.mounted.reset();
+    Require(!std::filesystem::exists(std::filesystem::u8path(probe.path).parent_path()),
+            "Releasing the mounted audition source removes the workspace");
 }
 
 void Word(std::vector<unsigned char> &b, unsigned v, int n)
@@ -141,6 +193,7 @@ int main(int argc, char **argv)
         const auto wave = (dir / "Test tone.wav").u8string(), midi = (dir / "Test music.mid").u8string();
         const auto saved = (dir / "sound.3mm").u8string(), actorMovie = (dir / "actor.3mm").u8string();
         Wave(wave); Midi(midi);
+        CheckAuditionLease(wave, midi);
         check(marcus_add_scene(p.get(), 11, argv[1], argv[2]), "New scene");
         {
             const auto collision = dir / "reserved-sound-source";

@@ -27,17 +27,4 @@ struct MarcusEditFile
     }
 };
 
-struct MarcusDraftStage
-{
-    const MMPrivateArchiveProfile profile = marcus_archive_profile();
-    MarcusFileLease *pending = nullptr;
-
-    MarcusDraftStage() = default;
-    MarcusDraftStage(const MarcusDraftStage &) = delete;
-    MarcusDraftStage &operator=(const MarcusDraftStage &) = delete;
-    ~MarcusDraftStage() { marcus_file_lease_release(pending); }
-
-    MarcusEventFiles Files() { return {&profile, nullptr, &pending}; }
-    MarcusFileLease *Take() { return std::exchange(pending, nullptr); }
-};
 #endif

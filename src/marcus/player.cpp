@@ -1897,7 +1897,6 @@ struct SoundPreviewHost
 {
     MarcusPlayer &movie;
     MM::Error &error;
-    MarcusDraftStage stage;
     std::exception_ptr failure;
 
     SoundPreviewHost(MarcusPlayer &movie, MM::Error &error) : movie(movie), error(error) {}
@@ -1914,8 +1913,7 @@ struct SoundPreviewHost
         return {this,
             movie.timingContent.c_str(),
             [](void *p) { return Run(p, [](auto &h) -> int { return EnsureRetailContent(h.movie, h.error); }); },
-            stage.Files(),
-            [](void *p, MMI32 source, void *file) {
+            [](void *p, MMI32 source, MarcusFileLease *file) {
                 return Run(p, [&](auto &h) -> int { return MountGeneratedSource(h.movie, source, file, h.error); });
             },
             [](void *p, const MMPreviewCue *cue) {

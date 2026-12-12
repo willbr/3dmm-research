@@ -391,19 +391,22 @@ void Tests(const fs::path &root, const fs::path &font)
         CHECK(!fs::exists(relativeWorkspace));
         fs::permissions(source, fs::perms::owner_write, fs::perm_options::add);
 
-        MarcusDraftStage drafts;
-        const auto files = drafts.Files();
+        MarcusFileLease *firstLease = nullptr;
         const auto sourcePath = source.u8string();
-        const auto firstPath = marcus_event_file_stage(&files, sourcePath.c_str(), nullptr);
-        CHECK(firstPath && Read(fs::u8path(firstPath)) == "original movie");
-        const auto first = fs::u8path(firstPath);
-        auto retained = MarcusEditFile::Retain(drafts.pending);
-        CHECK(!marcus_event_file_stage(&files, missing.c_str(), nullptr) && drafts.pending == retained.get());
-        const auto nextPath = marcus_event_file_stage(&files, marcus_file_lease_path(retained.get()), nullptr);
-        CHECK(nextPath && Read(fs::u8path(nextPath)) == "original movie" && fs::exists(first));
-        const auto next = fs::u8path(nextPath);
-        MarcusFileRef last(drafts.Take(), marcus_file_lease_release);
-        retained.reset();
+        CHECK(marcus_stage_lease(MARCUS_WORKING_MOVIE, parent.c_str(), nullptr, sourcePath.c_str(), &firstLease) ==
+              MM_VMM_OK);
+        MarcusFileRef firstFile(firstLease, marcus_file_lease_release);
+        const auto first = MoviePath(firstFile);
+        CHECK(Read(first) == "original movie");
+        MarcusFileLease *nextLease = firstLease;
+        CHECK(marcus_stage_lease(MARCUS_WORKING_MOVIE, parent.c_str(), nullptr, missing.c_str(), &nextLease) ==
+              MM_VMM_OPEN_FAILED && nextLease == firstLease && fs::exists(first));
+        CHECK(marcus_stage_lease(MARCUS_WORKING_MOVIE, parent.c_str(), nullptr, marcus_file_lease_path(firstLease),
+                                  &nextLease) == MM_VMM_OK);
+        MarcusFileRef last(nextLease, marcus_file_lease_release);
+        const auto next = MoviePath(last);
+        CHECK(Read(next) == "original movie" && fs::exists(first));
+        firstFile.reset();
         CHECK(!fs::exists(first.parent_path()) && fs::exists(next));
         last.reset();
         CHECK(!fs::exists(next.parent_path()));

@@ -86,6 +86,7 @@ execute_process(COMMAND "${COMPILER}" -std=c89 -pedantic-errors
   "${SOURCE}/src/marcus/sound_sheet.c"
   "${SOURCE}/src/marcus/sound_edit_core.c"
   "${SOURCE}/src/marcus/sound_catalog.c"
+  "${SOURCE}/src/marcus/sound_recording.c"
   "${SOURCE}/src/marcus/playback_audio.c"
   "${SOURCE}/src/marcus/playback_scene.c"
   "${SOURCE}/src/marcus/playback_services.c"

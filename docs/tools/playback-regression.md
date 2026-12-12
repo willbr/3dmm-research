@@ -51762,3 +51762,17 @@ cancellation and reuse. Strict C89 compilation passed for Windows x86,
 Linux x64, and macOS arm64. Studio passed its retail ISO workflow and
 matched Marcus on three seeks and 240 playback positions on Text Acid.
 Evidence is in `tmp/c89-marcus-text-archive`.
+
+### Marcus C89 sound audition and recording
+
+The headless sound fixture passed on Windows x64 and x86. It checked that
+a rejected audition mount removes the staged WAV workspace, and that an
+installed MIDI archive stays readable through the audition callback until
+the mounted source releases it. The dummy microphone fixture covered the
+automatic cap, manual stop, failed restart, waveform, embedding, and native
+save and undo. Both architectures released their temporary edit workspaces.
+
+The targeted Windows groups passed 63 tests on x64 and 36 on x86. Strict
+C89 compilation passed for Windows x86, Linux x64, and macOS arm64. Studio
+passed its retail ISO workflow and matched Marcus on three seeks and 240
+playback positions on Text Acid. Evidence is in `tmp/c89-marcus-audition`.

@@ -25,21 +25,10 @@ typedef struct MarcusWorkingFile
 MMVmmResult marcus_stage_open(int kind, const char *parent, const char *leaf, const char *source, MarcusWorkingFile *);
 
 struct MarcusFileLease;
-/* The returned lease owns the staged file and its workspace. */
+/* The returned lease owns the staged file and its workspace. Failure leaves
+ * the output unchanged. */
 MMVmmResult marcus_stage_lease(int kind, const char *parent, const char *leaf, const char *source,
                                struct MarcusFileLease **);
-struct MMPrivateArchiveProfile;
-typedef struct MarcusEventFiles
-{
-    const struct MMPrivateArchiveProfile *profile;
-    const char *temporary_parent;
-    struct MarcusFileLease **pending;
-} MarcusEventFiles;
-
-/* Replace the caller's temporary lease after a successful reservation.
- * The returned path and optional token borrow that lease. Journals retain
- * any token they publish. A failed reservation preserves the current lease. */
-const char *marcus_event_file_stage(const MarcusEventFiles *, const char *source, void **file);
 
 #ifdef __cplusplus
 }

@@ -65,8 +65,7 @@ typedef struct MarcusSoundPreviewHost
     void *context;
     const char *directory;
     int (*mount_retail)(void *);
-    MarcusEventFiles drafts;
-    int (*mount_file)(void *, MMI32 source, void *file);
+    int (*mount_file)(void *, MMI32 source, struct MarcusFileLease *);
     int (*play)(void *, const struct MMPreviewCue *);
 } MarcusSoundPreviewHost;
 
@@ -77,13 +76,14 @@ enum
     MARCUS_SOUND_PREVIEW_CATALOG_OPEN, MARCUS_SOUND_PREVIEW_CATALOG_MEMORY
 };
 
-/* Read the retail source ID after mounting. The host owns the prepared
- * file through the call and the mounted source retains it for playback. */
+/* Read the retail source ID after mounting. */
 int marcus_sound_asset_cue(struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
                            struct MMPreviewCue *, const MarcusSoundPreviewHost *);
 int marcus_sound_preview_asset(struct MarcusSoundCatalog *, int index, long volume, const MMI32 *retail_source,
                                 const MarcusSoundPreviewHost *);
 int marcus_sound_preview_row(const MarcusSoundSheet *, int index, long volume, const MarcusSoundPreviewHost *);
+/* The controller owns the archive through audition. A mount borrows the
+ * file and retains its own reference if it installs the source. */
 int marcus_sound_preview_file(const char *path, int style, long volume, struct MMMovieSourceIds *, MMI32 retail_source,
                                const MarcusSoundPreviewHost *, const char **message);
 
